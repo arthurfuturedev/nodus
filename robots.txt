@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://arthurfuturedev.github.io/nodus/sitemap.xml
