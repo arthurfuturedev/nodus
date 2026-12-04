@@ -240,7 +240,17 @@ html{scroll-padding-top:6.5rem}
 .cor{display:inline-flex;align-items:center;gap:.5rem;padding:.55rem 1rem;border-radius:999px;border:1px solid var(--linha);background:var(--painel);color:var(--mudo);font:600 .9rem var(--sans);cursor:pointer}
 .cor i{width:.95rem;height:.95rem;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px rgba(255,255,255,.35)}
 .cor[aria-pressed="true"]{color:var(--tinta);background:var(--texto);border-color:var(--texto)}
-.foto-placa{width:min(22rem,100%);aspect-ratio:1;border-radius:1rem;overflow:hidden;background:#fff;box-shadow:0 30px 70px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08)}
+/* Placa em 3D: chapa de acrílico com espessura (camadas), reflexo de luz e sombra no chão. Inclina com o mouse. */
+.cena3d{position:relative;width:min(24rem,100%);aspect-ratio:1/1.06;display:grid;place-items:center;perspective:1100px}
+.flutua{width:76%;animation:flutua 7s ease-in-out infinite}
+@keyframes flutua{50%{transform:translateY(-10px)}}
+.placa3d{position:relative;width:100%;aspect-ratio:1;transform-style:preserve-3d;transform:rotateX(var(--rx,9deg)) rotateY(var(--ry,-27deg)) rotateZ(1.5deg);transition:transform .6s var(--ease-out)}
+.placa3d i{position:absolute;inset:0;border-radius:.85rem;background:linear-gradient(135deg,rgba(235,245,250,.9),rgba(160,185,200,.85));transform:translateZ(calc(var(--i) * -2.2px))}
+.placa3d i:first-child{background:#1c2229;box-shadow:0 0 0 1px rgba(255,255,255,.06)}
+.foto-placa{position:absolute;inset:0;border-radius:.85rem;overflow:hidden;background:#fff;transform:translateZ(1px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.7)}
+.brilho{position:absolute;inset:0;border-radius:.85rem;transform:translateZ(2px);pointer-events:none;background:linear-gradient(var(--ga,118deg),rgba(255,255,255,.42) 0%,rgba(255,255,255,.08) 28%,rgba(255,255,255,0) 45%,rgba(255,255,255,0) 72%,rgba(255,255,255,.16) 100%)}
+.sombra3d{position:absolute;left:20%;right:10%;bottom:3%;height:10%;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.7),transparent);filter:blur(8px);animation:sombra 7s ease-in-out infinite}
+@keyframes sombra{50%{transform:scale(.92);opacity:.75}}
 .foto-placa img{width:100%;height:100%;object-fit:cover;display:block}
 .pg{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:.8rem;padding:2rem 1.6rem 1.6rem;text-align:center;color:#fff;background:var(--fundo);border:1px solid rgba(255,255,255,.14);border-radius:inherit;transition:background .35s}
 .pg .est{color:#FBBC04;font-size:1.5rem;letter-spacing:.18em}
@@ -320,6 +330,9 @@ html{scroll-padding-top:6.5rem}
 .regras dt{font-weight:650}.regras dd{margin:.3rem 0 0;color:var(--mudo);font-size:.93rem}
 @media(max-width:860px){.dir,.regras{grid-template-columns:1fr}}
 
+/* Oferta de fundador */
+.fundador{margin-top:1.4rem;padding:1rem 1.2rem;border-radius:.9rem;border:1px solid rgba(98,214,227,.45);background:rgba(98,214,227,.08);color:var(--texto);font-weight:600}
+.opt s{opacity:.7}
 /* Alternador de produto nos planos */
 .prod-abas{margin:-1rem 0 1.6rem}
 
@@ -368,6 +381,8 @@ html{scroll-padding-top:6.5rem}
   .btn:active,.aba:active,.cli button:active,.cli button:hover{transform:none}
   .demo-grid.trocando .demo-info{filter:none}
   .foto-placa img{animation-name:none}
+  .flutua,.sombra3d{animation:none}
+  .placa3d{transition:none}
 }
 </style>
 </head>
@@ -426,12 +441,12 @@ html{scroll-padding-top:6.5rem}
       <a class="prod p-hub" href="#como">
         <span class="p-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="2.5" width="9" height="16" rx="2"/><path d="M18 8.5a4.5 4.5 0 0 1 0 6M20.5 6a8 8 0 0 1 0 11"/></svg></span>
         <span class="p-tx"><b>Hub digital NFC</b><span>O cliente aproxima o celular da plaquinha e abre cardápio, agenda, Wi-Fi e avaliação.</span></span>
-        <span class="p-pr">a partir de <b>R$ 99,90</b>/mês</span>
+        <span class="p-pr">a partir de <b>R$ 119,90</b>/mês</span>
       </a>
       <a class="prod p-ag" href="#agente">
         <span class="p-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></svg></span>
         <span class="p-tx"><b>Agente de IA <em>Novo</em></b><span>Responde no WhatsApp, Instagram e Messenger, qualifica o cliente e marca o horário. 24 horas.</span></span>
-        <span class="p-pr">a partir de <b>R$ 99,90</b>/mês</span>
+        <span class="p-pr">a partir de <b>R$ 399,90</b>/mês</span>
       </a>
       <a class="prod p-pl" href="#placa">
         <span class="p-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 17l-5.6 3 1.3-6.2L3 9.5l6.3-.7z"/></svg></span>
@@ -548,7 +563,7 @@ html{scroll-padding-top:6.5rem}
         <div><dt>Janela de 24 horas</dt><dd>O agente responde à vontade por 24 horas depois da última mensagem do cliente. Depois disso, a Meta só permite retomar a conversa com mensagens modelo aprovadas por ela, que a Meta cobra à parte.</dd></div>
         <div><dt>Dados e LGPD</dt><dd>As conversas são usadas só para atender o seu cliente. Quem pedir pode ter os dados apagados.</dd></div>
         <div><dt>Você aprova antes</dt><dd>O conhecimento do agente e os textos principais passam pela sua revisão antes de ir ao ar, e de novo a cada mudança grande.</dd></div>
-        <div><dt>Uso da IA</dt><dd>O consumo de IA está incluso na mensalidade para o movimento normal do seu negócio. Volumes muito acima disso são combinados com você antes.</dd></div>
+        <div><dt>Franquia de conversas</dt><dd>Cada plano inclui um número de conversas por mês: 300, 800 ou 1.500. Conversa é um cliente diferente em 24 horas. Acima disso, R$ 0,60 por conversa extra ou um pacote de +500 por R$ 249,90, sempre avisado antes.</dd></div>
       </dl>
     </div>
   </section>
@@ -569,7 +584,14 @@ html{scroll-padding-top:6.5rem}
         <div class="acoes"><a class="btn btn-p" href="#comprar" id="addPlaca">Adicionar ao pedido</a></div>
       </div>
       <div class="vitrine">
-        <div class="foto-placa" id="fotoPlaca"></div>
+        <div class="cena3d" id="cena3d">
+          <div class="flutua"><div class="placa3d" id="placa3d">
+            <i style="--i:8"></i><i style="--i:7"></i><i style="--i:6"></i><i style="--i:5"></i><i style="--i:4"></i><i style="--i:3"></i><i style="--i:2"></i><i style="--i:1"></i>
+            <div class="foto-placa" id="fotoPlaca"></div>
+            <span class="brilho" aria-hidden="true"></span>
+          </div></div>
+          <span class="sombra3d" aria-hidden="true"></span>
+        </div>
         <div class="cores" role="group" aria-label="Cor da placa" id="cores"></div>
       </div>
     </div>
@@ -582,6 +604,7 @@ html{scroll-padding-top:6.5rem}
       <div class="planos" id="planosBox"></div>
       <h3 class="comp-t">Compare os planos</h3>
       <div class="comp" id="comp"></div>
+      <p class="fundador" id="fundador" hidden></p>
       <p class="obs" id="planosObs"></p>
     </div>
   </section>
@@ -591,7 +614,7 @@ html{scroll-padding-top:6.5rem}
       <div class="sec-h"><h2>Monte o seu pedido e finalize em 1 minuto</h2><p>Escolha o produto, o plano e as placas. Você paga a implantação uma vez e a mensalidade é cobrada automaticamente no cartão.</p></div>
       <form class="cfg" id="cfg" novalidate>
         <div class="cfg-col">
-          <fieldset><legend>1. Produto</legend><div class="opts dois" id="cProd"></div></fieldset>
+          <fieldset><legend>1. Produto</legend><div class="opts" id="cProd"></div></fieldset>
           <fieldset><legend>2. Plano</legend><div class="opts" id="cPlanos"></div></fieldset>
           <fieldset><legend>3. Plaquinhas e placas</legend><div id="cExtras"></div></fieldset>
           <fieldset><legend>4. Como você paga</legend>
@@ -631,7 +654,7 @@ html{scroll-padding-top:6.5rem}
         <details><summary>Preciso trocar o número do WhatsApp para usar o agente?</summary><p>Não. Ligamos o agente no número que você já usa, pelos canais oficiais da Meta. O WhatsApp continua no seu celular e você pode responder por ele quando quiser. Quando você responde, o agente para naquela conversa.</p></details>
         <details><summary>E se o cliente perguntar algo que o agente não sabe?</summary><p>Ele não inventa. Avisa que vai chamar alguém da equipe e manda para você o resumo da conversa, para você continuar de onde parou.</p></details>
         <details><summary>Para que tipo de negócio o agente funciona?</summary><p>Para quem atende muito pelo WhatsApp e pelas redes: imobiliárias, oficinas, barbearias, lojas, restaurantes, clínicas e prestadores de serviço. Ele é treinado com o catálogo e as regras de cada negócio.</p></details>
-        <details><summary>Posso ter o hub e o agente juntos?</summary><p>Pode. Cada um tem o seu plano. Juntos, o hub leva o cliente do balcão para o WhatsApp e o agente continua a conversa de lá.</p></details>
+        <details><summary>Posso ter o hub e o agente juntos?</summary><p>Pode, e sai mais barato: no mesmo plano, a mensalidade dos dois tem 15% de desconto. O hub leva o cliente do balcão para o WhatsApp e o agente continua a conversa de lá.</p></details>
         <details><summary>Como funciona o pagamento?</summary><p>Para o hub e para o agente é igual: a implantação é paga uma vez, no Pix ou no cartão, e a mensalidade é uma assinatura no cartão, cobrada automaticamente todo mês pelo Mercado Pago. Dá para cancelar quando quiser.</p></details>
       </div>
     </div>
@@ -658,8 +681,8 @@ html{scroll-padding-top:6.5rem}
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"Organization","name":"Nodus","url":"https://arthurfuturedev.github.io/nodus/","description":"Hub digital com NFC e agente de IA para WhatsApp, Instagram e Messenger, para negócios locais.","areaServed":"BR",
 "makesOffer":[
-{"@type":"Offer","name":"Hub digital NFC","priceCurrency":"BRL","price":"99.90","priceSpecification":{"@type":"UnitPriceSpecification","price":"99.90","priceCurrency":"BRL","unitText":"mês"}},
-{"@type":"Offer","name":"Agente de IA para WhatsApp, Instagram e Messenger","priceCurrency":"BRL","price":"99.90","priceSpecification":{"@type":"UnitPriceSpecification","price":"99.90","priceCurrency":"BRL","unitText":"mês"}},
+{"@type":"Offer","name":"Hub digital NFC","priceCurrency":"BRL","price":"119.90","priceSpecification":{"@type":"UnitPriceSpecification","price":"119.90","priceCurrency":"BRL","unitText":"mês"}},
+{"@type":"Offer","name":"Agente de IA para WhatsApp, Instagram e Messenger","priceCurrency":"BRL","price":"399.90","priceSpecification":{"@type":"UnitPriceSpecification","price":"399.90","priceCurrency":"BRL","unitText":"mês"}},
 {"@type":"Offer","name":"Placa de avaliação Google","priceCurrency":"BRL","price":"79.90"}]}
 </script>
 <script>
@@ -667,24 +690,25 @@ html{scroll-padding-top:6.5rem}
 /* ═══════════ CONFIGURAÇÃO DA NODUS (edite aqui) ═══════════ */
 /* Preços da Nodus: implantação (pagamento único) + mensalidade (débito automático no cartão). */
 const PLANOS = [
-  { id: "essencial", nome: "Essencial", para: "Para começar a usar o NFC", mensal: 99.90, implantacao: 399.90,
+  { id: "essencial", nome: "Essencial", para: "Para começar a usar o NFC", mensal: 119.90, implantacao: 499.90,
     itens: ["Hub com a sua logo, cores e fotos", "WhatsApp, Instagram, Google e Wi-Fi", "QR code para divulgar o hub", "Hospedagem e troca de links inclusas", "Assinatura mensal, cancele quando quiser"] },
-  { id: "profissional", nome: "Profissional", para: "Cardápio, agenda ou catálogo", mensal: 199.90, implantacao: 599.90, destaque: true,
+  { id: "profissional", nome: "Profissional", para: "Cardápio, agenda ou catálogo", mensal: 219.90, implantacao: 799.90, destaque: true,
     itens: ["Tudo do Essencial", "Cardápio, catálogo ou agendamento", "Pedido ou horário chega no WhatsApp", "Mesa identificada em cada plaquinha", "Relatório mensal de acessos"] },
-  { id: "completo", nome: "Completo", para: "Para quem quer impressionar", mensal: 349.90, implantacao: 999.90,
+  { id: "completo", nome: "Completo", para: "Para quem quer impressionar", mensal: 349.90, implantacao: 1299.90,
     itens: ["Tudo do Profissional", "Cardápio em vídeo", "Logo profissional para o hub", "Atualização mensal de cardápio e fotos", "Suporte prioritário"] },
 ];
 /* Agente de IA: mesmos preços do hub, para usar os mesmos links de pagamento. */
 const PLANOS_AGENTE = [
-  { id: "essencial", nome: "Essencial", para: "Para começar no WhatsApp", mensal: 99.90, implantacao: 399.90,
-    itens: ["Agente no WhatsApp, no número que você já usa", "Respostas com base no seu catálogo e nas suas regras", "Atende 24 horas, inclusive fim de semana", "Passa para você com o resumo da conversa", "Ajustes de texto inclusos"] },
-  { id: "profissional", nome: "Profissional", para: "WhatsApp, Instagram e Messenger", mensal: 199.90, implantacao: 599.90, destaque: true,
-    itens: ["Tudo do Essencial", "Instagram Direct e Messenger", "Qualifica o cliente e marca o horário", "Catálogo ligado ao seu site", "Relatório mensal de conversas"] },
-  { id: "completo", nome: "Completo", para: "Atende, posta e acompanha", mensal: 349.90, implantacao: 999.90,
-    itens: ["Tudo do Profissional", "Responde comentários no privado", "Posts no Facebook e Instagram com a sua aprovação", "Retomada de clientes com mensagens aprovadas pela Meta", "Treinado com as técnicas de venda da sua equipe", "Suporte prioritário"] },
+  { id: "essencial", nome: "Essencial", para: "Para começar no WhatsApp", mensal: 399.90, implantacao: 999.90,
+    itens: ["Até 300 conversas por mês", "Agente no WhatsApp, no número que você já usa", "Respostas com base no seu catálogo e nas suas regras", "Atende 24 horas, inclusive fim de semana", "Passa para você com o resumo da conversa", "Ajustes de texto inclusos"] },
+  { id: "profissional", nome: "Profissional", para: "WhatsApp, Instagram e Messenger", mensal: 699.90, implantacao: 1499.90, destaque: true,
+    itens: ["Até 800 conversas por mês", "Tudo do Essencial", "Instagram Direct e Messenger", "Qualifica o cliente e marca o horário", "Catálogo ligado ao seu site", "Relatório mensal de conversas"] },
+  { id: "completo", nome: "Completo", para: "Atende, posta e acompanha", mensal: 1199.90, implantacao: 2499.90,
+    itens: ["Até 1.500 conversas por mês", "Tudo do Profissional", "Responde comentários no privado", "Posts no Facebook e Instagram com a sua aprovação", "Retomada de clientes com mensagens aprovadas pela Meta", "Treinado com as técnicas de venda da sua equipe", "Suporte prioritário"] },
 ];
 const COMPARATIVO_AGENTE = [
   ["Atendimento", [
+    ["Conversas por mês", "300", "800", "1.500"],
     ["WhatsApp, no número que você já usa", true, true, true],
     ["Instagram Direct e Messenger", false, true, true],
     ["Comentários respondidos no privado", false, false, true],
@@ -746,9 +770,15 @@ const EXTRAS = [
    implantacao: link de pagamento único · assinatura: link do plano de assinatura mensal
    placas: link de pagamento para 1 placa e para 2 placas */
 const PAGAMENTO = {
-  essencial:    { implantacao: "https://mpago.la/2ERXioz", assinatura: "https://mpago.la/1trKfZy" },
-  profissional: { implantacao: "https://mpago.la/2UPxthn", assinatura: "https://mpago.la/29CFxXf" },
-  completo:     { implantacao: "https://mpago.la/2Swu7Fj", assinatura: "https://mpago.la/28nrRBw" },
+  /* Os links antigos tinham os valores anteriores. Crie os novos no Mercado Pago e cole aqui.
+     Mantido: assinatura do Hub Completo (R$ 349,90, valor não mudou). */
+  hub: {
+    essencial:    { implantacao: "", assinatura: "" },
+    profissional: { implantacao: "", assinatura: "" },
+    completo:     { implantacao: "", assinatura: "https://mpago.la/28nrRBw" },
+  },
+  agente: { essencial: {}, profissional: {}, completo: {} },
+  combo:  { essencial: {}, profissional: {}, completo: {} },
   placas: { 1: "https://mpago.la/1kD8BQC", 2: "https://mpago.la/2YdQS24" },
 };
 /* Comparativo: true = incluso, false = não incluso, texto = valor escrito na célula. */
@@ -775,12 +805,20 @@ const COMPARATIVO = [
 ];
 const PRODUTOS = {
   hub: { nome: "Hub NFC", titulo: "Escolha o tamanho do seu hub", planos: PLANOS, comp: COMPARATIVO,
-    obs: "Placa de avaliação Google: R$ 79,90 cada ou 2 por R$ 139,90. Plaquinhas NFC de mesa para restaurantes e bares têm valor por quantidade, combinado depois do pedido.",
+    obs: "Combo: hub e agente no mesmo plano com 15% de desconto na mensalidade, escolha \"Hub + Agente\" no pedido. Placa de avaliação Google: R$ 79,90 cada ou 2 por R$ 139,90. Plaquinhas NFC de mesa têm valor por quantidade, combinado depois do pedido.",
     sobre: "A mensalidade cobre hospedagem, atualizações e suporte." },
   agente: { nome: "Agente de IA", titulo: "Escolha o tamanho do seu agente", planos: PLANOS_AGENTE, comp: COMPARATIVO_AGENTE,
-    obs: "Mensagens modelo da Meta, usadas para retomar clientes depois de 24 horas, são cobradas pela Meta à parte. Veja as diretrizes de uso.",
+    obs: "Conversa é um cliente diferente em 24 horas. Passou da franquia: R$ 0,60 por conversa extra ou pacote de +500 por R$ 249,90. Mensagens modelo da Meta, usadas para retomar clientes depois de 24 horas, são cobradas pela Meta à parte. Combo com o hub: 15% de desconto na mensalidade.",
+    fundador: "Oferta de fundador: os 5 primeiros clientes do Agente de IA pagam metade da implantação, em troca de um depoimento e da autorização para virar case aqui no site.",
     sobre: "A mensalidade cobre a IA, a manutenção do agente, os ajustes e o suporte." },
 };
+/* Combo hub + agente: mesmo plano nos dois, 15% de desconto na soma das mensalidades (arredondado para terminar em ,90). */
+const DESCONTO_COMBO = 0.15;
+const noventa = v => Math.round(v - 0.9) + 0.9;
+PRODUTOS.combo = { nome: "Hub + Agente", combo: true, sobre: "",
+  planos: PLANOS.map((h, i) => ({ id: h.id, nome: h.nome, para: `Hub ${h.nome} + Agente ${h.nome}`, destaque: h.destaque,
+    mensal: noventa((h.mensal + PLANOS_AGENTE[i].mensal) * (1 - DESCONTO_COMBO)), cheio: h.mensal + PLANOS_AGENTE[i].mensal,
+    implantacao: Math.round((h.implantacao + PLANOS_AGENTE[i].implantacao) * 100) / 100 })) };
 /* Fotos da placa de avaliação. Vazio = mostra a ilustração. Ex.: preto: "img/placa-preta.jpg" */
 const PLACA_CORES = [
   { id: "azul", nome: "Azul", cor: "#1d4fd8", fundo: "linear-gradient(160deg,#2f6bf0,#163a9e)", foto: "img/placa-azul.jpg" },
@@ -813,7 +851,7 @@ const DEMOS = [
   const sim = '<svg role="img" aria-label="Incluso"><use href="#ok"/></svg>', nao = '<span class="nao" aria-label="Não incluso">—</span>';
   let produto = "hub";
   const prodAbas = $("#prodAbas");
-  prodAbas.innerHTML = Object.entries(PRODUTOS).map(([id, p]) => `<button class="aba" role="tab" type="button" data-prod="${id}" aria-selected="${id === produto}">${esc(p.nome)}</button>`).join("");
+  prodAbas.innerHTML = Object.entries(PRODUTOS).filter(([, p]) => !p.combo).map(([id, p]) => `<button class="aba" role="tab" type="button" data-prod="${id}" aria-selected="${id === produto}">${esc(p.nome)}</button>`).join("");
   function planos(id) {
     produto = id;
     const P = PRODUTOS[id], L = P.planos, dIdx = L.findIndex(p => p.destaque);
@@ -821,6 +859,7 @@ const DEMOS = [
     $("#planosT").textContent = P.titulo;
     $("#planosT").nextElementSibling.textContent = "Você paga a implantação uma vez e uma mensalidade com débito automático no cartão. " + P.sobre;
     $("#planosObs").textContent = P.obs;
+    $("#fundador").hidden = !P.fundador; if (P.fundador) $("#fundador").textContent = P.fundador;
     $("#planosBox").innerHTML = L.map(p => `
     <article class="plano${p.destaque ? " dest" : ""}">
       ${p.destaque ? '<span class="tag">Mais escolhido</span>' : ""}
@@ -917,6 +956,16 @@ const DEMOS = [
   $("#cores").innerHTML = PLACA_CORES.map(c => `<button type="button" class="cor" data-cor="${c.id}" style="--c:${c.cor}"><i></i>${esc(c.nome)}</button>`).join("");
   $("#cores").addEventListener("click", e => { const b = e.target.closest(".cor"); if (b) placa(b.dataset.cor); });
   PLACA_CORES.forEach(c => { if (c.foto) new Image().src = c.foto; });
+  const cena = $("#cena3d"), p3d = $("#placa3d");
+  if (matchMedia("(hover: hover) and (pointer: fine)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    cena.addEventListener("pointermove", e => {
+      const r = cena.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+      p3d.style.setProperty("--ry", (-16 + x * 30).toFixed(1) + "deg");
+      p3d.style.setProperty("--rx", (8 - y * 16).toFixed(1) + "deg");
+      p3d.style.setProperty("--ga", (118 + x * 40).toFixed(0) + "deg");
+    });
+    cena.addEventListener("pointerleave", () => ["--ry", "--rx", "--ga"].forEach(v => p3d.style.removeProperty(v)));
+  }
   placa(PLACA_CORES[0].id);
 
   /* Demos */
@@ -973,10 +1022,10 @@ const DEMOS = [
   /* ═══ Montador de pedido ═══ */
   const cf = $("#cfg");
   const qtd = { plaquinha: 0, google: 0 };
-  $("#cProd").innerHTML = Object.entries(PRODUTOS).map(([id, p]) => `<label class="opt"><input type="radio" name="produto" value="${id}" ${id === "hub" ? "checked" : ""}><span><b>${esc(p.nome)}</b><small>${id === "hub" ? "Plaquinha NFC e página do seu negócio" : "Atendimento no WhatsApp, Instagram e Messenger"}</small></span></label>`).join("");
+  $("#cProd").innerHTML = Object.entries(PRODUTOS).map(([id, p]) => `<label class="opt"><input type="radio" name="produto" value="${id}" ${id === "hub" ? "checked" : ""}><span><b>${esc(p.nome)}</b><small>${id === "hub" ? "Plaquinha NFC e página do seu negócio" : id === "agente" ? "Atendimento no WhatsApp, Instagram e Messenger" : "Os dois no mesmo plano, 15% off na mensalidade"}</small></span></label>`).join("");
   function opcoesPlano(id, marcado) {
     const L = PRODUTOS[id].planos, sel = marcado || (cf.querySelector("input[name=plano]:checked") || {}).value || L.find(p => p.destaque).id;
-    $("#cPlanos").innerHTML = L.map(p => `<label class="opt"><input type="radio" name="plano" value="${p.id}" ${p.id === sel ? "checked" : ""}><span><b>${esc(p.nome)}</b><small>${esc(p.para)}</small><span class="v">${brl(p.mensal)}<small style="font-weight:500">/mês</small></span><small>+ ${brl(p.implantacao)} implantação</small></span></label>`).join("");
+    $("#cPlanos").innerHTML = L.map(p => `<label class="opt"><input type="radio" name="plano" value="${p.id}" ${p.id === sel ? "checked" : ""}><span><b>${esc(p.nome)}</b><small>${esc(p.para)}</small><span class="v">${brl(p.mensal)}<small style="font-weight:500">/mês</small></span>${p.cheio ? `<small><s>${brl(p.cheio)}</s> separado</small>` : ""}<small>+ ${brl(p.implantacao)} implantação</small></span></label>`).join("");
   }
   function escolheProduto(id, plano) {
     const r = cf.querySelector(`input[name=produto][value="${id}"]`); if (r) r.checked = true;
@@ -985,7 +1034,7 @@ const DEMOS = [
   $("#cExtras").innerHTML = EXTRAS.map(x => `<div class="extra"><div><b>${esc(x.nome)}</b><small>${esc(x.desc)}</small><small class="v">${esc(x.rotulo)}</small></div><div class="step"><button type="button" data-x="${x.id}" data-d="-1" aria-label="Menos ${esc(x.nome)}">−</button><output id="q-${x.id}">0</output><button type="button" data-x="${x.id}" data-d="1" aria-label="Mais ${esc(x.nome)}">+</button></div></div>`).join("");
   $("#cExtras").addEventListener("click", e => { const b = e.target.closest("[data-x]"); if (!b) return; qtd[b.dataset.x] = Math.max(0, Math.min(99, qtd[b.dataset.x] + +b.dataset.d)); calcular(); });
   $("#addPlaca").addEventListener("click", () => { if (!qtd.google) { qtd.google = 1; calcular(); } });
-  cf.addEventListener("change", e => { if (e.target.name === "produto") { opcoesPlano(e.target.value); planos(e.target.value); } calcular(); });
+  cf.addEventListener("change", e => { if (e.target.name === "produto") { opcoesPlano(e.target.value); if (!PRODUTOS[e.target.value].combo) planos(e.target.value); } calcular(); });
   cf.addEventListener("submit", e => e.preventDefault());
   function calcular() {
     const prodId = (cf.querySelector("input[name=produto]:checked") || {}).value || "hub", PR = PRODUTOS[prodId];
@@ -999,20 +1048,20 @@ const DEMOS = [
     $("#cLinhas").innerHTML = linhas.map(l => `<li><span>${esc(l[0])}</span><span>${fmt(l[1])}</span></li>`).join("");
     $("#cTotal").innerHTML = brl(total) + (consultar ? '<small style="display:block;font-size:.8rem;font-weight:500;color:var(--mudo);text-align:right">+ plaquinhas de mesa, valor combinado depois</small>' : "");
     $("#cMes").textContent = brl(plano.mensal) + "/mês";
-    const L = PAGAMENTO[plano.id] || {}, placas = qtd.google, linkPlacas = PAGAMENTO.placas[placas];
+    const L = (PAGAMENTO[prodId] || {})[plano.id] || {}, placas = qtd.google, linkPlacas = PAGAMENTO.placas[placas];
     liga($("#cImpl"), L.implantacao, `1. Pagar implantação · ${brl(plano.implantacao)}`);
     liga($("#cAss"), L.assinatura, `2. Ativar assinatura · ${brl(plano.mensal)}/mês`);
     $("#cPlacas").hidden = !placas;
     if (placas) liga($("#cPlacas"), linkPlacas, `Pagar ${placas} placa${placas > 1 ? "s" : ""} de avaliação · ${brl(valor(EXTRAS[0], placas))}`);
     const falta = !L.implantacao || !L.assinatura || (placas && !linkPlacas);
-    $("#cAviso").textContent = consultar ? "As plaquinhas de mesa são orçadas à parte, conforme o número de mesas. A gente combina o valor com você depois do pedido." : placas > 2 ? "Para mais de 2 placas, pague os links de 2 e de 1 placa conforme a quantidade." : falta ? "Pagamento online em breve." : `Pagamento seguro pelo Mercado Pago. Faça os dois pagamentos para ativar o seu ${prodId === "hub" ? "hub" : "agente"}.`;
+    $("#cAviso").textContent = consultar ? "As plaquinhas de mesa são orçadas à parte, conforme o número de mesas. A gente combina o valor com você depois do pedido." : placas > 2 ? "Para mais de 2 placas, pague os links de 2 e de 1 placa conforme a quantidade." : falta ? "Os links de pagamento dos valores novos entram no ar em breve." : `Pagamento seguro pelo Mercado Pago. Faça os dois pagamentos para ativar o seu ${prodId === "hub" ? "hub" : prodId === "agente" ? "agente" : "hub e o seu agente"}.`;
   }
   function liga(a, url, rotulo) {
     a.textContent = rotulo;
     if (url) { a.href = url; a.removeAttribute("aria-disabled"); }
     else { a.removeAttribute("href"); a.setAttribute("aria-disabled", "true"); }
   }
-  document.querySelector(".resumo-c").addEventListener("click", e => { const a = e.target.closest("a[aria-disabled]"); if (a) { e.preventDefault(); $("#cAviso").textContent = "Pagamento online em breve."; } });
+  document.querySelector(".resumo-c").addEventListener("click", e => { const a = e.target.closest("a[aria-disabled]"); if (a) { e.preventDefault(); $("#cAviso").textContent = "Os links de pagamento dos valores novos entram no ar em breve."; } });
   opcoesPlano("hub"); calcular();
 
 })();
