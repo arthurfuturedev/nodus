@@ -80,12 +80,12 @@ export function janelaDaConversa(conversa, agora = Date.now()) {
   return { aberta: agora - ultima < DIA, ate: ultima + DIA, humanAgentAte: conversa.canal === 'messenger' ? ultima + 7 * DIA : null };
 }
 
-const agentePublico = (a) => ({
+const agentePublico = (a, temToken = () => false) => ({
   id: a.id,
   nome: a.nome,
   cliente: a.cliente,
   numero: a.numero,
-  canais: a.canais.map(({ id, nome, tipo, numero }) => ({ id, nome, tipo, numero })),
+  canais: a.canais.map(({ id, nome, tipo, numero }) => ({ id, nome, tipo, numero, temToken: temToken(id) })),
   temPosts: a.posts.ativo,
   temPaginas: a.canais.some((c) => c.tipo === 'messenger'),
   posts: a.posts.ativo ? { horario: a.posts.horario, dias: a.posts.dias, fuso: a.posts.fuso, semSabado: a.posts.semSabado } : null,
@@ -104,6 +104,7 @@ const STATUS = ['aberto', 'andamento', 'resolvido'];
 export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, evento = () => {}, fetchImpl = fetch }) {
   const agentes = new Map(config.agentes.map((a) => [a.id, a]));
   const cachePostsDaPagina = new Map();
+  const temToken = (id) => Boolean(meta.temToken?.(id));
   const nomeDoContato = (c) => c.contato_nome || (c.canal === 'whatsapp' ? `+${c.contato_id}` : 'um contato');
   const nomeDoAgente = (id) => agentes.get(id)?.nome || 'O agente';
   const limitador = criarLimitador();
@@ -332,6 +333,25 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       return { ok: true };
     },
 
+    // O fluxo de posts do n8n conta o que publicou (ou o erro). Aparece em Posts e em Eventos.
+    'POST /api/n8n/post': async ({ corpo }) => {
+      const pagina_id = texto(corpo.pagina_id, 'pagina_id', { max: 64 });
+      const agente_id = meta.agenteDoCanal(pagina_id);
+      if (!agente_id || !agentes.has(agente_id)) throw new ErroHttp(400, `A Página ${pagina_id} não está em nenhum agente do agentes.json.`);
+      const fb_post_id = corpo.fb_post_id ? String(corpo.fb_post_id).slice(0, 80) : null;
+      const erro = fb_post_id ? null : String(corpo.erro || 'A Meta não devolveu o id do post.').slice(0, 500);
+      const ref = String(corpo.ref || '-').slice(0, 32);
+      const mensagem = String(corpo.texto || '').slice(0, 5000);
+      const foto = /^https:\/\//.test(String(corpo.foto || '')) ? String(corpo.foto).slice(0, 1000) : repo.fotoDoImovel(agente_id, ref);
+      repo.registrarPost({ agente_id, pagina_id, ref, texto: mensagem, fb_post_id, status: fb_post_id ? 'publicado' : 'erro', erro, origem: 'n8n', foto });
+      cachePostsDaPagina.delete(`${agente_id}:${pagina_id}`);
+      const pagina = meta.dadosDoCanal(pagina_id)?.nome || 'Página';
+      if (fb_post_id) evento({ agente_id, tipo: 'post', texto: `${nomeDoAgente(agente_id)} postou na ${pagina}: "${trecho(mensagem) || `imóvel ref. ${ref}`}"` });
+      else evento({ agente_id, tipo: 'erro', nivel: 'erro', texto: `O post na ${pagina} não saiu: ${erro}` });
+      avisar('post', { agente_id });
+      return { ok: true };
+    },
+
     'POST /api/n8n/uso': async ({ corpo }) => {
       if (!corpo.uso) throw new ErroHttp(400, 'Falta o campo uso (o objeto usage da resposta do Claude).');
       const agente_id = corpo.agente_id || meta.agenteDoCanal(corpo.pagina_id) || repo.conversaPorId(corpo.conversa_id)?.agente_id;
@@ -343,7 +363,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
 
   // ---------- Rotas do painel (Authorization: Bearer) ----------
   const painel = {
-    'GET /api/eu': async ({ usuario }) => ({ usuario: usuarioPublico(usuario), agentes: usuario.agentes.map((id) => agentePublico(agentes.get(id))) }),
+    'GET /api/eu': async ({ usuario }) => ({ usuario: usuarioPublico(usuario), agentes: usuario.agentes.map((id) => agentePublico(agentes.get(id), temToken)) }),
 
     'POST /api/sair': async ({ usuario }) => {
       repo.apagarSessao(usuario.tokenHash);
@@ -445,6 +465,23 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       const agente = exigirAgente(usuario, url.searchParams.get('agente_id'));
       const pagina_id = url.searchParams.get('pagina_id');
       if (!agente.canais.some((c) => c.id === pagina_id && c.tipo === 'messenger')) throw new ErroHttp(400, 'Escolha uma Página deste agente.');
+      if (!temToken(pagina_id)) {
+        return repo
+          .ultimosPosts(agente.id, 200)
+          .filter((p) => p.pagina_id === pagina_id && p.status === 'publicado' && p.fb_post_id)
+          .slice(0, 25)
+          .map((p) => ({
+            id: p.fb_post_id,
+            texto: p.texto,
+            criado_em: p.criado_em,
+            link: `https://www.facebook.com/${p.fb_post_id}`,
+            foto: p.foto || repo.fotoDoImovel(agente.id, p.ref),
+            reacoes: null,
+            comentarios: null,
+            compartilhamentos: null,
+            do_painel: true,
+          }));
+      }
       const chave = `${agente.id}:${pagina_id}`;
       const guardado = cachePostsDaPagina.get(chave);
       let lista = guardado && Date.now() - guardado.em < 5 * 60 * 1000 ? guardado.lista : null;
@@ -501,7 +538,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
 
     'GET /api/ajustes': async ({ usuario, url }) => {
       const agente = exigirAgente(usuario, url.searchParams.get('agente_id'));
-      return { posts_ativos: repo.ajuste(`posts_ativos:${agente.id}`, true), ...agentePublico(agente).posts, modelo_posts: agente.posts.modelo, regras: REGRAS };
+      return { posts_ativos: repo.ajuste(`posts_ativos:${agente.id}`, true), ...agentePublico(agente, temToken).posts, modelo_posts: agente.posts.modelo, regras: REGRAS };
     },
 
     'POST /api/ajustes': async ({ usuario, corpo }) => {
@@ -523,6 +560,43 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
         cambio: atualizacoes?.cambio() || { dolar: config.custos.dolar, iof: config.custos.iof, fonte: 'valor fixo do .env', em: null },
         custoReal: atualizacoes?.custoReal() || null,
       });
+    },
+
+    // Só os donos colam tokens. Eles ficam no banco da VPS e nunca voltam para a tela.
+    'POST /api/canais/token': async ({ usuario, corpo }) => {
+      if (!usuario.dono) throw new ErroHttp(403, 'Só os donos da Nodus ligam Páginas.');
+      const pagina_id = texto(corpo.pagina_id, 'pagina_id', { max: 64 });
+      const agente_id = meta.agenteDoCanal(pagina_id);
+      if (!agente_id) throw new ErroHttp(404, 'Página não encontrada.');
+      const token = String(corpo.token || '').trim();
+      if (!token) {
+        repo.salvarAjuste(`token:${pagina_id}`, null);
+        cachePostsDaPagina.delete(`${agente_id}:${pagina_id}`);
+        evento({ agente_id, tipo: 'sistema', texto: `${usuario.nome} desligou o token da ${meta.dadosDoCanal(pagina_id)?.nome}.` });
+        return { ok: true, temToken: temToken(pagina_id) };
+      }
+      if (!/^EA[A-Za-z0-9]{40,}$/.test(token)) throw new ErroHttp(400, 'Isto não parece um token da Meta. Ele começa com EA e é bem comprido.');
+      const nome = await meta.conferirTokenDaPagina(pagina_id, token);
+      repo.salvarAjuste(`token:${pagina_id}`, { token, em: Date.now(), por: usuario.id });
+      cachePostsDaPagina.delete(`${agente_id}:${pagina_id}`);
+      evento({ agente_id, tipo: 'sistema', texto: `${usuario.nome} ligou a Página "${nome}" ao painel.` });
+      return { ok: true, temToken: true, nome };
+    },
+
+    'POST /api/custos/chave': async ({ usuario, corpo }) => {
+      if (!usuario.dono) throw new ErroHttp(403, 'Só os donos da Nodus ligam o painel à Anthropic.');
+      if (!atualizacoes) throw new ErroHttp(503, 'Atualizações desligadas neste servidor.');
+      const chave = String(corpo.chave || '').trim();
+      if (!chave) {
+        repo.salvarAjuste('anthropic_admin', null);
+        return { ok: true };
+      }
+      if (!/^sk-ant-admin/.test(chave)) throw new ErroHttp(400, 'Use uma Admin key: ela começa com sk-ant-admin. A chave comum da API não lê os custos.');
+      await atualizacoes.testarChave(chave);
+      repo.salvarAjuste('anthropic_admin', { chave, em: Date.now(), por: usuario.id });
+      await atualizacoes.atualizarCustoReal();
+      evento({ tipo: 'sistema', texto: `${usuario.nome} ligou o painel ao custo real da Anthropic.` });
+      return { ok: true };
     },
 
     'POST /api/custos/atualizar': async ({ usuario }) => {
@@ -713,7 +787,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
     return permitida;
   }
 
-  async function lidar(req, res) {
+  async function lidar(req, res, { interno = false } = {}) {
     res.setHeader('content-security-policy', CSP);
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('referrer-policy', 'no-referrer');
@@ -725,7 +799,8 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       if (caminho === '/saude') return json(res, 200, { ok: true });
 
       if (caminho.startsWith('/api/n8n/')) {
-        if (!chaveConfere(req.headers['x-api-key'], config.n8nChave)) throw new ErroHttp(401, 'Chave do n8n inválida.');
+        // Pela porta interna (só a rede do n8n alcança) não precisa de chave.
+        if (!interno && !chaveConfere(req.headers['x-api-key'], config.n8nChave)) throw new ErroHttp(401, 'Chave do n8n inválida.');
         const rota = casar(n8n, req.method, caminho);
         if (!rota) throw new ErroHttp(404, 'Rota não encontrada.');
         return json(res, 200, await rota.fn({ corpo: await lerCorpo(req), url, params: rota.params }));
@@ -785,5 +860,12 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
     }
   }
 
-  return { lidar, avisar, fechar: () => clearInterval(pingTimer) };
+  /** Porta interna: só as rotas do n8n, sem chave. Não passa pelo Traefik, só a rede Docker do n8n chega nela. */
+  function lidarInterno(req, res) {
+    const caminho = new URL(req.url, 'http://painel').pathname;
+    if (caminho !== '/saude' && !caminho.startsWith('/api/n8n/')) return json(res, 404, { erro: 'Não encontrado.' });
+    return lidar(req, res, { interno: true });
+  }
+
+  return { lidar, lidarInterno, avisar, fechar: () => clearInterval(pingTimer) };
 }

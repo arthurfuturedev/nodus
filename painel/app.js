@@ -375,6 +375,16 @@ function etiquetaJanela(c, humanAgentAprovado) {
   return '<span class="etiqueta etiqueta-alerta">Fora da janela de 24 h</span>';
 }
 
+function canalTemToken(agente_id, canal_id) {
+  const canal = agente(agente_id)?.canais.find((x) => x.id === canal_id);
+  return canal ? canal.temToken !== false : true;
+}
+
+async function recarregarAgentes() {
+  const eu = await api('/api/eu');
+  estado.agentes = eu.agentes;
+}
+
 function podeResponder(c, humanAgentAprovado) {
   const j = c.janela;
   if (!j.ate) return false;
@@ -422,7 +432,12 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
       ? `${nomeAgente} volta sozinho se o cliente escrever depois de ${pausaHoras} h sem resposta da equipe.`
       : `${nomeAgente} só volta quando alguém devolver a conversa.`;
 
-  const compor = podeResponder(c, humanAgentAprovado)
+  const ligada = canalTemToken(c.agente_id, c.pagina_id);
+  const compor = !ligada
+    ? `<p class="compor-bloqueado compor-info">Esta Página ainda não está ligada ao painel. Acompanhe por aqui e responda pela caixa de entrada da Página (Meta Business Suite). ${
+        estado.usuario.dono ? 'Para responder por aqui, ligue a Página na aba Posts.' : 'Um dono da Nodus liga a Página para responder por aqui.'
+      }</p>`
+    : podeResponder(c, humanAgentAprovado)
     ? `<form class="compor" id="compor">
         <textarea id="compor-texto" class="campo" rows="1" placeholder="Escreva sua resposta" aria-label="Sua resposta" maxlength="2000"></textarea>
         <button type="submit" class="botao botao-principal">Enviar</button>
@@ -932,21 +947,58 @@ async function carregarPostagens({ atualizar = false } = {}) {
     status.textContent = `Não deu para ler a Página: ${e.message}`;
     return;
   }
-  status.textContent = lista.length ? `As ${lista.length} postagens mais recentes da Página, com curtidas, comentários e compartilhamentos.` : '';
+  const semNumeros = lista.some((p) => p.reacoes == null);
+  status.textContent = !lista.length
+    ? ''
+    : semNumeros
+      ? `As ${lista.length} postagens mais recentes que o agente fez nesta Página.`
+      : `As ${lista.length} postagens mais recentes da Página, com curtidas, comentários e compartilhamentos.`;
   el.innerHTML = lista.length
     ? lista
         .map(
           (p) => `<li class="postagem">
         ${p.foto ? `<img class="postagem-foto" src="${esc(urlSegura(p.foto))}" alt="" loading="lazy">` : '<span class="postagem-foto"></span>'}
         <div class="postagem-corpo">
-          <span class="chamado-status"><span class="pequeno mudo">${esc(dataHora(p.criado_em))}</span>${p.do_painel ? '<span class="selo selo-painel">Feito pelo painel</span>' : ''}</span>
+          <span class="chamado-status"><span class="pequeno mudo">${esc(dataHora(p.criado_em))}</span>${p.do_painel ? '<span class="selo selo-painel">Postado pelo agente</span>' : ''}</span>
           <span class="postagem-texto">${esc(p.texto || 'Post sem texto')}</span>
-          <span class="postagem-numeros"><span>${inteiro(p.reacoes)} reações</span><span>${inteiro(p.comentarios)} comentários</span><span>${inteiro(p.compartilhamentos)} compartilhamentos</span>${p.link ? `<a href="${esc(urlSegura(p.link))}" target="_blank" rel="noopener">Ver no Facebook</a>` : ''}</span>
+          <span class="postagem-numeros">${p.reacoes == null ? '' : `<span>${inteiro(p.reacoes)} reações</span><span>${inteiro(p.comentarios)} comentários</span><span>${inteiro(p.compartilhamentos)} compartilhamentos</span>`}${p.link ? `<a href="${esc(urlSegura(p.link))}" target="_blank" rel="noopener">Ver no Facebook</a>` : ''}</span>
         </div>
       </li>`,
         )
         .join('')
     : '<li class="vazio-bloco">Nenhuma postagem nesta Página ainda.</li>';
+  desenharLigarPagina();
+}
+
+// Página sem token: o dono cola o token dela aqui. Ele vai para o servidor e não volta para a tela.
+function desenharLigarPagina() {
+  const el = $('#ligar-pagina');
+  const a = agente(estado.postsAgente);
+  const canal = a?.canais.find((c) => c.id === estado.postsPagina);
+  if (estado.demo || !canal || canal.temToken !== false) {
+    el.hidden = true;
+    el.innerHTML = '';
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = estado.usuario.dono
+    ? `<p class="pequeno">Ligue a ${esc(canal.nome)} ao painel para ver curtidas e comentários e responder as conversas por aqui. Cole um token de Página dela (começa com EA).</p>
+      <form class="ligar-linha" id="form-ligar-pagina">
+        <input type="password" class="campo" id="token-pagina" autocomplete="off" spellcheck="false" placeholder="Token da ${esc(canal.nome)}" aria-label="Token da ${esc(canal.nome)}" required>
+        <button type="submit" class="botao botao-principal">Ligar Página</button>
+      </form>`
+    : `<p class="pequeno mudo">Curtidas e comentários aparecem quando um dono da Nodus ligar a ${esc(canal.nome)} ao painel.</p>`;
+  $('#form-ligar-pagina')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const campo = $('#token-pagina');
+    await comBotao(e.submitter || $('#form-ligar-pagina button'), async () => {
+      const r = await api('/api/canais/token', { metodo: 'POST', corpo: { pagina_id: canal.id, token: campo.value.trim() } });
+      campo.value = '';
+      await recarregarAgentes();
+      aviso(`Página "${r.nome}" ligada ao painel.`);
+      await carregarPostagens({ atualizar: true });
+    });
+  });
 }
 
 async function carregarFalhas() {
@@ -1035,9 +1087,30 @@ async function carregarCustos() {
           ? r.realErro
             ? `Painel da Claude: ${esc(r.realErro)}`
             : 'Valor real da Claude só por cliente que tiver workspace próprio na Anthropic'
-          : 'Para usar o valor real cobrado pela Anthropic, ponha ANTHROPIC_ADMIN_KEY no .env do servidor'
+          : estado.usuario.dono
+            ? 'Ainda sem o valor real cobrado pela Anthropic'
+            : 'Valor real da Anthropic: um dono da Nodus liga no painel'
     }</span>
     <button type="button" class="botao botao-pequeno" id="atualizar-custos">Atualizar agora</button>`;
+  const ligar = $('#ligar-anthropic');
+  ligar.hidden = estado.demo || r.realLigado || !estado.usuario.dono;
+  ligar.innerHTML = ligar.hidden
+    ? ''
+    : `<p class="pequeno">Ligue ao valor real cobrado pela Anthropic: crie uma Admin key no Claude Console (Settings, Admin keys) e cole aqui. Ela só lê relatórios de custo e fica guardada no servidor.</p>
+      <form class="ligar-linha" id="form-ligar-anthropic">
+        <input type="password" class="campo" id="chave-anthropic" autocomplete="off" spellcheck="false" placeholder="sk-ant-admin..." aria-label="Admin key da Anthropic" required>
+        <button type="submit" class="botao botao-principal">Ligar</button>
+      </form>`;
+  $('#form-ligar-anthropic')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const campo = $('#chave-anthropic');
+    await comBotao(e.submitter || $('#form-ligar-anthropic button'), async () => {
+      await api('/api/custos/chave', { metodo: 'POST', corpo: { chave: campo.value.trim() } });
+      campo.value = '';
+      aviso('Painel ligado ao custo real da Anthropic.');
+      await carregarCustos();
+    });
+  });
   $('#atualizar-custos').addEventListener('click', (e) =>
     comBotao(e.currentTarget, async () => {
       await api('/api/custos/atualizar', { metodo: 'POST' });

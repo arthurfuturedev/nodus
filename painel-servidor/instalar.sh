@@ -12,7 +12,7 @@ REPO=${REPO:-https://github.com/arthurfuturedev/nodus.git}
 
 passo() { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
 falha() { printf '\n\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
-perguntar() { local r=""; if [ -r /dev/tty ]; then read -r -p "$1" r </dev/tty || true; fi; printf '%s' "$r"; }
+perguntar() { local r=""; { read -r -p "$1" r </dev/tty; } 2>/dev/null || true; printf '%s' "$r"; }
 
 passo "1/5 Conferindo a VPS"
 command -v docker >/dev/null || falha "Docker não encontrado. O modelo de VPS com n8n da Hostinger já vem com ele."
@@ -55,13 +55,18 @@ if [ -n "$TRAEFIK" ] && [ -n "$N8N" ]; then
   ENTRADA=$(printf '%s\n' "$ROTULOS" | grep -E '^traefik\.http\.routers\.[^.]+\.entrypoints=' | head -1 | cut -d= -f2- || true)
   case ",${ENTRADA}," in *,websecure,*) ENTRADA=websecure ;; esac   # só a entrada HTTPS
   REDE=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$TRAEFIK" | grep -v '^$' | head -1 || true)
+  # Rede do n8n: o painel entra nela para o n8n falar com ele em http://painel-nodus:3001, sem passar pela internet.
+  REDE_N8N=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$N8N" | grep -v '^$' | grep -v '^host$' | head -1 || true)
   if [ -n "$DOMINIO" ] && [ -n "$REDE" ]; then
+    # Na Hostinger o Traefik roda na rede do host e já alcança qualquer contêiner; nos outros casos o painel entra na rede dele.
+    REDES="default"
+    [ -n "$REDE_N8N" ] && REDES="$REDES, n8n"
+    [ "$REDE" != "host" ] && [ "$REDE" != "$REDE_N8N" ] && REDES="$REDES, traefik"
     {
       echo "# Gerado pelo instalar.sh: o painel responde em https://${DOMINIO}/painel/ pelo mesmo Traefik do n8n."
       echo "services:"
       echo "  painel-nodus:"
-      # Na Hostinger o Traefik roda na rede do host e já alcança qualquer contêiner; nos outros casos o painel entra na rede dele.
-      [ "$REDE" != "host" ] && echo "    networks: [traefik, default]"
+      echo "    networks: [${REDES}]"
       echo "    labels:"
       echo "      - traefik.enable=true"
       [ "$REDE" != "host" ] && echo "      - traefik.docker.network=${REDE}"
@@ -74,8 +79,14 @@ if [ -n "$TRAEFIK" ] && [ -n "$N8N" ]; then
       echo "      - traefik.http.middlewares.painel-nodus-barra.redirectregex.replacement=\$\${1}/"
       echo "      - traefik.http.middlewares.painel-nodus-prefixo.stripprefix.prefixes=/painel"
       echo "      - traefik.http.services.painel-nodus.loadbalancer.server.port=3000"
-      if [ "$REDE" != "host" ]; then
-        echo "networks:"
+      echo "networks:"
+      echo "  default: {}"
+      if [ -n "$REDE_N8N" ]; then
+        echo "  n8n:"
+        echo "    external: true"
+        echo "    name: ${REDE_N8N}"
+      fi
+      if [ "$REDE" != "host" ] && [ "$REDE" != "$REDE_N8N" ]; then
         echo "  traefik:"
         echo "    external: true"
         echo "    name: ${REDE}"
@@ -116,7 +127,8 @@ CHAVE=$(grep '^N8N_API_KEY=' .env | cut -d= -f2-)
 passo "Pronto"
 cat <<FIM
 Painel: ${URL:-http://127.0.0.1:3210}
-Chave do n8n (credencial Header Auth "Painel Nodus", nome x-api-key): ${CHAVE}
+n8n na mesma VPS: chame http://painel-nodus:3001/api/n8n/... (sem chave, só a rede do n8n alcança)
+n8n em outro lugar: ${URL:-http://127.0.0.1:3210}/api/n8n/... com o cabeçalho x-api-key: ${CHAVE}
 
 Falta:
 1. Pôr os ids e tokens de verdade em $PASTA/painel-servidor/agentes.json e rodar: docker compose restart

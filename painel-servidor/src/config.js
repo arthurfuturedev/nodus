@@ -85,6 +85,7 @@ export function carregarConfig() {
   const agentesArquivo = env.AGENTES_ARQUIVO || './agentes.json';
   return {
     porta: numero(env.PORTA, 3000),
+    portaInterna: numero(env.PORTA_INTERNA, 3001),
     adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
     adminSenha: env.ADMIN_SENHA || '',
     n8nChave: env.N8N_API_KEY || '',

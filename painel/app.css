@@ -380,5 +380,10 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .cotacao { display: flex; gap: 10px 18px; align-items: center; flex-wrap: wrap; margin: -6px 0 16px; padding: 10px 14px; border-radius: 12px; background: var(--painel); border: 1px solid var(--linha); font-size: 14px; }
 .cotacao b { font-variant-numeric: tabular-nums; }
 .cotacao .botao { margin-left: auto; }
+.ligar { margin: 0 0 16px; padding: 12px 14px; border-radius: 12px; border: 1px dashed color-mix(in srgb, var(--sinal) 45%, var(--linha)); background: var(--sinal-tinta); }
+.ligar p { margin: 0 0 8px; }
+.ligar-linha { display: flex; gap: 8px; }
+.ligar-linha .campo { flex: 1; min-width: 0; }
+.compor-info { color: var(--mudo); }
 .custos-clientes { margin-top: 16px; }
 .real-badge { font-size: 12px; color: var(--ok); }

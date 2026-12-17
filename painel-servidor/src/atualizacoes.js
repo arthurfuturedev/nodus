@@ -32,8 +32,32 @@ export function criarAtualizacoes({ config, repo, fetchImpl = fetch, log = conso
    * Soma o custo do mês (UTC) no relatório da Anthropic, até o fim de ontem: o dia de hoje só aparece depois que acaba.
    * Os valores vêm em centavos de dólar, como texto decimal.
    */
+  // A chave de administrador vem do .env ou é colada por um dono no painel (fica só no banco da VPS).
+  const chaveAdmin = () => config.anthropicAdminChave || repo.ajuste('anthropic_admin', null)?.chave || '';
+
+  /** Confere uma Admin key pedindo um dia do relatório de custos. Lança erro em português se não servir. */
+  async function testarChave(chave) {
+    const fim = new Date();
+    fim.setUTCHours(0, 0, 0, 0);
+    const url = new URL('https://api.anthropic.com/v1/organizations/cost_report');
+    url.searchParams.set('starting_at', new Date(fim.getTime() - 24 * 3600 * 1000).toISOString());
+    url.searchParams.set('ending_at', fim.toISOString());
+    url.searchParams.set('limit', '1');
+    let r;
+    try {
+      r = await fetchImpl(url, { headers: { 'x-api-key': chave, 'anthropic-version': '2026-10-21', 'user-agent': 'PainelNodus/1.0' }, signal: AbortSignal.timeout(20_000) });
+    } catch (e) {
+      throw Object.assign(new Error(`Não consegui falar com a Anthropic agora (${e.cause?.code || e.name || e.message}).`), { externo: true });
+    }
+    if (r.ok) return true;
+    const j = await r.json().catch(() => ({}));
+    const motivo = r.status === 401 || r.status === 403 ? 'a Anthropic não aceitou esta chave. Ela precisa ser uma Admin key (começa com sk-ant-admin) de quem é administrador da organização' : j?.error?.message || `erro ${r.status}`;
+    throw Object.assign(new Error(`Chave recusada: ${motivo}.`), { regra: true });
+  }
+
   async function atualizarCustoReal(agora = Date.now()) {
-    if (!config.anthropicAdminChave) return null;
+    const chave = chaveAdmin();
+    if (!chave) return null;
     const d = new Date(agora);
     const inicio = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
     const fim = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
@@ -54,7 +78,7 @@ export function criarAtualizacoes({ config, repo, fetchImpl = fetch, log = conso
         url.searchParams.set('limit', '31');
         if (pagina) url.searchParams.set('page', pagina);
         const r = await fetchImpl(url, {
-          headers: { 'x-api-key': config.anthropicAdminChave, 'anthropic-version': '2026-10-21', 'user-agent': 'PainelNodus/1.0' },
+          headers: { 'x-api-key': chave, 'anthropic-version': '2026-10-21', 'user-agent': 'PainelNodus/1.0' },
           signal: AbortSignal.timeout(20_000),
         });
         const j = await r.json().catch(() => ({}));
@@ -80,13 +104,14 @@ export function criarAtualizacoes({ config, repo, fetchImpl = fetch, log = conso
   }
 
   function custoReal() {
-    return { ...repo.ajuste('custo_real', null), erro: repo.ajuste('custo_real_erro', null), ligado: Boolean(config.anthropicAdminChave) };
+    return { ...repo.ajuste('custo_real', null), erro: repo.ajuste('custo_real_erro', null), ligado: Boolean(chaveAdmin()), pelo: config.anthropicAdminChave ? 'env' : chaveAdmin() ? 'painel' : null };
   }
 
   let timer = null;
   return {
     atualizarDolar,
     atualizarCustoReal,
+    testarChave,
     cambio,
     custoReal,
     iniciar() {

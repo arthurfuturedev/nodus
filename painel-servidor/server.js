@@ -34,7 +34,8 @@ if (repo.contarUsuarios() === 0) {
   }
 }
 
-const meta = criarMeta({ graphVersao: config.graphVersao, agentes: config.agentes });
+// Token de Página colado por um dono no painel vale para canais sem token no agentes.json.
+const meta = criarMeta({ graphVersao: config.graphVersao, agentes: config.agentes, tokenExtra: (id) => repo.ajuste(`token:${id}`, null)?.token || null });
 
 // posts e agendador avisam o painel aberto (tempo real) através do app, criado logo abaixo.
 let avisarPainel = () => {};
@@ -62,7 +63,15 @@ servidor.listen(config.porta, () => {
   evento({ tipo: 'sistema', texto: 'Painel ligado.' });
 });
 
+// Porta interna para o n8n na mesma rede Docker: rotas /api/n8n sem chave, fora do Traefik.
+let interno = null;
+if (config.portaInterna) {
+  interno = http.createServer((req, res) => app.lidarInterno(req, res));
+  interno.listen(config.portaInterna, () => console.log(`Porta interna do n8n: ${config.portaInterna}`));
+}
+
 function desligar() {
+  interno?.close();
   agendador.parar();
   atualizacoes.parar();
   app.fechar();

@@ -10,16 +10,22 @@ export class ErroMeta extends Error {
   }
 }
 
-export function criarMeta({ graphVersao, agentes, fetchImpl = fetch }) {
+/**
+ * tokenExtra(id): token colado por um dono no painel, para canais sem token no agentes.json.
+ */
+export function criarMeta({ graphVersao, agentes, fetchImpl = fetch, tokenExtra = () => null }) {
   const base = `https://graph.facebook.com/${graphVersao}`;
   const canais = new Map();
   for (const a of agentes) for (const c of a.canais) canais.set(c.id, { ...c, agente_id: a.id });
 
+  const tokenDe = (c) => c.token || tokenExtra(c.id) || '';
+
   function canal(id) {
     const c = canais.get(String(id));
     if (!c) throw new ErroMeta(`O canal ${id} não está no agentes.json.`);
-    if (!c.token) throw new ErroMeta(`O canal ${c.nome} está sem token no agentes.json.`);
-    return c;
+    const token = tokenDe(c);
+    if (!token) throw Object.assign(new ErroMeta(`A ${c.nome} ainda está sem token no painel.`), { semToken: true });
+    return { ...c, token };
   }
 
   async function chamar(metodo, caminho, token, dados = {}) {
@@ -49,6 +55,23 @@ export function criarMeta({ graphVersao, agentes, fetchImpl = fetch }) {
     /** Agente dono do canal (Página do Messenger ou número do WhatsApp), ou null. */
     agenteDoCanal(id) {
       return canais.get(String(id))?.agente_id ?? null;
+    },
+
+    /** O canal tem token (no agentes.json ou colado no painel)? */
+    temToken(id) {
+      const c = canais.get(String(id));
+      return Boolean(c && tokenDe(c));
+    },
+
+    /** Confere se o token é de verdade desta Página e devolve o nome dela. */
+    async conferirTokenDaPagina(pagina_id, token) {
+      const c = canais.get(String(pagina_id));
+      if (!c || c.tipo !== 'messenger') throw new ErroMeta('Esta Página não está em nenhum agente.');
+      const eu = await chamar('GET', '/me', token, { fields: 'id,name' });
+      if (String(eu.id) !== String(c.id)) {
+        throw Object.assign(new ErroMeta(`Este token é de "${eu.name || eu.id}", não da ${c.nome}. Gere um token de Página (não de usuário) para ela.`), { regra: true });
+      }
+      return eu.name || c.nome;
     },
 
     dadosDoCanal(id) {

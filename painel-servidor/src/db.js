@@ -174,6 +174,9 @@ export function abrirBanco(arquivo) {
   if (arquivo !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(arquivo)), { recursive: true });
   const db = new DatabaseSync(arquivo);
   db.exec(ESQUEMA);
+  // Colunas novas em bancos antigos.
+  const colunas = (tabela) => new Set(db.prepare(`PRAGMA table_info(${tabela})`).all().map((c) => c.name));
+  if (!colunas('posts').has('foto')) db.exec('ALTER TABLE posts ADD COLUMN foto TEXT');
   return criarRepositorio(db);
 }
 
@@ -221,7 +224,8 @@ function criarRepositorio(db) {
     imoveisAtivos: q('SELECT * FROM imoveis WHERE agente_id = ? AND ativo = 1'),
     definirPrioridade: q('UPDATE imoveis SET prioridade = ? WHERE agente_id = ? AND ref = ?'),
     resumoCatalogo: q('SELECT COUNT(*) AS total, SUM(ativo) AS ativos, MAX(visto_em) AS atualizado_em FROM imoveis WHERE agente_id = ?'),
-    inserirPost: q('INSERT INTO posts (agente_id, pagina_id, ref, texto, fb_post_id, status, erro, origem, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+    inserirPost: q('INSERT INTO posts (agente_id, pagina_id, ref, texto, fb_post_id, status, erro, origem, criado_em, foto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+    fotosDoImovel: q('SELECT fotos FROM imoveis WHERE agente_id = ? AND ref = ?'),
     postsDesde: q("SELECT pagina_id, ref, criado_em FROM posts WHERE agente_id = ? AND status = 'publicado' AND criado_em >= ?"),
     ultimosPosts: q(`SELECT p.*, i.titulo, i.bairro FROM posts p LEFT JOIN imoveis i ON i.agente_id = p.agente_id AND i.ref = p.ref
       WHERE p.agente_id = ? ORDER BY p.criado_em DESC LIMIT ?`),
@@ -392,8 +396,17 @@ function criarRepositorio(db) {
       return { total: r.total || 0, ativos: r.ativos || 0, atualizado_em: r.atualizado_em || null };
     },
 
-    registrarPost({ agente_id, pagina_id, ref, texto, fb_post_id = null, status, erro = null, origem = 'automatico' }, agora = Date.now()) {
-      return Number(sql.inserirPost.run(agente_id, String(pagina_id), String(ref), texto, v(fb_post_id), status, v(erro), origem, agora).lastInsertRowid);
+    registrarPost({ agente_id, pagina_id, ref, texto, fb_post_id = null, status, erro = null, origem = 'automatico', foto = null }, agora = Date.now()) {
+      return Number(sql.inserirPost.run(agente_id, String(pagina_id), String(ref), texto, v(fb_post_id), status, v(erro), origem, agora, v(foto)).lastInsertRowid);
+    },
+
+    fotoDoImovel(agente_id, ref) {
+      const linha = sql.fotosDoImovel.get(agente_id, String(ref));
+      try {
+        return JSON.parse(linha?.fotos || '[]')[0] || null;
+      } catch {
+        return null;
+      }
     },
 
     postsDesde(agente_id, ms) {
