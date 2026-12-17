@@ -99,7 +99,7 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 - **Agente Messenger**: `Painel: mensagem recebida` e `Painel: pode responder?` entre "Filtrar mensagem" e o agente (se alguém clicar em **Eu respondo** no painel, o Telles fica quieto naquela conversa); `Painel: resposta enviada` depois de "Enviar balões"; `Painel: passou ao corretor` depois de "Pausar e resumir" (vira evento de visita ou resumo); `Painel: resposta não entregue` depois de "Checar bloqueio".
 - **Postar imóveis na Página do Keni / do Eliel**: `Painel: post feito` depois de "Marcar como postado" chama `POST /api/n8n/post` com `pagina_id`, `ref`, `fb_post_id`, `erro`, `texto` e `foto`.
 
-Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`) porque quem posta é o n8n. O custo de cada conversa não chega pelo nó AI Agent, então o valor da Claude vem da Admin key da Anthropic.
+Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`) porque quem posta é o n8n. O nó AI Agent não devolve os tokens, então `Painel: resposta enviada` manda uma estimativa (caracteres ÷ 3,5, com o modelo `claude-sonnet-5-5`). O valor certo vem da Admin key da Anthropic, colada na aba Custos.
 
 **Outro agente que já funciona:** importe `n8n/ganchos-para-fluxo-que-ja-funciona.json` e copie os três nós para dentro dele:
 
