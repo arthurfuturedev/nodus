@@ -388,7 +388,12 @@ test('sair encerra a sessão', async () => {
 test('telas e proteção de caminho', async () => {
   assert.equal((await pedir('/')).status, 200);
   const cfg = await pedir('/config.js');
-  assert.match(String(cfg.dados), /api: ""/);
+  // A API fica na mesma pasta da página, também atrás do Traefik em /painel/.
+  for (const [pagina, esperado] of [['/', ''], ['/painel/', '/painel'], ['/painel/index.html', '/painel']]) {
+    const window = {};
+    new Function('window', 'location', String(cfg.dados))(window, { pathname: pagina });
+    assert.equal(window.NODUS_PAINEL.api, esperado);
+  }
   assert.equal((await pedir('/../painel-servidor/server.js')).status, 404);
   assert.equal((await pedir('/%2e%2e/painel-servidor/package.json')).status, 404);
 });

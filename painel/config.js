@@ -1,4 +1,3 @@
-// Endereço do servidor do painel (o que roda na VPS, junto do n8n).
-// Deixe vazio enquanto ele não estiver no ar: no GitHub Pages, a tela mostra a demonstração.
-// Exemplo: window.NODUS_PAINEL = { api: 'https://painel.srv123456.hstgr.cloud' };
-window.NODUS_PAINEL = { api: '' };
+// Endereço do servidor do painel (na VPS, pelo mesmo HTTPS do n8n).
+// Com o servidor fora do ar, o botão "Ver demonstração" continua funcionando.
+window.NODUS_PAINEL = { api: 'https://n8n-osff.srv2209279.hstgr.cloud/painel' };

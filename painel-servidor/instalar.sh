@@ -55,10 +55,11 @@ if [ -n "$TRAEFIK" ] && [ -n "$N8N" ]; then
       echo "# Gerado pelo instalar.sh: o painel responde em https://${DOMINIO}/painel/ pelo mesmo Traefik do n8n."
       echo "services:"
       echo "  painel-nodus:"
-      echo "    networks: [traefik, default]"
+      # Na Hostinger o Traefik roda na rede do host e já alcança qualquer contêiner; nos outros casos o painel entra na rede dele.
+      [ "$REDE" != "host" ] && echo "    networks: [traefik, default]"
       echo "    labels:"
       echo "      - traefik.enable=true"
-      echo "      - traefik.docker.network=${REDE}"
+      [ "$REDE" != "host" ] && echo "      - traefik.docker.network=${REDE}"
       echo "      - traefik.http.routers.painel-nodus.rule=Host(\`${DOMINIO}\`) && PathPrefix(\`/painel\`)"
       echo "      - traefik.http.routers.painel-nodus.entrypoints=${ENTRADA:-websecure}"
       echo "      - traefik.http.routers.painel-nodus.tls=true"
@@ -68,10 +69,12 @@ if [ -n "$TRAEFIK" ] && [ -n "$N8N" ]; then
       echo "      - traefik.http.middlewares.painel-nodus-barra.redirectregex.replacement=\$\${1}/"
       echo "      - traefik.http.middlewares.painel-nodus-prefixo.stripprefix.prefixes=/painel"
       echo "      - traefik.http.services.painel-nodus.loadbalancer.server.port=3000"
-      echo "networks:"
-      echo "  traefik:"
-      echo "    external: true"
-      echo "    name: ${REDE}"
+      if [ "$REDE" != "host" ]; then
+        echo "networks:"
+        echo "  traefik:"
+        echo "    external: true"
+        echo "    name: ${REDE}"
+      fi
     } > docker-compose.override.yml
     URL="https://${DOMINIO}/painel"
     echo "Achei: o painel vai responder em $URL"

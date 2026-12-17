@@ -680,10 +680,11 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
   }
 
   function servirTela(req, res, caminho) {
-    // Servido pelo próprio servidor, o painel fala com a API do mesmo endereço.
+    // Servido pelo próprio servidor, o painel fala com a API do mesmo endereço,
+    // inclusive atrás do Traefik em /painel/ (a API fica na mesma pasta da página).
     if (caminho === '/config.js') {
       res.writeHead(200, { 'content-type': TIPOS['.js'], 'cache-control': 'no-cache' });
-      return res.end('window.NODUS_PAINEL = { api: "" };\n');
+      return res.end("window.NODUS_PAINEL = { api: location.pathname.replace(/\\/[^/]*$/, '') };\n");
     }
     const relativo = caminho === '/' ? 'index.html' : caminho.slice(1);
     const alvo = path.normalize(path.join(TELAS, relativo));
