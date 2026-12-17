@@ -1,0 +1,34 @@
+[
+  {
+    "id": "telles",
+    "nome": "Telles",
+    "cliente": "Edna Telles Imóveis",
+    "assinatura": 500,
+    "canais": [
+      { "tipo": "messenger", "id": "ID_DA_PAGINA_DO_KENI", "nome": "Keni", "token": "TOKEN_DA_PAGINA", "creci": "CRECI_DO_KENI" },
+      { "tipo": "messenger", "id": "ID_DA_PAGINA_DO_ELIEL", "nome": "Eliel", "token": "TOKEN_DA_PAGINA", "creci": "CRECI_DO_ELIEL" },
+      { "tipo": "messenger", "id": "ID_DA_PAGINA_DA_EDNA", "nome": "Edna", "token": "TOKEN_DA_PAGINA", "creci": "19.719" }
+    ],
+    "posts": {
+      "ativo": true,
+      "catalogo": "tecimob",
+      "site": "https://ednatellesimoveis.com.br",
+      "sobre": "corretores da Edna Telles Imóveis, em Tangará da Serra (MT)",
+      "horario": "11:00",
+      "dias": [0, 1, 2, 3, 4, 5],
+      "fuso": "America/Cuiaba",
+      "semSabado": true,
+      "fotos": 6,
+      "modelo": "claude-haiku-5-5"
+    }
+  },
+  {
+    "id": "delivery-exemplo",
+    "nome": "Ana",
+    "cliente": "Restaurante (exemplo de agente no WhatsApp)",
+    "assinatura": 400,
+    "canais": [
+      { "tipo": "whatsapp", "id": "ID_DO_NUMERO_NO_WHATSAPP_CLOUD", "nome": "WhatsApp do delivery", "token": "TOKEN_DO_WHATSAPP" }
+    ]
+  }
+]

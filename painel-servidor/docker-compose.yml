@@ -1,0 +1,21 @@
+services:
+  painel-nodus:
+    build:
+      context: ..
+      dockerfile: painel-servidor/Dockerfile
+    container_name: painel-nodus
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - PORTA=3000
+      - DB_ARQUIVO=/app/painel-servidor/dados/painel.db
+      - AGENTES_ARQUIVO=/app/painel-servidor/agentes.json
+    volumes:
+      - painel-dados:/app/painel-servidor/dados
+      - ./agentes.json:/app/painel-servidor/agentes.json:ro
+    ports:
+      # Só a própria VPS enxerga a porta. O acesso de fora passa pelo HTTPS (Traefik ou Caddy).
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  painel-dados:

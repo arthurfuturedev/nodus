@@ -1,0 +1,122 @@
+{
+  "name": "Ganchos do painel para o fluxo que já funciona",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Ganchos para o fluxo que já funciona\nNão troca nada do que o agente já faz. Copie estes nós para dentro do seu fluxo:\n\n1. **Painel: mensagem recebida** logo depois do webhook (ajuste os 4 campos para os nomes do seu fluxo).\n2. **Agente deve responder?** antes do nó do Claude. A saída *true* segue para o Claude; a *false* termina (alguém da equipe está atendendo).\n3. **Painel: resposta enviada** depois do nó que envia a resposta no Messenger. Ajuste o texto, o id da mensagem enviada e os tokens.\n\nCredencial **Header Auth** `Painel Nodus`: nome `x-api-key`, valor = N8N_API_KEY do servidor. Troque `https://painel.SEU-DOMINIO`.",
+        "height": 420,
+        "width": 440
+      },
+      "id": "2ca3bb71-4e3b-4724-91e6-25edae0a9f46",
+      "name": "Leia antes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -460
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {},
+        "url": "https://painel.SEU-DOMINIO/api/n8n/mensagem-recebida",
+        "jsonBody": "={{ JSON.stringify({ pagina_id: $json.body.entry[0].messaging[0].recipient.id, contato_id: $json.body.entry[0].messaging[0].sender.id, texto: $json.body.entry[0].messaging[0].message.text, mid: $json.body.entry[0].messaging[0].message.mid }) }}"
+      },
+      "id": "433d51df-f542-41e7-9cba-c657b0cba5de",
+      "name": "Painel: mensagem recebida",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Painel Nodus"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "562c9910-7925-443a-9ac4-ecff8c23e556",
+              "leftValue": "={{ $json.agente_deve_responder }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2020d225-bcf8-4351-bcbe-dfbb44299333",
+      "name": "Agente deve responder?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {},
+        "url": "https://painel.SEU-DOMINIO/api/n8n/resposta-enviada",
+        "jsonBody": "={{ JSON.stringify({ conversa_id: $('Painel: mensagem recebida').item.json.conversa_id, texto: $('Claude').item.json.output ?? ($('Claude').item.json.content || []).map(b => b.text).join(''), mid: $json.message_id, modelo: $('Claude').item.json.model, uso: $('Claude').item.json.usage }) }}"
+      },
+      "id": "7bc30ba2-5c8a-4d80-b7e1-326baf3adc54",
+      "name": "Painel: resposta enviada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Painel Nodus"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Painel: mensagem recebida": {
+      "main": [
+        [
+          {
+            "node": "Agente deve responder?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

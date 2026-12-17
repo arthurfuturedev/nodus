@@ -1,0 +1,432 @@
+// Banco SQLite embutido no Node (node:sqlite). Um arquivo só, sem instalar nada.
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ESQUEMA = `
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS conversas (
+  id INTEGER PRIMARY KEY,
+  agente_id TEXT NOT NULL,
+  canal TEXT NOT NULL,
+  pagina_id TEXT NOT NULL,
+  contato_id TEXT NOT NULL,
+  contato_nome TEXT,
+  agente_ativo INTEGER NOT NULL DEFAULT 1,
+  nao_lidas INTEGER NOT NULL DEFAULT 0,
+  ultima_msg TEXT,
+  ultima_em INTEGER,
+  ultima_entrada_em INTEGER,
+  pausado_em INTEGER,
+  criado_em INTEGER NOT NULL,
+  UNIQUE (canal, pagina_id, contato_id)
+);
+CREATE INDEX IF NOT EXISTS conversas_agente ON conversas (agente_id, ultima_em);
+
+CREATE TABLE IF NOT EXISTS mensagens (
+  id INTEGER PRIMARY KEY,
+  conversa_id INTEGER NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+  autor TEXT NOT NULL CHECK (autor IN ('cliente', 'agente', 'equipe')),
+  texto TEXT NOT NULL,
+  mid TEXT UNIQUE,
+  usuario_id INTEGER,
+  erro TEXT,
+  criado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mensagens_conversa ON mensagens (conversa_id, criado_em);
+
+CREATE TABLE IF NOT EXISTS uso (
+  id INTEGER PRIMARY KEY,
+  agente_id TEXT NOT NULL,
+  tipo TEXT NOT NULL CHECK (tipo IN ('conversa', 'post')),
+  conversa_id INTEGER,
+  modelo TEXT,
+  entrada INTEGER NOT NULL DEFAULT 0,
+  saida INTEGER NOT NULL DEFAULT 0,
+  cache_escrita INTEGER NOT NULL DEFAULT 0,
+  cache_leitura INTEGER NOT NULL DEFAULT 0,
+  custo_usd REAL,
+  criado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS uso_data ON uso (criado_em);
+
+CREATE TABLE IF NOT EXISTS imoveis (
+  agente_id TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  url TEXT NOT NULL,
+  titulo TEXT,
+  tipo TEXT,
+  bairro TEXT,
+  cidade TEXT,
+  preco REAL,
+  preco_anterior REAL,
+  quartos INTEGER,
+  suites INTEGER,
+  banheiros INTEGER,
+  vagas INTEGER,
+  area REAL,
+  situacao TEXT,
+  mcmv INTEGER NOT NULL DEFAULT 0,
+  financiavel INTEGER NOT NULL DEFAULT 0,
+  status TEXT,
+  transacao TEXT,
+  fotos TEXT NOT NULL DEFAULT '[]',
+  descricao TEXT,
+  atualizado_site INTEGER,
+  visto_em INTEGER NOT NULL,
+  ativo INTEGER NOT NULL DEFAULT 1,
+  prioridade INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (agente_id, ref)
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+  id INTEGER PRIMARY KEY,
+  agente_id TEXT NOT NULL,
+  pagina_id TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  texto TEXT NOT NULL,
+  fb_post_id TEXT,
+  status TEXT NOT NULL CHECK (status IN ('publicado', 'erro')),
+  erro TEXT,
+  origem TEXT NOT NULL DEFAULT 'automatico',
+  criado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS posts_agente ON posts (agente_id, criado_em);
+
+CREATE TABLE IF NOT EXISTS usuarios (
+  id INTEGER PRIMARY KEY,
+  nome TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  senha_hash TEXT NOT NULL,
+  papel TEXT NOT NULL CHECK (papel IN ('nodus', 'cliente')),
+  criado_em INTEGER NOT NULL,
+  ultimo_acesso INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS usuario_agentes (
+  usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  agente_id TEXT NOT NULL,
+  PRIMARY KEY (usuario_id, agente_id)
+);
+
+CREATE TABLE IF NOT EXISTS sessoes (
+  token_hash TEXT PRIMARY KEY,
+  usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  expira_em INTEGER NOT NULL,
+  criado_em INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ajustes (
+  chave TEXT PRIMARY KEY,
+  valor TEXT NOT NULL
+);
+`;
+
+// node:sqlite não aceita undefined nem boolean: converte antes de gravar.
+function v(valor) {
+  if (valor === undefined) return null;
+  if (typeof valor === 'boolean') return valor ? 1 : 0;
+  return valor;
+}
+
+export function abrirBanco(arquivo) {
+  if (arquivo !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(arquivo)), { recursive: true });
+  const db = new DatabaseSync(arquivo);
+  db.exec(ESQUEMA);
+  return criarRepositorio(db);
+}
+
+function lerImovel(linha) {
+  if (!linha) return null;
+  return { ...linha, mcmv: !!linha.mcmv, financiavel: !!linha.financiavel, ativo: !!linha.ativo, fotos: JSON.parse(linha.fotos || '[]') };
+}
+
+function lerConversa(linha) {
+  if (!linha) return null;
+  return { ...linha, agente_ativo: !!linha.agente_ativo };
+}
+
+function criarRepositorio(db) {
+  const q = (sql) => db.prepare(sql);
+  const sql = {
+    acharConversa: q('SELECT * FROM conversas WHERE canal = ? AND pagina_id = ? AND contato_id = ?'),
+    conversaPorId: q('SELECT * FROM conversas WHERE id = ?'),
+    criarConversa: q('INSERT INTO conversas (agente_id, canal, pagina_id, contato_id, contato_nome, criado_em) VALUES (?, ?, ?, ?, ?, ?)'),
+    nomearConversa: q("UPDATE conversas SET contato_nome = ? WHERE id = ? AND (contato_nome IS NULL OR contato_nome = '')"),
+    inserirMensagem: q('INSERT OR IGNORE INTO mensagens (conversa_id, autor, texto, mid, usuario_id, erro, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+    aposCliente: q('UPDATE conversas SET ultima_msg = ?, ultima_em = ?, ultima_entrada_em = ?, nao_lidas = nao_lidas + 1 WHERE id = ?'),
+    aposResposta: q('UPDATE conversas SET ultima_msg = ?, ultima_em = ? WHERE id = ?'),
+    pausarPelaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ? WHERE id = ?'),
+    definirAgente: q('UPDATE conversas SET agente_ativo = ?, pausado_em = CASE WHEN ? = 1 THEN NULL ELSE ? END WHERE id = ?'),
+    marcarLida: q('UPDATE conversas SET nao_lidas = 0 WHERE id = ?'),
+    mensagens: q(`SELECT m.*, u.nome AS usuario_nome FROM (
+        SELECT * FROM mensagens WHERE conversa_id = ? ORDER BY criado_em DESC, id DESC LIMIT ?
+      ) m LEFT JOIN usuarios u ON u.id = m.usuario_id ORDER BY m.criado_em, m.id`),
+    inserirUso: q(`INSERT INTO uso (agente_id, tipo, conversa_id, modelo, entrada, saida, cache_escrita, cache_leitura, custo_usd, criado_em)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    imovel: q('SELECT * FROM imoveis WHERE agente_id = ? AND ref = ?'),
+    upsertImovel: q(`
+      INSERT INTO imoveis (agente_id, ref, url, titulo, tipo, bairro, cidade, preco, preco_anterior, quartos, suites, banheiros, vagas,
+        area, situacao, mcmv, financiavel, status, transacao, fotos, descricao, atualizado_site, visto_em, ativo)
+      VALUES ($agente_id, $ref, $url, $titulo, $tipo, $bairro, $cidade, $preco, $preco_anterior, $quartos, $suites, $banheiros, $vagas,
+        $area, $situacao, $mcmv, $financiavel, $status, $transacao, $fotos, $descricao, $atualizado_site, $visto_em, 1)
+      ON CONFLICT (agente_id, ref) DO UPDATE SET url = excluded.url, titulo = excluded.titulo, tipo = excluded.tipo,
+        bairro = excluded.bairro, cidade = excluded.cidade, preco = excluded.preco, preco_anterior = excluded.preco_anterior,
+        quartos = excluded.quartos, suites = excluded.suites, banheiros = excluded.banheiros, vagas = excluded.vagas,
+        area = excluded.area, situacao = excluded.situacao, mcmv = excluded.mcmv, financiavel = excluded.financiavel,
+        status = excluded.status, transacao = excluded.transacao, fotos = excluded.fotos, descricao = excluded.descricao,
+        atualizado_site = excluded.atualizado_site, visto_em = excluded.visto_em, ativo = 1`),
+    desativarAusentes: q('UPDATE imoveis SET ativo = 0 WHERE agente_id = ? AND visto_em < ?'),
+    imoveisAtivos: q('SELECT * FROM imoveis WHERE agente_id = ? AND ativo = 1'),
+    definirPrioridade: q('UPDATE imoveis SET prioridade = ? WHERE agente_id = ? AND ref = ?'),
+    resumoCatalogo: q('SELECT COUNT(*) AS total, SUM(ativo) AS ativos, MAX(visto_em) AS atualizado_em FROM imoveis WHERE agente_id = ?'),
+    inserirPost: q('INSERT INTO posts (agente_id, pagina_id, ref, texto, fb_post_id, status, erro, origem, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+    postsDesde: q("SELECT pagina_id, ref, criado_em FROM posts WHERE agente_id = ? AND status = 'publicado' AND criado_em >= ?"),
+    ultimosPosts: q(`SELECT p.*, i.titulo, i.bairro FROM posts p LEFT JOIN imoveis i ON i.agente_id = p.agente_id AND i.ref = p.ref
+      WHERE p.agente_id = ? ORDER BY p.criado_em DESC LIMIT ?`),
+    postouDesde: q("SELECT COUNT(*) AS n FROM posts WHERE pagina_id = ? AND status = 'publicado' AND criado_em >= ?"),
+    ajuste: q('SELECT valor FROM ajustes WHERE chave = ?'),
+    salvarAjuste: q('INSERT INTO ajustes (chave, valor) VALUES (?, ?) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor'),
+
+    contarUsuarios: q('SELECT COUNT(*) AS n FROM usuarios'),
+    usuarioPorEmail: q('SELECT * FROM usuarios WHERE email = ?'),
+    usuarioPorId: q('SELECT * FROM usuarios WHERE id = ?'),
+    criarUsuario: q('INSERT INTO usuarios (nome, email, senha_hash, papel, criado_em) VALUES (?, ?, ?, ?, ?)'),
+    atualizarUsuario: q('UPDATE usuarios SET nome = ?, papel = ? WHERE id = ?'),
+    trocarSenha: q('UPDATE usuarios SET senha_hash = ? WHERE id = ?'),
+    apagarUsuario: q('DELETE FROM usuarios WHERE id = ?'),
+    registrarAcesso: q('UPDATE usuarios SET ultimo_acesso = ? WHERE id = ?'),
+    agentesDoUsuario: q('SELECT agente_id FROM usuario_agentes WHERE usuario_id = ?'),
+    limparAgentesDoUsuario: q('DELETE FROM usuario_agentes WHERE usuario_id = ?'),
+    darAgente: q('INSERT OR IGNORE INTO usuario_agentes (usuario_id, agente_id) VALUES (?, ?)'),
+    listarUsuarios: q('SELECT id, nome, email, papel, criado_em, ultimo_acesso FROM usuarios ORDER BY papel DESC, nome'),
+    criarSessao: q('INSERT INTO sessoes (token_hash, usuario_id, expira_em, criado_em) VALUES (?, ?, ?, ?)'),
+    sessao: q('SELECT * FROM sessoes WHERE token_hash = ? AND expira_em > ?'),
+    apagarSessao: q('DELETE FROM sessoes WHERE token_hash = ?'),
+    apagarSessoesDoUsuario: q('DELETE FROM sessoes WHERE usuario_id = ?'),
+    limparSessoesVencidas: q('DELETE FROM sessoes WHERE expira_em <= ?'),
+  };
+
+  return {
+    db,
+
+    /** Acha ou cria a conversa. */
+    conversa({ agente_id, canal, pagina_id, contato_id, contato_nome }, agora = Date.now()) {
+      let linha = sql.acharConversa.get(canal, String(pagina_id), String(contato_id));
+      if (!linha) {
+        const r = sql.criarConversa.run(agente_id, canal, String(pagina_id), String(contato_id), v(contato_nome) ?? null, agora);
+        linha = sql.conversaPorId.get(r.lastInsertRowid);
+      } else if (contato_nome && !linha.contato_nome) {
+        sql.nomearConversa.run(contato_nome, linha.id);
+        linha = sql.conversaPorId.get(linha.id);
+      }
+      return lerConversa(linha);
+    },
+
+    conversaPorId(id) {
+      return lerConversa(sql.conversaPorId.get(Number(id)));
+    },
+
+    nomearConversa(id, nome) {
+      sql.nomearConversa.run(nome, Number(id));
+    },
+
+    /** Grava uma mensagem. Retorna o id, ou null se o mid já existia (reenvio do webhook). Mensagem da equipe pausa o agente. */
+    registrarMensagem({ conversa_id, autor, texto, mid = null, usuario_id = null, erro = null }, agora = Date.now()) {
+      const r = sql.inserirMensagem.run(conversa_id, autor, texto, v(mid), v(usuario_id), v(erro), agora);
+      if (r.changes === 0) return null;
+      if (!erro) {
+        if (autor === 'cliente') sql.aposCliente.run(texto, agora, agora, conversa_id);
+        else sql.aposResposta.run(texto, agora, conversa_id);
+        if (autor === 'equipe') sql.pausarPelaEquipe.run(agora, conversa_id);
+      }
+      return Number(r.lastInsertRowid);
+    },
+
+    definirAgente(id, ativo, agora = Date.now()) {
+      const a = ativo ? 1 : 0;
+      sql.definirAgente.run(a, a, agora, Number(id));
+      return lerConversa(sql.conversaPorId.get(Number(id)));
+    },
+
+    marcarLida(id) {
+      sql.marcarLida.run(Number(id));
+    },
+
+    listarConversas({ agentes, pagina_id, busca, limite = 300 }) {
+      if (!agentes.length) return [];
+      const filtros = [`agente_id IN (${agentes.map(() => '?').join(',')})`];
+      const args = [...agentes];
+      if (pagina_id) {
+        filtros.push('pagina_id = ?');
+        args.push(String(pagina_id));
+      }
+      if (busca) {
+        filtros.push('(contato_nome LIKE ? OR ultima_msg LIKE ?)');
+        args.push(`%${busca}%`, `%${busca}%`);
+      }
+      return db
+        .prepare(`SELECT * FROM conversas WHERE ${filtros.join(' AND ')} ORDER BY ultima_em DESC NULLS LAST LIMIT ?`)
+        .all(...args, limite)
+        .map(lerConversa);
+    },
+
+    mensagens(conversa_id, limite = 200) {
+      return sql.mensagens.all(Number(conversa_id), limite);
+    },
+
+    registrarUso({ agente_id, tipo, conversa_id = null, modelo = null, entrada = 0, saida = 0, cache_escrita = 0, cache_leitura = 0, custo_usd = null }, agora = Date.now()) {
+      sql.inserirUso.run(agente_id, tipo, v(conversa_id), v(modelo), entrada, saida, cache_escrita, cache_leitura, v(custo_usd), agora);
+    },
+
+    usoNoIntervalo(inicio, fim, agentes) {
+      return db
+        .prepare(`SELECT * FROM uso WHERE criado_em >= ? AND criado_em < ? AND agente_id IN (${agentes.map(() => '?').join(',') || "''"}) ORDER BY criado_em`)
+        .all(inicio, fim, ...agentes);
+    },
+
+    postsNoIntervalo(inicio, fim, agentes) {
+      return db
+        .prepare(`SELECT * FROM posts WHERE status = 'publicado' AND criado_em >= ? AND criado_em < ? AND agente_id IN (${agentes.map(() => '?').join(',') || "''"})`)
+        .all(inicio, fim, ...agentes);
+    },
+
+    salvarImovel(agente_id, imovel, vistoEm = Date.now()) {
+      sql.upsertImovel.run({
+        agente_id,
+        ref: imovel.ref,
+        url: imovel.url,
+        titulo: v(imovel.titulo),
+        tipo: v(imovel.tipo),
+        bairro: v(imovel.bairro),
+        cidade: v(imovel.cidade),
+        preco: v(imovel.preco),
+        preco_anterior: v(imovel.preco_anterior),
+        quartos: v(imovel.quartos),
+        suites: v(imovel.suites),
+        banheiros: v(imovel.banheiros),
+        vagas: v(imovel.vagas),
+        area: v(imovel.area),
+        situacao: v(imovel.situacao),
+        mcmv: imovel.mcmv ? 1 : 0,
+        financiavel: imovel.financiavel ? 1 : 0,
+        status: v(imovel.status),
+        transacao: v(imovel.transacao),
+        fotos: JSON.stringify(imovel.fotos || []),
+        descricao: v(imovel.descricao),
+        atualizado_site: v(imovel.atualizado_site),
+        visto_em: vistoEm,
+      });
+    },
+
+    desativarAusentes(agente_id, antesDe) {
+      return sql.desativarAusentes.run(agente_id, antesDe).changes;
+    },
+
+    imovel(agente_id, ref) {
+      return lerImovel(sql.imovel.get(agente_id, String(ref)));
+    },
+
+    imoveisAtivos(agente_id) {
+      return sql.imoveisAtivos.all(agente_id).map(lerImovel);
+    },
+
+    definirPrioridade(agente_id, ref, valor) {
+      return sql.definirPrioridade.run(valor, agente_id, String(ref)).changes > 0;
+    },
+
+    resumoCatalogo(agente_id) {
+      const r = sql.resumoCatalogo.get(agente_id);
+      return { total: r.total || 0, ativos: r.ativos || 0, atualizado_em: r.atualizado_em || null };
+    },
+
+    registrarPost({ agente_id, pagina_id, ref, texto, fb_post_id = null, status, erro = null, origem = 'automatico' }, agora = Date.now()) {
+      return Number(sql.inserirPost.run(agente_id, String(pagina_id), String(ref), texto, v(fb_post_id), status, v(erro), origem, agora).lastInsertRowid);
+    },
+
+    postsDesde(agente_id, ms) {
+      return sql.postsDesde.all(agente_id, ms);
+    },
+
+    ultimosPosts(agente_id, limite = 40) {
+      return sql.ultimosPosts.all(agente_id, limite);
+    },
+
+    postouDesde(pagina_id, ms) {
+      return sql.postouDesde.get(String(pagina_id), ms).n > 0;
+    },
+
+    ajuste(chave, padrao) {
+      const r = sql.ajuste.get(chave);
+      return r ? JSON.parse(r.valor) : padrao;
+    },
+
+    salvarAjuste(chave, valor) {
+      sql.salvarAjuste.run(chave, JSON.stringify(valor));
+    },
+
+    // ---------- Usuários e sessões ----------
+    contarUsuarios() {
+      return sql.contarUsuarios.get().n;
+    },
+
+    usuarioPorEmail(email) {
+      return sql.usuarioPorEmail.get(String(email).trim().toLowerCase()) || null;
+    },
+
+    usuarioPorId(id) {
+      return sql.usuarioPorId.get(Number(id)) || null;
+    },
+
+    criarUsuario({ nome, email, senha_hash, papel, agentes = [] }, agora = Date.now()) {
+      const id = Number(sql.criarUsuario.run(nome, String(email).trim().toLowerCase(), senha_hash, papel, agora).lastInsertRowid);
+      for (const a of agentes) sql.darAgente.run(id, a);
+      return id;
+    },
+
+    atualizarUsuario(id, { nome, papel, agentes }) {
+      const atual = sql.usuarioPorId.get(Number(id));
+      sql.atualizarUsuario.run(nome ?? atual.nome, papel ?? atual.papel, Number(id));
+      if (agentes) {
+        sql.limparAgentesDoUsuario.run(Number(id));
+        for (const a of agentes) sql.darAgente.run(Number(id), a);
+      }
+    },
+
+    trocarSenha(id, senha_hash) {
+      sql.trocarSenha.run(senha_hash, Number(id));
+    },
+
+    apagarUsuario(id) {
+      return sql.apagarUsuario.run(Number(id)).changes > 0;
+    },
+
+    agentesDoUsuario(id) {
+      return sql.agentesDoUsuario.all(Number(id)).map((r) => r.agente_id);
+    },
+
+    listarUsuarios() {
+      return sql.listarUsuarios.all().map((u) => ({ ...u, agentes: this.agentesDoUsuario(u.id) }));
+    },
+
+    criarSessao(token_hash, usuario_id, expira_em, agora = Date.now()) {
+      sql.limparSessoesVencidas.run(agora);
+      sql.criarSessao.run(token_hash, usuario_id, expira_em, agora);
+      sql.registrarAcesso.run(agora, usuario_id);
+    },
+
+    sessao(token_hash, agora = Date.now()) {
+      return sql.sessao.get(token_hash, agora) || null;
+    },
+
+    apagarSessao(token_hash) {
+      sql.apagarSessao.run(token_hash);
+    },
+
+    apagarSessoesDoUsuario(usuario_id) {
+      sql.apagarSessoesDoUsuario.run(Number(usuario_id));
+    },
+  };
+}

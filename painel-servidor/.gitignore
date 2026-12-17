@@ -1,0 +1,4 @@
+.env
+agentes.json
+dados/
+node_modules/

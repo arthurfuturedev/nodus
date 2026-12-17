@@ -1,0 +1,129 @@
+// Graph API da Meta: responder no Messenger ou no WhatsApp e publicar na Página.
+
+export class ErroMeta extends Error {
+  constructor(mensagem, { status, codigo, subcodigo } = {}) {
+    super(mensagem);
+    this.externo = true;
+    this.status = status;
+    this.codigo = codigo;
+    this.subcodigo = subcodigo;
+  }
+}
+
+export function criarMeta({ graphVersao, agentes, fetchImpl = fetch }) {
+  const base = `https://graph.facebook.com/${graphVersao}`;
+  const canais = new Map();
+  for (const a of agentes) for (const c of a.canais) canais.set(c.id, { ...c, agente_id: a.id });
+
+  function canal(id) {
+    const c = canais.get(String(id));
+    if (!c) throw new ErroMeta(`O canal ${id} não está no agentes.json.`);
+    if (!c.token) throw new ErroMeta(`O canal ${c.nome} está sem token no agentes.json.`);
+    return c;
+  }
+
+  async function chamar(metodo, caminho, token, dados = {}) {
+    const url = new URL(base + caminho);
+    const init = { method: metodo, headers: { authorization: `Bearer ${token}` } };
+    if (metodo === 'GET') {
+      for (const [k, valor] of Object.entries(dados)) url.searchParams.set(k, String(valor));
+    } else {
+      init.headers['content-type'] = 'application/json';
+      init.body = JSON.stringify(dados);
+    }
+    const resposta = await fetchImpl(url, init);
+    const corpo = await resposta.json().catch(() => ({}));
+    if (!resposta.ok || corpo.error) {
+      const e = corpo.error || {};
+      throw new ErroMeta(traduzirErro(e, resposta.status), { status: resposta.status, codigo: e.code, subcodigo: e.error_subcode });
+    }
+    return corpo;
+  }
+
+  return {
+    /** Agente dono do canal (Página do Messenger ou número do WhatsApp), ou null. */
+    agenteDoCanal(id) {
+      return canais.get(String(id))?.agente_id ?? null;
+    },
+
+    dadosDoCanal(id) {
+      const c = canais.get(String(id));
+      return c ? { id: c.id, nome: c.nome, tipo: c.tipo, creci: c.creci, agente_id: c.agente_id } : null;
+    },
+
+    /**
+     * Responde o cliente. Até 24 h depois da última mensagem dele, resposta normal.
+     * No Messenger, depois disso só com a tag HUMAN_AGENT (até 7 dias), que a Meta precisa aprovar.
+     */
+    async enviarMensagem({ pagina_id, contato_id, texto, humanAgent = false }) {
+      const c = canal(pagina_id);
+      if (c.tipo === 'whatsapp') {
+        const r = await chamar('POST', `/${c.id}/messages`, c.token, {
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: String(contato_id),
+          type: 'text',
+          text: { body: texto, preview_url: false },
+        });
+        return { mid: r.messages?.[0]?.id || null };
+      }
+      const dados = {
+        recipient: { id: String(contato_id) },
+        message: { text: texto },
+        messaging_type: humanAgent ? 'MESSAGE_TAG' : 'RESPONSE',
+      };
+      if (humanAgent) dados.tag = 'HUMAN_AGENT';
+      const r = await chamar('POST', `/${c.id}/messages`, c.token, dados);
+      return { mid: r.message_id || null };
+    },
+
+    /** Nome do contato no Messenger (pode falhar sem permissão; aí aparece pelo código). */
+    async nomeDoContato({ pagina_id, contato_id }) {
+      const c = canal(pagina_id);
+      if (c.tipo !== 'messenger') return null;
+      const r = await chamar('GET', `/${contato_id}`, c.token, { fields: 'first_name,last_name' });
+      return [r.first_name, r.last_name].filter(Boolean).join(' ') || null;
+    },
+
+    /**
+     * Sobe as fotos sem publicar e cria um post com todas juntas. Se a Meta recusar as fotos
+     * (formato, tamanho, link fora do ar), publica com o link do imóvel, e o Facebook monta a prévia.
+     */
+    async publicarComFotos({ pagina_id, texto, fotos, link }) {
+      const c = canal(pagina_id);
+      if (c.tipo !== 'messenger') throw new ErroMeta('Posts só saem em Páginas do Facebook.');
+      const ids = [];
+      for (const url of fotos) {
+        try {
+          const r = await chamar('POST', `/${c.id}/photos`, c.token, { url, published: false });
+          ids.push(r.id);
+        } catch (e) {
+          if (problemaDeAcesso(e)) throw e;
+        }
+      }
+      if (ids.length === 0) {
+        if (!link) throw new ErroMeta('A Meta recusou todas as fotos e o post não tem link para usar no lugar.');
+        return (await chamar('POST', `/${c.id}/feed`, c.token, { message: texto, link })).id;
+      }
+      return (await chamar('POST', `/${c.id}/feed`, c.token, { message: texto, attached_media: ids.map((id) => ({ media_fbid: id })) })).id;
+    },
+  };
+}
+
+// Token, permissão ou limite de chamadas: não adianta tentar outro jeito.
+function problemaDeAcesso(e) {
+  return [190, 200, 10, 4, 32, 613].includes(e.codigo) || e.status === 401 || e.status === 403;
+}
+
+function traduzirErro(e, status) {
+  const msg = e.message || `erro ${status}`;
+  if (e.code === 190) return `Token da Página expirou ou é inválido. Gere um novo e atualize o agentes.json. (${msg})`;
+  if (e.code === 10 && e.error_subcode === 2018278) {
+    return 'Passaram mais de 24 horas desde a última mensagem do cliente. A Meta só libera a resposta com a tag de agente humano, que precisa ser aprovada no app.';
+  }
+  if (e.code === 131047) return 'Passaram mais de 24 horas desde a última mensagem do cliente no WhatsApp. Agora só com mensagem de modelo aprovada.';
+  if (e.code === 551 || e.error_subcode === 1545041) return 'Essa pessoa não está disponível para receber mensagens agora.';
+  if (e.code === 200 || e.code === 10) return `O app não tem permissão para isso. Confira as permissões aprovadas pela Meta. (${msg})`;
+  if (e.code === 4 || e.code === 32 || e.code === 613) return 'A Meta limitou a quantidade de chamadas. Tente de novo em alguns minutos.';
+  return `Meta: ${msg}`;
+}

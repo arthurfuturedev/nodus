@@ -1,0 +1,15 @@
+{
+  "name": "painel-nodus",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Painel Nodus: conversas, posts e custos dos agentes de IA. Servidor que roda na VPS.",
+  "type": "module",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --env-file=.env --disable-warning=ExperimentalWarning --watch server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

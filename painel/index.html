@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B0E14">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self'; font-src 'self'; connect-src 'self' https:; base-uri 'none'; form-action 'self'">
+  <title>Painel Nodus</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="preload" href="fontes/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fontes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css">
+  <script src="config.js"></script>
+  <script src="demo.js"></script>
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="sprites" aria-hidden="true">
+    <defs>
+      <linearGradient id="lg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#A99CFF"/><stop offset="1" stop-color="#6FE3EE"/></linearGradient>
+    </defs>
+    <symbol id="logo" viewBox="0 0 48 48"><path d="M12 36V12l18 24V12" fill="none" stroke="url(#lg)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="36" r="4.2" fill="#A99CFF"/><circle cx="12" cy="12" r="4.2" fill="#A99CFF"/><circle cx="30" cy="36" r="4.2" fill="#8DBFF5"/><circle cx="30" cy="12" r="4.2" fill="#6FE3EE"/><path d="M36.5 7.5a8 8 0 0 1 0 9M40.5 4a13 13 0 0 1 0 16" fill="none" stroke="#6FE3EE" stroke-width="2.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-conversas" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-posts" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m4 16 4.5-4.5 3.5 3.5 2.5-2.5L20 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="15.5" cy="8.5" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-custos" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7.5" ry="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 6.5v5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-5M4.5 11.5v5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-5" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="i-acessos" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5M16 5.5a3.5 3.5 0 0 1 0 6.5M18 14.8c1.7.7 2.7 2.4 3 4.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-conta" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 20c.8-3.7 3.8-6 7.5-6s6.7 2.3 7.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-ondas" viewBox="0 0 16 16"><circle cx="4" cy="8" r="2" fill="currentColor"/><path class="onda1" d="M8 4.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="onda2" d="M11 2a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  </svg>
+
+  <main id="entrar" class="entrar" hidden>
+    <div class="entrar-cartao">
+      <svg class="entrar-marca" aria-hidden="true"><use href="#logo"/></svg>
+      <h1>Painel Nodus</h1>
+      <p class="entrar-sub">Conversas, posts e custos dos agentes de IA da Nodus.</p>
+      <form id="form-entrar" class="entrar-form">
+        <label for="email">E-mail</label>
+        <input id="email" name="email" type="email" class="campo" autocomplete="username" required>
+        <label for="senha">Senha</label>
+        <input id="senha" name="senha" type="password" class="campo" autocomplete="current-password" required>
+        <label class="marcar"><input type="checkbox" id="manter" checked> Manter conectado neste aparelho</label>
+        <button type="submit" class="botao botao-principal">Entrar</button>
+        <p class="erro" id="erro-entrar" role="alert"></p>
+      </form>
+      <div id="sem-servidor" class="sem-servidor" hidden>
+        <p>O servidor do painel ainda não está ligado. Enquanto isso, dá para ver como ele funciona com dados de exemplo.</p>
+      </div>
+      <button type="button" class="botao" id="ver-demo">Ver demonstração</button>
+    </div>
+    <p class="feito-por">Feito pela Nodus</p>
+  </main>
+
+  <div id="app" class="app" hidden>
+    <nav class="trilho" aria-label="Seções">
+      <a class="trilho-marca" href="#conversas" aria-label="Painel Nodus, início"><svg aria-hidden="true"><use href="#logo"/></svg></a>
+      <a class="trilho-item" href="#conversas" data-aba="conversas">
+        <span class="trilho-icone"><svg aria-hidden="true"><use href="#i-conversas"/></svg><b class="contador" id="contador" hidden></b></span>
+        <span>Conversas</span>
+      </a>
+      <a class="trilho-item" href="#posts" data-aba="posts"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-posts"/></svg></span><span>Posts</span></a>
+      <a class="trilho-item" href="#custos" data-aba="custos" data-so-nodus><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-custos"/></svg></span><span>Custos</span></a>
+      <a class="trilho-item" href="#acessos" data-aba="acessos" data-so-nodus><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-acessos"/></svg></span><span>Acessos</span></a>
+      <button class="trilho-item trilho-conta" id="abrir-conta" type="button"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-conta"/></svg></span><span>Conta</span></button>
+    </nav>
+
+    <div class="faixa-demo" id="faixa-demo" hidden>
+      <span>Demonstração com dados de exemplo. Nada é enviado de verdade.</span>
+      <button type="button" class="botao botao-pequeno" id="sair-demo">Sair da demonstração</button>
+    </div>
+
+    <section id="aba-conversas" class="aba aba-conversas" data-detalhe="nao">
+      <aside class="lista" aria-label="Lista de conversas">
+        <header class="lista-topo">
+          <h1 class="titulo-aba">Conversas</h1>
+          <select id="filtro-agente" class="campo" aria-label="Agente"></select>
+          <input type="search" id="busca" class="campo" placeholder="Buscar por nome ou mensagem" aria-label="Buscar conversas">
+          <div class="pilulas" id="filtro-canais" aria-label="Filtrar por canal"></div>
+        </header>
+        <ul id="lista-conversas" class="lista-itens"></ul>
+      </aside>
+      <article class="conversa" id="conversa" aria-live="polite">
+        <div class="vazio">
+          <svg class="vazio-marca" aria-hidden="true"><use href="#logo"/></svg>
+          <p>Escolha uma conversa para ler e responder.</p>
+          <p class="mudo">Quando alguém da equipe responde, o agente para de responder naquela conversa até ser devolvida a ele.</p>
+        </div>
+      </article>
+    </section>
+
+    <section id="aba-posts" class="aba aba-larga" hidden>
+      <header class="aba-topo">
+        <div>
+          <h1 class="titulo-aba">Posts no Facebook</h1>
+          <p class="mudo" id="posts-regra"></p>
+        </div>
+        <div class="aba-topo-acoes">
+          <select id="posts-agente" class="campo campo-curto" aria-label="Agente"></select>
+          <label class="interruptor">
+            <input type="checkbox" id="posts-ativos">
+            <span class="interruptor-trilho" aria-hidden="true"></span>
+            <span>Posts automáticos</span>
+          </label>
+        </div>
+      </header>
+      <div class="pilulas pilulas-grandes" id="posts-paginas" aria-label="Página"></div>
+      <div class="posts-grade">
+        <section class="bloco">
+          <div class="bloco-topo">
+            <h2>Fila desta Página</h2>
+            <button type="button" class="botao" id="atualizar-catalogo">Atualizar catálogo</button>
+          </div>
+          <p class="mudo pequeno" id="catalogo-status"></p>
+          <ol class="fila" id="fila"></ol>
+        </section>
+        <section class="bloco">
+          <div class="bloco-topo"><h2>Últimos posts</h2></div>
+          <ol class="publicados" id="publicados"></ol>
+        </section>
+      </div>
+    </section>
+
+    <section id="aba-custos" class="aba aba-larga" hidden>
+      <header class="aba-topo">
+        <div>
+          <h1 class="titulo-aba">Custos</h1>
+          <p class="mudo" id="custos-sub"></p>
+        </div>
+        <div class="aba-topo-acoes">
+          <select id="custos-agente" class="campo campo-curto" aria-label="Agente"></select>
+          <input type="month" id="mes" class="campo campo-curto" aria-label="Mês">
+        </div>
+      </header>
+      <div class="custos-grade">
+        <section class="conta" aria-label="Conta do mês" id="conta"></section>
+        <section class="indicadores" id="indicadores"></section>
+      </div>
+      <div class="custos-grade custos-tabelas">
+        <section class="bloco"><div class="bloco-topo"><h2>Por modelo</h2></div><div class="tabela-rolagem"><table id="por-modelo"></table></div></section>
+        <section class="bloco"><div class="bloco-topo"><h2>Por dia</h2></div><div class="tabela-rolagem"><table id="por-dia"></table></div></section>
+      </div>
+    </section>
+
+    <section id="aba-acessos" class="aba aba-larga" hidden>
+      <header class="aba-topo">
+        <div>
+          <h1 class="titulo-aba">Acessos</h1>
+          <p class="mudo">Quem entra no painel. A equipe Nodus vê todos os agentes, custos e acessos. O cliente vê só as conversas e os posts do agente dele.</p>
+        </div>
+        <button type="button" class="botao botao-principal" id="novo-acesso">Novo acesso</button>
+      </header>
+      <section class="bloco">
+        <div class="tabela-rolagem"><table id="tabela-acessos" class="tabela-acessos"></table></div>
+      </section>
+    </section>
+  </div>
+
+  <dialog id="previa" class="dialogo" aria-labelledby="previa-titulo">
+    <form method="dialog" class="dialogo-corpo">
+      <header class="dialogo-topo">
+        <h2 id="previa-titulo">Prévia do post</h2>
+        <button value="fechar" class="botao botao-fantasma">Fechar</button>
+      </header>
+      <p class="mudo pequeno" id="previa-sub"></p>
+      <div class="previa-fotos" id="previa-fotos"></div>
+      <label for="previa-texto" class="pequeno mudo">Texto do post (dá para editar antes de publicar)</label>
+      <textarea id="previa-texto" class="campo" rows="10"></textarea>
+      <footer class="dialogo-acoes">
+        <button type="button" class="botao" id="previa-outra">Gerar outro texto</button>
+        <button type="button" class="botao botao-principal" id="previa-publicar">Publicar agora</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-acesso" class="dialogo" aria-labelledby="acesso-titulo">
+    <form class="dialogo-corpo" id="form-acesso">
+      <header class="dialogo-topo">
+        <h2 id="acesso-titulo">Novo acesso</h2>
+        <button type="button" value="fechar" class="botao botao-fantasma" data-fechar>Fechar</button>
+      </header>
+      <label for="acesso-nome" class="pequeno mudo">Nome</label>
+      <input id="acesso-nome" class="campo" required maxlength="80">
+      <label for="acesso-email" class="pequeno mudo">E-mail</label>
+      <input id="acesso-email" type="email" class="campo" required maxlength="120">
+      <fieldset class="escolha">
+        <legend class="pequeno mudo">Tipo de acesso</legend>
+        <label class="marcar"><input type="radio" name="papel" value="cliente" checked> Cliente: vê só os agentes marcados abaixo</label>
+        <label class="marcar"><input type="radio" name="papel" value="nodus"> Equipe Nodus: vê tudo</label>
+      </fieldset>
+      <fieldset class="escolha" id="acesso-agentes">
+        <legend class="pequeno mudo">Agentes</legend>
+      </fieldset>
+      <div class="senha-nova" id="acesso-senha" hidden></div>
+      <p class="erro" id="acesso-erro" role="alert"></p>
+      <footer class="dialogo-acoes">
+        <button type="button" class="botao botao-fantasma" id="acesso-nova-senha" hidden>Gerar nova senha</button>
+        <button type="submit" class="botao botao-principal" id="acesso-salvar">Criar acesso</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-conta" class="dialogo" aria-labelledby="conta-titulo">
+    <form class="dialogo-corpo" id="form-senha">
+      <header class="dialogo-topo">
+        <h2 id="conta-titulo">Sua conta</h2>
+        <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
+      </header>
+      <p id="conta-quem"></p>
+      <h3 class="subtitulo">Trocar senha</h3>
+      <label for="senha-atual" class="pequeno mudo">Senha atual</label>
+      <input id="senha-atual" type="password" class="campo" autocomplete="current-password" required>
+      <label for="senha-nova" class="pequeno mudo">Nova senha (mínimo 10 caracteres)</label>
+      <input id="senha-nova" type="password" class="campo" autocomplete="new-password" minlength="10" required>
+      <p class="erro" id="senha-erro" role="alert"></p>
+      <footer class="dialogo-acoes">
+        <button type="button" class="botao botao-fantasma" id="sair">Sair do painel</button>
+        <button type="submit" class="botao botao-principal">Trocar senha</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <div class="aviso" id="aviso" role="status" aria-live="polite"></div>
+</body>
+</html>

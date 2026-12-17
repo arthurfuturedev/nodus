@@ -1,0 +1,580 @@
+// Rotas HTTP do painel e da integração com o n8n. Sem framework: node:http puro.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chaveConfere, criarLimitador, DURACAO_CURTA, DURACAO_LONGA, hashSenha, hashToken, lerBearer, novoToken, senhaConfere, senhaProvisoria } from './auth.js';
+import { custoUsd, lerUso } from './claude.js';
+import { resumoDoMes } from './custos.js';
+import { REGRAS } from './ranking.js';
+import { DIA } from './tempo.js';
+
+const TELAS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'painel');
+const HORA = 3600 * 1000;
+
+const TIPOS = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+const CSP = ["default-src 'self'", "img-src 'self' https: data:", "style-src 'self'", "font-src 'self'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'"].join('; ');
+
+export class ErroHttp extends Error {
+  constructor(status, mensagem) {
+    super(mensagem);
+    this.status = status;
+  }
+}
+
+function texto(valor, campo, { max = 4000, obrigatorio = true } = {}) {
+  if (valor == null || valor === '') {
+    if (obrigatorio) throw new ErroHttp(400, `Falta o campo ${campo}.`);
+    return null;
+  }
+  const t = String(valor).trim();
+  if (obrigatorio && !t) throw new ErroHttp(400, `O campo ${campo} está vazio.`);
+  return t.slice(0, max);
+}
+
+/** Histórico no formato da Messages API: começa com user, papéis alternados. */
+export function historicoParaClaude(mensagens, limite = 20) {
+  const saida = [];
+  for (const m of mensagens.slice(-limite)) {
+    if (m.erro) continue;
+    const role = m.autor === 'cliente' ? 'user' : 'assistant';
+    const ultimo = saida[saida.length - 1];
+    if (ultimo && ultimo.role === role) ultimo.content += `\n${m.texto}`;
+    else saida.push({ role, content: m.texto });
+  }
+  while (saida.length && saida[0].role !== 'user') saida.shift();
+  return saida;
+}
+
+/** Quebra a resposta em balões, como uma pessoa faria: um por parágrafo, no máximo 3, até 2000 caracteres cada. */
+export function dividirResposta(textoResposta, dividir = true) {
+  const LIMITE = 2000;
+  let partes = dividir ? textoResposta.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean) : [textoResposta.trim()];
+  if (partes.length > 3) partes = [...partes.slice(0, 2), partes.slice(2).join('\n\n')];
+  const saida = [];
+  for (const parte of partes) {
+    let resto = parte;
+    while (resto.length > LIMITE) {
+      const corte = Math.max(resto.lastIndexOf('\n', LIMITE), resto.lastIndexOf('. ', LIMITE) + 1, resto.lastIndexOf(' ', LIMITE));
+      const ponto = corte > LIMITE / 2 ? corte : LIMITE;
+      saida.push(resto.slice(0, ponto).trim());
+      resto = resto.slice(ponto).trim();
+    }
+    if (resto) saida.push(resto);
+  }
+  return saida;
+}
+
+export function janelaDaConversa(conversa, agora = Date.now()) {
+  const ultima = conversa.ultima_entrada_em;
+  if (!ultima) return { aberta: false, ate: null, humanAgentAte: null };
+  return { aberta: agora - ultima < DIA, ate: ultima + DIA, humanAgentAte: conversa.canal === 'messenger' ? ultima + 7 * DIA : null };
+}
+
+const agentePublico = (a) => ({
+  id: a.id,
+  nome: a.nome,
+  cliente: a.cliente,
+  canais: a.canais.map(({ id, nome, tipo }) => ({ id, nome, tipo })),
+  temPosts: a.posts.ativo,
+  posts: a.posts.ativo ? { horario: a.posts.horario, dias: a.posts.dias, fuso: a.posts.fuso, semSabado: a.posts.semSabado } : null,
+});
+
+const usuarioPublico = (u) => ({ id: u.id, nome: u.nome, email: u.email, papel: u.papel });
+
+export function criarApp({ config, repo, meta, posts, agendador }) {
+  const agentes = new Map(config.agentes.map((a) => [a.id, a]));
+  const limitador = criarLimitador();
+  const ouvintes = new Set();
+
+  function avisar(evento, dados = {}) {
+    const linha = `event: ${evento}\ndata: ${JSON.stringify(dados)}\n\n`;
+    for (const o of ouvintes) if (!dados.agente_id || o.agentes.has(dados.agente_id)) o.res.write(linha);
+  }
+
+  const pingTimer = setInterval(() => {
+    for (const o of ouvintes) o.res.write(': ping\n\n');
+  }, 25_000);
+  pingTimer.unref?.();
+
+  // ---------- Acesso ----------
+  function agentesDe(usuario) {
+    if (usuario.papel === 'nodus') return [...agentes.keys()];
+    return repo.agentesDoUsuario(usuario.id).filter((id) => agentes.has(id));
+  }
+
+  function exigirAgente(usuario, agente_id) {
+    const agente = agentes.get(String(agente_id || ''));
+    if (!agente || !usuario.agentes.includes(agente.id)) throw new ErroHttp(404, 'Agente não encontrado.');
+    return agente;
+  }
+
+  function exigirNodus(usuario) {
+    if (usuario.papel !== 'nodus') throw new ErroHttp(403, 'Só a equipe Nodus pode ver isto.');
+  }
+
+  function exigirConversa(usuario, id) {
+    const c = repo.conversaPorId(id);
+    if (!c || !usuario.agentes.includes(c.agente_id)) throw new ErroHttp(404, 'Conversa não encontrada.');
+    return c;
+  }
+
+  function usuarioDaSessao(req) {
+    const token = lerBearer(req.headers.authorization);
+    if (!token) return null;
+    const sessao = repo.sessao(hashToken(token));
+    if (!sessao) return null;
+    const u = repo.usuarioPorId(sessao.usuario_id);
+    if (!u) return null;
+    return { ...usuarioPublico(u), agentes: agentesDe(u), tokenHash: hashToken(token) };
+  }
+
+  function conversaCompleta(c, agora = Date.now()) {
+    const canal = meta.dadosDoCanal(c.pagina_id);
+    return { ...c, pagina_nome: canal?.nome || c.pagina_id, agente_nome: agentes.get(c.agente_id)?.nome || c.agente_id, janela: janelaDaConversa(c, agora) };
+  }
+
+  async function nomearSePreciso(conversa) {
+    if (conversa.contato_nome || conversa.canal !== 'messenger') return;
+    try {
+      const nome = await meta.nomeDoContato({ pagina_id: conversa.pagina_id, contato_id: conversa.contato_id });
+      if (nome) {
+        repo.nomearConversa(conversa.id, nome);
+        avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      }
+    } catch {
+      // Sem permissão para ler o nome: a conversa aparece pelo código do contato.
+    }
+  }
+
+  function registrarUsoDaConversa(conversa, modelo, usage) {
+    if (!usage) return;
+    repo.registrarUso({ agente_id: conversa.agente_id, tipo: 'conversa', conversa_id: conversa.id, modelo: modelo || null, ...lerUso(usage), custo_usd: custoUsd(modelo, usage) });
+  }
+
+  function conversaDoN8n(corpo) {
+    if (corpo.conversa_id) {
+      const c = repo.conversaPorId(corpo.conversa_id);
+      if (!c) throw new ErroHttp(404, 'Conversa não encontrada.');
+      return c;
+    }
+    const pagina_id = texto(corpo.pagina_id, 'pagina_id', { max: 64 });
+    const agente_id = meta.agenteDoCanal(pagina_id);
+    if (!agente_id) throw new ErroHttp(400, `O canal ${pagina_id} não está em nenhum agente do agentes.json.`);
+    const canal = meta.dadosDoCanal(pagina_id).tipo;
+    return repo.conversa({
+      agente_id,
+      canal,
+      pagina_id,
+      contato_id: texto(corpo.contato_id, 'contato_id', { max: 128 }),
+      contato_nome: texto(corpo.contato_nome, 'contato_nome', { max: 120, obrigatorio: false }),
+    });
+  }
+
+  // ---------- Rotas do n8n (cabeçalho x-api-key) ----------
+  const n8n = {
+    'POST /api/n8n/mensagem-recebida': async ({ corpo }) => {
+      const agora = Date.now();
+      let conversa = conversaDoN8n(corpo);
+      const mensagem = texto(corpo.texto, 'texto');
+      // A equipe assumiu e sumiu por mais de PAUSA_HORAS? O agente volta a responder.
+      if (!conversa.agente_ativo && config.pausaHoras > 0 && conversa.pausado_em && agora - conversa.pausado_em > config.pausaHoras * HORA) {
+        conversa = repo.definirAgente(conversa.id, true, agora);
+      }
+      const id = repo.registrarMensagem({ conversa_id: conversa.id, autor: 'cliente', texto: mensagem, mid: corpo.mid || null }, agora);
+      if (id === null) return { conversa_id: conversa.id, duplicada: true, agente_deve_responder: false, historico: [] };
+      avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      nomearSePreciso(conversa);
+      return { conversa_id: conversa.id, agente_id: conversa.agente_id, duplicada: false, agente_deve_responder: conversa.agente_ativo, historico: historicoParaClaude(repo.mensagens(conversa.id, 40)) };
+    },
+
+    // O painel envia a resposta do agente pela Meta e grava tudo. Se a equipe assumiu enquanto o Claude pensava, não envia.
+    'POST /api/n8n/responder': async ({ corpo }) => {
+      const conversa = conversaDoN8n(corpo);
+      const resposta = texto(corpo.texto, 'texto', { max: 6000 });
+      registrarUsoDaConversa(conversa, corpo.modelo, corpo.uso);
+      if (!conversa.agente_ativo) return { enviado: false, motivo: 'A equipe assumiu esta conversa.', conversa_id: conversa.id };
+      if (!janelaDaConversa(conversa).aberta) return { enviado: false, motivo: 'Fora da janela de 24 horas.', conversa_id: conversa.id };
+      const mids = [];
+      for (const parte of dividirResposta(resposta, corpo.dividir !== false)) {
+        const r = await meta.enviarMensagem({ pagina_id: conversa.pagina_id, contato_id: conversa.contato_id, texto: parte });
+        repo.registrarMensagem({ conversa_id: conversa.id, autor: 'agente', texto: parte, mid: r.mid });
+        mids.push(r.mid);
+      }
+      avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      return { enviado: true, mids, conversa_id: conversa.id };
+    },
+
+    // Para fluxos que já enviam a resposta sozinhos: só registra no painel.
+    'POST /api/n8n/resposta-enviada': async ({ corpo }) => {
+      const conversa = conversaDoN8n(corpo);
+      repo.registrarMensagem({ conversa_id: conversa.id, autor: 'agente', texto: texto(corpo.texto, 'texto'), mid: corpo.mid || null });
+      registrarUsoDaConversa(conversa, corpo.modelo, corpo.uso);
+      avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      return { ok: true, conversa_id: conversa.id };
+    },
+
+    // Alguém respondeu pela caixa de entrada da Meta (Business Suite): aparece aqui e o agente pausa.
+    'POST /api/n8n/eco': async ({ corpo }) => {
+      const conversa = conversaDoN8n(corpo);
+      const id = repo.registrarMensagem({ conversa_id: conversa.id, autor: 'equipe', texto: texto(corpo.texto, 'texto'), mid: corpo.mid || null });
+      if (id !== null) avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      return { ok: true, conversa_id: conversa.id };
+    },
+
+    'POST /api/n8n/uso': async ({ corpo }) => {
+      if (!corpo.uso) throw new ErroHttp(400, 'Falta o campo uso (o objeto usage da resposta do Claude).');
+      const agente_id = corpo.agente_id || meta.agenteDoCanal(corpo.pagina_id) || repo.conversaPorId(corpo.conversa_id)?.agente_id;
+      if (!agente_id || !agentes.has(agente_id)) throw new ErroHttp(400, 'Diga de qual agente é o uso (agente_id, pagina_id ou conversa_id).');
+      repo.registrarUso({ agente_id, tipo: corpo.tipo === 'post' ? 'post' : 'conversa', conversa_id: corpo.conversa_id || null, modelo: corpo.modelo || null, ...lerUso(corpo.uso), custo_usd: custoUsd(corpo.modelo, corpo.uso) });
+      return { ok: true };
+    },
+  };
+
+  // ---------- Rotas do painel (Authorization: Bearer) ----------
+  const painel = {
+    'GET /api/eu': async ({ usuario }) => ({ usuario: usuarioPublico(usuario), agentes: usuario.agentes.map((id) => agentePublico(agentes.get(id))) }),
+
+    'POST /api/sair': async ({ usuario }) => {
+      repo.apagarSessao(usuario.tokenHash);
+      return { ok: true };
+    },
+
+    'POST /api/senha': async ({ usuario, corpo }) => {
+      const atual = repo.usuarioPorId(usuario.id);
+      if (!senhaConfere(corpo.atual || '', atual.senha_hash)) throw new ErroHttp(400, 'A senha atual não confere.');
+      const nova = texto(corpo.nova, 'nova senha', { max: 200 });
+      if (nova.length < 10) throw new ErroHttp(400, 'A nova senha precisa de pelo menos 10 caracteres.');
+      repo.trocarSenha(usuario.id, hashSenha(nova));
+      return { ok: true };
+    },
+
+    'GET /api/conversas': async ({ usuario, url }) => {
+      const agente_id = url.searchParams.get('agente_id');
+      const lista = repo.listarConversas({
+        agentes: agente_id ? [exigirAgente(usuario, agente_id).id] : usuario.agentes,
+        pagina_id: url.searchParams.get('pagina_id') || undefined,
+        busca: (url.searchParams.get('busca') || '').trim().slice(0, 80) || undefined,
+      });
+      const agora = Date.now();
+      return lista.map((c) => conversaCompleta(c, agora));
+    },
+
+    'GET /api/conversas/:id': async ({ usuario, params }) => {
+      const c = exigirConversa(usuario, params.id);
+      repo.marcarLida(c.id);
+      return { conversa: conversaCompleta({ ...c, nao_lidas: 0 }), mensagens: repo.mensagens(c.id, 300), humanAgentAprovado: config.humanAgentAprovado, pausaHoras: config.pausaHoras };
+    },
+
+    'POST /api/conversas/:id/responder': async ({ usuario, params, corpo }) => {
+      const c = exigirConversa(usuario, params.id);
+      const mensagem = texto(corpo.texto, 'texto', { max: 2000 });
+      const janela = janelaDaConversa(c);
+      let humanAgent = false;
+      if (!janela.aberta) {
+        if (config.humanAgentAprovado && janela.humanAgentAte && Date.now() < janela.humanAgentAte) humanAgent = true;
+        else if (c.canal === 'whatsapp') throw new ErroHttp(409, 'Passaram mais de 24 horas da última mensagem do cliente. No WhatsApp, agora só com mensagem de modelo aprovada.');
+        else if (config.humanAgentAprovado) throw new ErroHttp(409, 'Passaram mais de 7 dias da última mensagem do cliente. A Meta não deixa mais responder por aqui.');
+        else throw new ErroHttp(409, 'Passaram mais de 24 horas da última mensagem do cliente. Para responder até 7 dias depois, o app precisa da aprovação de agente humano da Meta.');
+      }
+      const r = await meta.enviarMensagem({ pagina_id: c.pagina_id, contato_id: c.contato_id, texto: mensagem, humanAgent });
+      repo.registrarMensagem({ conversa_id: c.id, autor: 'equipe', texto: mensagem, mid: r.mid, usuario_id: usuario.id });
+      avisar('conversa', { agente_id: c.agente_id, id: c.id });
+      return { ok: true, conversa: conversaCompleta(repo.conversaPorId(c.id)) };
+    },
+
+    'POST /api/conversas/:id/agente': async ({ usuario, params, corpo }) => {
+      const c = exigirConversa(usuario, params.id);
+      const atualizada = repo.definirAgente(c.id, corpo.ativo === true);
+      avisar('conversa', { agente_id: c.agente_id, id: c.id });
+      return { conversa: conversaCompleta(atualizada) };
+    },
+
+    'GET /api/posts/fila': async ({ usuario, url }) => {
+      const agente = exigirAgente(usuario, url.searchParams.get('agente_id'));
+      return posts.fila(agente, url.searchParams.get('pagina_id')).slice(0, 40).map(({ imovel, pontos, motivos }) => ({
+        ref: imovel.ref,
+        titulo: imovel.titulo,
+        tipo: imovel.tipo,
+        bairro: imovel.bairro,
+        cidade: imovel.cidade,
+        preco: imovel.preco,
+        preco_anterior: imovel.preco_anterior,
+        quartos: imovel.quartos,
+        area: imovel.area,
+        foto: imovel.fotos[0] || null,
+        url: imovel.url,
+        prioridade: imovel.prioridade,
+        pontos,
+        motivos,
+      }));
+    },
+
+    'GET /api/posts': async ({ usuario, url }) => {
+      const agente = exigirAgente(usuario, url.searchParams.get('agente_id'));
+      return repo.ultimosPosts(agente.id, 40).map((p) => ({ ...p, pagina_nome: meta.dadosDoCanal(p.pagina_id)?.nome || p.pagina_id }));
+    },
+
+    'POST /api/posts/previa': async ({ usuario, corpo }) => {
+      const agente = exigirAgente(usuario, corpo.agente_id);
+      const r = await posts.previa({ agente, pagina_id: texto(corpo.pagina_id, 'pagina_id', { max: 64 }), ref: corpo.ref || undefined });
+      return { ref: r.ref, texto: r.texto, fotos: r.fotos, titulo: r.imovel.titulo, url: r.imovel.url, pagina: r.canal.nome };
+    },
+
+    'POST /api/posts/publicar': async ({ usuario, corpo }) => {
+      const agente = exigirAgente(usuario, corpo.agente_id);
+      return posts.publicar({
+        agente,
+        pagina_id: texto(corpo.pagina_id, 'pagina_id', { max: 64 }),
+        ref: texto(corpo.ref, 'ref', { max: 32 }),
+        texto: texto(corpo.texto, 'texto', { max: 3000 }),
+        origem: 'manual',
+      });
+    },
+
+    'POST /api/imoveis/prioridade': async ({ usuario, corpo }) => {
+      const agente = exigirAgente(usuario, corpo.agente_id);
+      const valor = Number(corpo.valor);
+      if (![-1, 0, 1].includes(valor)) throw new ErroHttp(400, 'Prioridade precisa ser -1, 0 ou 1.');
+      if (!repo.definirPrioridade(agente.id, texto(corpo.ref, 'ref', { max: 32 }), valor)) throw new ErroHttp(404, 'Imóvel não encontrado.');
+      return { ok: true };
+    },
+
+    'GET /api/catalogo': async ({ usuario, url }) => {
+      const agente = exigirAgente(usuario, url.searchParams.get('agente_id'));
+      const e = agendador.estadoCatalogo(agente.id);
+      return { ...repo.resumoCatalogo(agente.id), rodando: e.rodando, feitos: e.feitos, total_site: e.total, erro: e.erro, ultimo: e.ultimoResultado };
+    },
+
+    'POST /api/catalogo/atualizar': async ({ usuario, corpo }) => {
+      const agente = exigirAgente(usuario, corpo.agente_id);
+      if (!agente.posts.ativo) throw new ErroHttp(400, 'Este agente não tem posts automáticos.');
+      agendador.rodarCatalogo(agente);
+      return { ok: true };
+    },
+
+    'GET /api/ajustes': async ({ usuario, url }) => {
+      const agente = exigirAgente(usuario, url.searchParams.get('agente_id'));
+      return { posts_ativos: repo.ajuste(`posts_ativos:${agente.id}`, true), ...agentePublico(agente).posts, modelo_posts: agente.posts.modelo, regras: REGRAS };
+    },
+
+    'POST /api/ajustes': async ({ usuario, corpo }) => {
+      const agente = exigirAgente(usuario, corpo.agente_id);
+      if (typeof corpo.posts_ativos === 'boolean') repo.salvarAjuste(`posts_ativos:${agente.id}`, corpo.posts_ativos);
+      return { posts_ativos: repo.ajuste(`posts_ativos:${agente.id}`, true) };
+    },
+
+    'GET /api/custos': async ({ usuario, url }) => {
+      exigirNodus(usuario);
+      const agente_id = url.searchParams.get('agente_id');
+      const lista = agente_id ? [exigirAgente(usuario, agente_id)] : [...agentes.values()];
+      return resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, mes: url.searchParams.get('mes') });
+    },
+
+    'GET /api/usuarios': async ({ usuario }) => {
+      exigirNodus(usuario);
+      return repo.listarUsuarios();
+    },
+
+    'POST /api/usuarios': async ({ usuario, corpo }) => {
+      exigirNodus(usuario);
+      const email = texto(corpo.email, 'e-mail', { max: 120 }).toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ErroHttp(400, 'E-mail inválido.');
+      if (repo.usuarioPorEmail(email)) throw new ErroHttp(409, 'Já existe um acesso com esse e-mail.');
+      const papel = corpo.papel === 'nodus' ? 'nodus' : 'cliente';
+      const lista = papel === 'cliente' ? validarAgentes(corpo.agentes) : [];
+      const senha = senhaProvisoria();
+      const id = repo.criarUsuario({ nome: texto(corpo.nome, 'nome', { max: 80 }), email, senha_hash: hashSenha(senha), papel, agentes: lista });
+      return { id, senhaProvisoria: senha };
+    },
+
+    'POST /api/usuarios/:id': async ({ usuario, params, corpo }) => {
+      exigirNodus(usuario);
+      const alvo = repo.usuarioPorId(params.id);
+      if (!alvo) throw new ErroHttp(404, 'Acesso não encontrado.');
+      const papel = corpo.papel === undefined ? undefined : corpo.papel === 'nodus' ? 'nodus' : 'cliente';
+      if (alvo.id === usuario.id && papel === 'cliente') throw new ErroHttp(400, 'Você não pode tirar o seu próprio acesso da equipe Nodus.');
+      repo.atualizarUsuario(alvo.id, {
+        nome: corpo.nome === undefined ? undefined : texto(corpo.nome, 'nome', { max: 80 }),
+        papel,
+        agentes: corpo.agentes === undefined ? undefined : validarAgentes(corpo.agentes),
+      });
+      let senhaNova = null;
+      if (corpo.novaSenha === true) {
+        senhaNova = senhaProvisoria();
+        repo.trocarSenha(alvo.id, hashSenha(senhaNova));
+        repo.apagarSessoesDoUsuario(alvo.id);
+      }
+      return { ok: true, senhaProvisoria: senhaNova };
+    },
+
+    'POST /api/usuarios/:id/remover': async ({ usuario, params }) => {
+      exigirNodus(usuario);
+      if (Number(params.id) === usuario.id) throw new ErroHttp(400, 'Você não pode remover o seu próprio acesso.');
+      if (!repo.apagarUsuario(params.id)) throw new ErroHttp(404, 'Acesso não encontrado.');
+      return { ok: true };
+    },
+  };
+
+  function validarAgentes(lista) {
+    const ids = Array.isArray(lista) ? lista.map(String) : [];
+    for (const id of ids) if (!agentes.has(id)) throw new ErroHttp(400, `Agente ${id} não existe.`);
+    return [...new Set(ids)];
+  }
+
+  function casar(tabela, metodo, caminho) {
+    for (const [chave, fn] of Object.entries(tabela)) {
+      const [m, molde] = chave.split(' ');
+      if (m !== metodo) continue;
+      const a = molde.split('/');
+      const b = caminho.split('/');
+      if (a.length !== b.length) continue;
+      const params = {};
+      if (a.every((parte, i) => (parte.startsWith(':') ? ((params[parte.slice(1)] = decodeURIComponent(b[i])), true) : parte === b[i]))) return { fn, params };
+    }
+    return null;
+  }
+
+  async function lerCorpo(req) {
+    if (req.method === 'GET' || req.method === 'HEAD') return {};
+    const partes = [];
+    let tamanho = 0;
+    for await (const parte of req) {
+      tamanho += parte.length;
+      if (tamanho > 1_000_000) throw new ErroHttp(413, 'Corpo grande demais.');
+      partes.push(parte);
+    }
+    if (!tamanho) return {};
+    try {
+      const corpo = JSON.parse(Buffer.concat(partes).toString('utf8'));
+      return corpo && typeof corpo === 'object' ? corpo : {};
+    } catch {
+      throw new ErroHttp(400, 'O corpo precisa ser JSON.');
+    }
+  }
+
+  function json(res, status, dados) {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(dados));
+  }
+
+  function ipDe(req) {
+    return String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+  }
+
+  function servirTela(req, res, caminho) {
+    // Servido pelo próprio servidor, o painel fala com a API do mesmo endereço.
+    if (caminho === '/config.js') {
+      res.writeHead(200, { 'content-type': TIPOS['.js'], 'cache-control': 'no-cache' });
+      return res.end('window.NODUS_PAINEL = { api: "" };\n');
+    }
+    const relativo = caminho === '/' ? 'index.html' : caminho.slice(1);
+    const alvo = path.normalize(path.join(TELAS, relativo));
+    if (!alvo.startsWith(TELAS + path.sep)) return json(res, 404, { erro: 'Não encontrado.' });
+    fs.readFile(alvo, (erro, conteudo) => {
+      if (erro) return json(res, 404, { erro: 'Não encontrado.' });
+      const ext = path.extname(alvo);
+      res.writeHead(200, {
+        'content-type': TIPOS[ext] || 'application/octet-stream',
+        'cache-control': ext === '.html' ? 'no-cache' : ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+      });
+      res.end(req.method === 'HEAD' ? undefined : conteudo);
+    });
+  }
+
+  function cors(req, res) {
+    const origem = String(req.headers.origin || '').replace(/\/$/, '');
+    const permitida = origem && config.origens.includes(origem);
+    if (permitida) {
+      res.setHeader('access-control-allow-origin', origem);
+      res.setHeader('vary', 'Origin');
+      res.setHeader('access-control-allow-headers', 'authorization, content-type');
+      res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+      res.setHeader('access-control-max-age', '600');
+    }
+    return permitida;
+  }
+
+  async function lidar(req, res) {
+    res.setHeader('content-security-policy', CSP);
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('referrer-policy', 'no-referrer');
+    res.setHeader('x-frame-options', 'DENY');
+    const url = new URL(req.url, 'http://painel');
+    const caminho = url.pathname;
+
+    try {
+      if (caminho === '/saude') return json(res, 200, { ok: true });
+
+      if (caminho.startsWith('/api/n8n/')) {
+        if (!chaveConfere(req.headers['x-api-key'], config.n8nChave)) throw new ErroHttp(401, 'Chave do n8n inválida.');
+        const rota = casar(n8n, req.method, caminho);
+        if (!rota) throw new ErroHttp(404, 'Rota não encontrada.');
+        return json(res, 200, await rota.fn({ corpo: await lerCorpo(req), url, params: rota.params }));
+      }
+
+      if (caminho.startsWith('/api/')) {
+        const permitida = cors(req, res);
+        if (req.method === 'OPTIONS') {
+          res.writeHead(permitida ? 204 : 403);
+          return res.end();
+        }
+
+        if (caminho === '/api/entrar' && req.method === 'POST') {
+          const corpo = await lerCorpo(req);
+          const email = String(corpo.email || '').trim().toLowerCase().slice(0, 120);
+          const ip = ipDe(req);
+          if (limitador.bloqueado(`ip:${ip}`) || limitador.bloqueado(`email:${email}`)) throw new ErroHttp(429, 'Muitas tentativas. Espere 15 minutos.');
+          const u = repo.usuarioPorEmail(email);
+          if (!senhaConfere(corpo.senha || '', u?.senha_hash) || !u) {
+            limitador.falhou(`ip:${ip}`);
+            limitador.falhou(`email:${email}`);
+            throw new ErroHttp(401, 'E-mail ou senha errados.');
+          }
+          limitador.limpar(`ip:${ip}`);
+          limitador.limpar(`email:${email}`);
+          const token = novoToken();
+          const expira_em = Date.now() + (corpo.manter ? DURACAO_LONGA : DURACAO_CURTA);
+          repo.criarSessao(hashToken(token), u.id, expira_em);
+          return json(res, 200, { token, expira_em, usuario: usuarioPublico(u) });
+        }
+
+        const usuario = usuarioDaSessao(req);
+        if (!usuario) throw new ErroHttp(401, 'Entre com seu e-mail e senha.');
+
+        if (caminho === '/api/eventos' && req.method === 'GET') {
+          res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+          res.write(': conectado\n\n');
+          const ouvinte = { res, agentes: new Set(usuario.agentes) };
+          ouvintes.add(ouvinte);
+          req.on('close', () => ouvintes.delete(ouvinte));
+          return;
+        }
+
+        const rota = casar(painel, req.method, caminho);
+        if (!rota) throw new ErroHttp(404, 'Rota não encontrada.');
+        return json(res, 200, await rota.fn({ usuario, corpo: await lerCorpo(req), url, params: rota.params }));
+      }
+
+      if (req.method === 'GET' || req.method === 'HEAD') return servirTela(req, res, caminho);
+      throw new ErroHttp(404, 'Não encontrado.');
+    } catch (e) {
+      // ErroHttp: status próprio. Regra do negócio (ex.: sábado): 409. Erro da Meta ou do Claude: 502.
+      const status = e instanceof ErroHttp ? e.status : e.regra ? 409 : e.externo ? 502 : 500;
+      if (status >= 500) console.error(`[erro] ${req.method} ${caminho}: ${e.stack || e.message}`);
+      if (!res.headersSent) return json(res, status, { erro: e.message || 'Erro inesperado.' });
+      res.end();
+    }
+  }
+
+  return { lidar, avisar, fechar: () => clearInterval(pingTimer) };
+}

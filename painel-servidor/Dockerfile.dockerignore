@@ -1,0 +1,6 @@
+# O contexto do build é a raiz do repositório: só entram o servidor e as telas do painel.
+*
+!painel-servidor/package.json
+!painel-servidor/server.js
+!painel-servidor/src
+!painel

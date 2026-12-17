@@ -1,0 +1,309 @@
+{
+  "name": "Agente com painel: fluxo completo (para agentes novos)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Fluxo completo, para agentes novos\nSe o agente já funciona (como o Telles), não troque o fluxo: use o arquivo `ganchos-para-fluxo-que-ja-funciona.json`.\n\n1. Credencial **Header Auth** `Painel Nodus`: nome `x-api-key`, valor = N8N_API_KEY do servidor do painel.\n2. Credencial **Header Auth** `Claude API`: nome `x-api-key`, valor = chave da Anthropic.\n3. Troque `https://painel.SEU-DOMINIO` pelo endereço do servidor do painel e `MEU_APP_ID` pelo ID do app da Meta.\n4. Cole o prompt do agente no nó **Claude** (vai em cache, fica mais barato).\n\nO painel envia a resposta no Messenger ou no WhatsApp com o token certo de cada canal, e não envia se alguém da equipe assumiu a conversa.",
+        "height": 380,
+        "width": 420
+      },
+      "id": "6a0f5d1e-0001-4a8e-9a11-000000000001",
+      "name": "Leia antes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "telles-messenger",
+        "options": {}
+      },
+      "id": "6a0f5d1e-0001-4a8e-9a11-000000000002",
+      "name": "Webhook Messenger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6a0f5d1e-0001-4a8e-9a11-0000000000aa"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transforma o evento do Messenger em mensagens simples.\n// Eco = mensagem que a própria Página mandou. Se veio do nosso app (o painel), ignora.\nconst MEU_APP_ID = 'MEU_APP_ID';\nconst saida = [];\nfor (const item of $input.all()) {\n  const corpo = item.json.body || item.json;\n  for (const entry of corpo.entry || []) {\n    for (const ev of entry.messaging || []) {\n      const msg = ev.message;\n      if (!msg || !msg.text) continue;\n      if (msg.is_echo) {\n        if (String(msg.app_id || '') === MEU_APP_ID) continue;\n        saida.push({ json: { tipo: 'eco', pagina_id: ev.sender.id, contato_id: ev.recipient.id, texto: msg.text, mid: msg.mid } });\n      } else {\n        saida.push({ json: { tipo: 'cliente', pagina_id: ev.recipient.id, contato_id: ev.sender.id, texto: msg.text, mid: msg.mid } });\n      }\n    }\n  }\n}\nreturn saida;"
+      },
+      "id": "6a0f5d1e-0001-4a8e-9a11-000000000003",
+      "name": "Ler mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1a2b3c4-0000-4000-8000-000000000001",
+              "leftValue": "={{ $json.tipo }}",
+              "rightValue": "eco",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6a0f5d1e-0001-4a8e-9a11-000000000004",
+      "name": "Foi alguém da Página?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://painel.SEU-DOMINIO/api/n8n/eco",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ canal: 'messenger', pagina_id: $json.pagina_id, contato_id: $json.contato_id, texto: $json.texto, mid: $json.mid }) }}",
+        "options": {}
+      },
+      "id": "6a0f5d1e-0001-4a8e-9a11-000000000005",
+      "name": "Painel: resposta da equipe",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        -140
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Painel Nodus"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://painel.SEU-DOMINIO/api/n8n/mensagem-recebida",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ canal: 'messenger', pagina_id: $json.pagina_id, contato_id: $json.contato_id, texto: $json.texto, mid: $json.mid }) }}",
+        "options": {}
+      },
+      "id": "6a0f5d1e-0001-4a8e-9a11-000000000006",
+      "name": "Painel: mensagem recebida",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Painel Nodus"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1a2b3c4-0000-4000-8000-000000000002",
+              "leftValue": "={{ $json.agente_deve_responder }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6a0f5d1e-0001-4a8e-9a11-000000000007",
+      "name": "Telles deve responder?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        900,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 600, system: [{ type: 'text', text: 'COLE AQUI O PROMPT DO AGENTE: quem ele é, tom (sem emojis, sem textão, vendedor), linhas de crédito começando pela de menor taxa (MCMV, Pró-Cotista, SBPE), documentos e técnicas de venda da imobiliária, horários (equipe não trabalha no sábado; na sexta, visitas só até as 17h) e o site ednatellesimoveis.com.br como catálogo.', cache_control: { type: 'ephemeral' } }], messages: $json.historico }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "6a0f5d1e-0001-4a8e-9a11-000000000008",
+      "name": "Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Claude API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://painel.SEU-DOMINIO/api/n8n/responder",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ conversa_id: $('Painel: mensagem recebida').item.json.conversa_id, texto: ($json.content || []).filter(b => b.type === 'text').map(b => b.text).join(''), modelo: $json.model, uso: $json.usage }) }}",
+        "options": {}
+      },
+      "id": "6a0f5d1e-0001-4a8e-9a11-000000000009",
+      "name": "Painel: enviar resposta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Painel Nodus"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Messenger": {
+      "main": [
+        [
+          {
+            "node": "Ler mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler mensagem": {
+      "main": [
+        [
+          {
+            "node": "Foi alguém da Página?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Foi alguém da Página?": {
+      "main": [
+        [
+          {
+            "node": "Painel: resposta da equipe",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Painel: mensagem recebida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Painel: mensagem recebida": {
+      "main": [
+        [
+          {
+            "node": "Telles deve responder?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telles deve responder?": {
+      "main": [
+        [
+          {
+            "node": "Claude",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Claude": {
+      "main": [
+        [
+          {
+            "node": "Painel: enviar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

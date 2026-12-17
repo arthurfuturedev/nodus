@@ -45,6 +45,16 @@ Demonstrações de estudo (empresas fictícias, fora do site): [restaurante com 
 |---|---|
 | ![](docs/placa.jpg) | ![](docs/comparativo.jpg) |
 
+## Painel dos agentes de IA
+
+A Nodus também vende agentes de IA que atendem no WhatsApp, no Messenger e no Instagram. O painel junta todos eles num lugar só: conversas em tempo real (a equipe assume uma conversa e o agente pausa), posts automáticos no Facebook para imobiliárias, custo de cada agente e acesso por login, em que cada cliente vê só o agente dele.
+
+**Demonstração com dados fictícios:** https://arthurfuturedev.github.io/nodus/painel/
+
+![Painel Nodus](docs/painel.jpg)
+
+As telas (`painel/`) ficam no GitHub Pages; o servidor (`painel-servidor/`) roda em Node, sem dependências, na VPS junto do n8n. Como instalar e ligar no n8n: [painel-servidor/README.md](painel-servidor/README.md).
+
 ## Estrutura
 
 ```
@@ -57,6 +67,8 @@ hub/
   dados.json      cardápios, serviços e catálogo
   img/            logos e fotos usadas nos hubs
 docs/             prints usados neste README
+painel/           telas do painel dos agentes (GitHub Pages)
+painel-servidor/  servidor do painel: Meta, Claude, conversas, posts e custos (VPS)
 ```
 
 ## Como gerar os hubs
@@ -69,7 +81,7 @@ Cada hub sai como um único arquivo HTML, com as imagens embutidas. No `gerar.py
 
 ## Tecnologias
 
-HTML, CSS e JavaScript sem frameworks · Python para gerar os arquivos · Playwright para os testes · NFC e QR code · Mercado Pago (assinaturas) · Google Analytics 4 / Umami · GitHub Pages
+HTML, CSS e JavaScript sem frameworks · Python para gerar os arquivos · Playwright para os testes · NFC e QR code · Mercado Pago (assinaturas) · Google Analytics 4 / Umami · GitHub Pages · Node 22 com SQLite embutido, Graph API da Meta e Claude API no painel dos agentes
 
 ---
 
