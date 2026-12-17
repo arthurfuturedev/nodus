@@ -14,6 +14,8 @@
   --texto: #eceff5;
   --mudo: #98a2b5;
   --sinal: #62d6e3;
+  --sinal-texto: #62d6e3;
+  --sinal-tinta: #06222a;
   --violeta: #a99cff;
   --ok: #4ade95;
   --alerta: #f2b65a;
@@ -38,7 +40,7 @@ body {
 [hidden] { display: none !important; }
 h1, h2, h3, p { margin: 0; }
 button, input, textarea, select { font: inherit; color: inherit; }
-a { color: var(--sinal); }
+a { color: var(--sinal-texto); }
 :focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px; border-radius: 6px; }
 .mudo { color: var(--mudo); }
 .pequeno { font-size: 13px; }
@@ -52,8 +54,8 @@ a { color: var(--sinal); }
 }
 .botao:hover { background: var(--painel3); }
 .botao:disabled { opacity: 0.5; cursor: progress; }
-.botao-principal { background: var(--sinal); color: #06222a; border-color: transparent; font-weight: 600; }
-.botao-principal:hover { background: #7fe1ea; }
+.botao-principal { background: var(--sinal); color: var(--sinal-tinta); border-color: transparent; font-weight: 600; }
+.botao-principal:hover { background: color-mix(in srgb, var(--sinal) 82%, white); }
 .botao-fantasma { background: transparent; border-color: transparent; color: var(--mudo); }
 .botao-fantasma:hover { background: var(--painel2); color: var(--texto); }
 .botao-pequeno { min-height: 30px; padding: 0 10px; font-size: 13px; }
@@ -96,13 +98,13 @@ textarea.campo { resize: vertical; line-height: 1.5; }
 }
 .trilho-item:hover { color: var(--texto); background: var(--painel); }
 .trilho-item[aria-current='page'] { color: var(--texto); background: var(--painel2); }
-.trilho-item[aria-current='page'] .trilho-icone { color: var(--sinal); }
+.trilho-item[aria-current='page'] .trilho-icone { color: var(--sinal-texto); }
 .trilho-icone { position: relative; display: grid; place-items: center; }
 .trilho-icone svg { width: 22px; height: 22px; }
 .trilho-conta { margin-top: auto; }
 .contador {
   position: absolute; top: -6px; right: -12px; min-width: 18px; height: 18px; padding: 0 5px;
-  border-radius: 9px; background: var(--sinal); color: #06222a; font-size: 11px; line-height: 18px; text-align: center;
+  border-radius: 9px; background: var(--sinal); color: var(--sinal-tinta); font-size: 11px; line-height: 18px; text-align: center;
 }
 .aba { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
 .faixa-demo {
@@ -137,7 +139,7 @@ textarea.campo { resize: vertical; line-height: 1.5; }
 .ponto { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .ponto-telles { background: var(--sinal); }
 .ponto-voce { background: var(--violeta); }
-.badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--sinal); color: #06222a; font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; }
+.badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--sinal); color: var(--sinal-tinta); font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; }
 .item-pagina { grid-column: 1 / -1; color: var(--mudo); font-size: 12px; }
 .lista-topo select.campo { padding-top: 8px; padding-bottom: 8px; }
 .lista-vazia { padding: 24px 14px; color: var(--mudo); }
@@ -164,7 +166,7 @@ textarea.campo { resize: vertical; line-height: 1.5; }
   border: 0; background: none; color: var(--mudo); font-weight: 500; cursor: pointer;
 }
 .quem button svg { width: 16px; height: 16px; }
-.quem .quem-telles[aria-checked='true'] { background: rgba(98, 214, 227, 0.14); color: var(--sinal); }
+.quem .quem-telles[aria-checked='true'] { background: color-mix(in srgb, var(--sinal) 14%, transparent); color: var(--sinal-texto); }
 .quem .quem-voce[aria-checked='true'] { background: rgba(169, 156, 255, 0.16); color: var(--violeta); }
 .quem .quem-telles[aria-checked='true'] .onda1 { animation: onda 2.4s var(--ease-out) infinite; }
 .quem .quem-telles[aria-checked='true'] .onda2 { animation: onda 2.4s var(--ease-out) 0.3s infinite; }
@@ -180,8 +182,8 @@ textarea.campo { resize: vertical; line-height: 1.5; }
 .msg-cliente { align-self: flex-start; }
 .msg-cliente .msg-balao { background: var(--painel2); border-bottom-left-radius: 4px; }
 .msg-telles, .msg-voce { align-self: flex-end; justify-items: end; }
-.msg-telles .msg-autor { color: var(--sinal); }
-.msg-telles .msg-balao { background: rgba(98, 214, 227, 0.1); border: 1px solid rgba(98, 214, 227, 0.25); border-bottom-right-radius: 4px; }
+.msg-telles .msg-autor { color: var(--sinal-texto); }
+.msg-telles .msg-balao { background: color-mix(in srgb, var(--sinal) 10%, transparent); border: 1px solid color-mix(in srgb, var(--sinal) 25%, transparent); border-bottom-right-radius: 4px; }
 .msg-voce .msg-autor { color: var(--violeta); }
 .msg-voce .msg-balao { background: rgba(169, 156, 255, 0.16); border: 1px solid rgba(169, 156, 255, 0.3); border-bottom-right-radius: 4px; }
 .msg-erro .msg-balao { border-color: var(--erro); }
@@ -209,16 +211,16 @@ select.campo { appearance: none; padding-right: 34px; cursor: pointer;
 .interruptor input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .interruptor-trilho { width: 40px; height: 24px; border-radius: 12px; background: var(--painel3); position: relative; transition: background 0.2s; }
 .interruptor-trilho::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--mudo); transition: transform 0.2s var(--ease-out), background 0.2s; }
-.interruptor input:checked + .interruptor-trilho { background: rgba(98, 214, 227, 0.35); }
+.interruptor input:checked + .interruptor-trilho { background: color-mix(in srgb, var(--sinal) 35%, transparent); }
 .interruptor input:checked + .interruptor-trilho::after { transform: translateX(16px); background: var(--sinal); }
 .interruptor input:focus-visible + .interruptor-trilho { outline: 2px solid var(--sinal); outline-offset: 2px; }
 
 .posts-grade { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: start; }
 .fila, .publicados { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .imovel { display: grid; grid-template-columns: 28px 96px 1fr; gap: 12px; padding: 10px; border-radius: 12px; background: var(--painel2); border: 1px solid transparent; }
-.imovel.proximo { border-color: rgba(98, 214, 227, 0.4); }
+.imovel.proximo { border-color: color-mix(in srgb, var(--sinal) 40%, transparent); }
 .imovel-pos { font: 800 18px/1 var(--disp); color: var(--mudo); padding-top: 4px; text-align: center; }
-.imovel.proximo .imovel-pos { color: var(--sinal); }
+.imovel.proximo .imovel-pos { color: var(--sinal-texto); }
 .imovel-foto { width: 96px; height: 72px; border-radius: 8px; object-fit: cover; background: var(--painel3); }
 .imovel-info { min-width: 0; display: grid; gap: 4px; }
 .imovel-titulo { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -319,3 +321,20 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- Marca do cliente ---------- */
+.trilho-marca img { width: 44px; height: 44px; object-fit: contain; border-radius: 10px; background: #fff; padding: 4px; }
+.faixa-demo-acoes { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+
+/* ---------- Chamados ---------- */
+.lista-topo-linha { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.item-chamado .item-nome { white-space: normal; }
+.selo { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.selo-aberto { background: color-mix(in srgb, var(--alerta) 18%, transparent); color: var(--alerta); }
+.selo-andamento { background: color-mix(in srgb, var(--violeta) 20%, transparent); color: var(--violeta); }
+.selo-resolvido { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.selo-urgente { background: color-mix(in srgb, var(--erro) 18%, transparent); color: var(--erro); }
+.selo-dono { background: color-mix(in srgb, var(--violeta) 20%, transparent); color: var(--violeta); margin-left: 6px; }
+.chamado-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.chamado-status select.campo { width: auto; padding-top: 6px; padding-bottom: 6px; }
+.msg-equipe-nodus .msg-autor { color: var(--violeta); }

@@ -3,4 +3,5 @@
 !painel-servidor/package.json
 !painel-servidor/server.js
 !painel-servidor/src
+!painel-servidor/scripts
 !painel

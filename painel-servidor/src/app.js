@@ -87,11 +87,15 @@ const agentePublico = (a) => ({
   canais: a.canais.map(({ id, nome, tipo }) => ({ id, nome, tipo })),
   temPosts: a.posts.ativo,
   posts: a.posts.ativo ? { horario: a.posts.horario, dias: a.posts.dias, fuso: a.posts.fuso, semSabado: a.posts.semSabado } : null,
+  marca: a.marca,
 });
 
-const usuarioPublico = (u) => ({ id: u.id, nome: u.nome, email: u.email, papel: u.papel });
+const usuarioPublico = (u) => ({ id: u.id, nome: u.nome, email: u.email, papel: u.papel, dono: !!u.dono });
 
-export function criarApp({ config, repo, meta, posts, agendador }) {
+const CATEGORIAS = { problema: 'Problema no agente', alteracao: 'Pedido de alteração', duvida: 'Dúvida', financeiro: 'Financeiro' };
+const STATUS = ['aberto', 'andamento', 'resolvido'];
+
+export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fetch }) {
   const agentes = new Map(config.agentes.map((a) => [a.id, a]));
   const limitador = criarLimitador();
   const ouvintes = new Set();
@@ -120,6 +124,50 @@ export function criarApp({ config, repo, meta, posts, agendador }) {
 
   function exigirNodus(usuario) {
     if (usuario.papel !== 'nodus') throw new ErroHttp(403, 'Só a equipe Nodus pode ver isto.');
+  }
+
+  // Contas de dono (Arthur e Keni): ninguém mexe pelo painel, nem outro dono. Só a própria pessoa troca a senha.
+  function exigirPodeMexer(usuario, alvo, papelNovo) {
+    if (alvo?.dono) throw new ErroHttp(403, 'Conta de dono da Nodus: só a própria pessoa troca a senha, em Conta. Nada mais muda por aqui.');
+    const mexeNaEquipe = alvo?.papel === 'nodus' || papelNovo === 'nodus';
+    if (mexeNaEquipe && !usuario.dono) throw new ErroHttp(403, 'Só os donos da Nodus criam ou mudam acessos da equipe.');
+  }
+
+  const lado = (usuario) => (usuario.papel === 'nodus' ? 'nodus' : 'cliente');
+
+  function exigirChamado(usuario, id) {
+    const c = repo.chamado(id);
+    if (!c || !usuario.agentes.includes(c.agente_id)) throw new ErroHttp(404, 'Chamado não encontrado.');
+    return c;
+  }
+
+  function chamadoCompleto(c, usuario) {
+    const a = agentes.get(c.agente_id);
+    return {
+      ...c,
+      agente_nome: a?.nome || c.agente_id,
+      cliente: a?.cliente || '',
+      categoria_nome: CATEGORIAS[c.categoria],
+      novo: lado(usuario) === 'nodus' ? c.novo_para_nodus : c.novo_para_cliente,
+    };
+  }
+
+  /** Avisa a equipe (ex.: um webhook do n8n que manda no WhatsApp) quando o cliente abre ou responde um chamado. */
+  function avisarEquipe(tipo, chamado, texto, autor) {
+    if (!config.avisoChamadosUrl) return;
+    const a = agentes.get(chamado.agente_id);
+    const corpo = {
+      tipo,
+      chamado: { id: chamado.id, assunto: chamado.assunto, categoria: CATEGORIAS[chamado.categoria], urgente: !!chamado.urgente, status: chamado.status },
+      agente: a?.nome,
+      cliente: a?.cliente,
+      autor,
+      texto: String(texto).slice(0, 1000),
+      link: `${config.painelUrl}#chamados/${chamado.id}`,
+    };
+    Promise.resolve()
+      .then(() => fetchImpl(config.avisoChamadosUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(8000) }))
+      .catch((e) => console.error(`[chamados] aviso não foi: ${e.message}`));
   }
 
   function exigirConversa(usuario, id) {
@@ -380,6 +428,56 @@ export function criarApp({ config, repo, meta, posts, agendador }) {
       return resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, mes: url.searchParams.get('mes') });
     },
 
+    'GET /api/chamados': async ({ usuario, url }) => {
+      const agente_id = url.searchParams.get('agente_id');
+      const status = ['abertos', 'resolvidos'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'todos';
+      return repo.listarChamados({ agentes: agente_id ? [exigirAgente(usuario, agente_id).id] : usuario.agentes, status }).map((c) => chamadoCompleto(c, usuario));
+    },
+
+    'POST /api/chamados': async ({ usuario, corpo }) => {
+      const agente = exigirAgente(usuario, corpo.agente_id);
+      const categoria = Object.hasOwn(CATEGORIAS, corpo.categoria) ? corpo.categoria : 'problema';
+      const textoChamado = texto(corpo.texto, 'descrição', { max: 5000 });
+      const id = repo.criarChamado({
+        agente_id: agente.id,
+        usuario_id: usuario.id,
+        lado: lado(usuario),
+        assunto: texto(corpo.assunto, 'assunto', { max: 120 }),
+        categoria,
+        urgente: corpo.urgente === true,
+        texto: textoChamado,
+      });
+      const chamado = repo.chamado(id);
+      avisar('chamado', { agente_id: agente.id, id });
+      if (lado(usuario) === 'cliente') avisarEquipe('novo', chamado, textoChamado, usuario.nome);
+      return chamadoCompleto(chamado, usuario);
+    },
+
+    'GET /api/chamados/:id': async ({ usuario, params }) => {
+      const c = exigirChamado(usuario, params.id);
+      repo.marcarChamadoLido(c.id, lado(usuario));
+      return { chamado: chamadoCompleto(repo.chamado(c.id), usuario), mensagens: repo.mensagensDoChamado(c.id) };
+    },
+
+    'POST /api/chamados/:id/mensagens': async ({ usuario, params, corpo }) => {
+      const c = exigirChamado(usuario, params.id);
+      const t = texto(corpo.texto, 'mensagem', { max: 5000 });
+      repo.responderChamado({ chamado_id: c.id, usuario_id: usuario.id, lado: lado(usuario), texto: t });
+      repo.marcarChamadoLido(c.id, lado(usuario));
+      avisar('chamado', { agente_id: c.agente_id, id: c.id });
+      if (lado(usuario) === 'cliente') avisarEquipe('resposta', repo.chamado(c.id), t, usuario.nome);
+      return { ok: true };
+    },
+
+    'POST /api/chamados/:id/status': async ({ usuario, params, corpo }) => {
+      const c = exigirChamado(usuario, params.id);
+      if (!STATUS.includes(corpo.status)) throw new ErroHttp(400, 'Status inválido.');
+      if (lado(usuario) === 'cliente' && corpo.status !== 'resolvido') throw new ErroHttp(403, 'O cliente só pode encerrar o chamado. Para reabrir, é só mandar uma mensagem nele.');
+      repo.statusDoChamado(c.id, corpo.status, lado(usuario) === 'nodus');
+      avisar('chamado', { agente_id: c.agente_id, id: c.id });
+      return { chamado: chamadoCompleto(repo.chamado(c.id), usuario) };
+    },
+
     'GET /api/usuarios': async ({ usuario }) => {
       exigirNodus(usuario);
       return repo.listarUsuarios();
@@ -391,6 +489,7 @@ export function criarApp({ config, repo, meta, posts, agendador }) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ErroHttp(400, 'E-mail inválido.');
       if (repo.usuarioPorEmail(email)) throw new ErroHttp(409, 'Já existe um acesso com esse e-mail.');
       const papel = corpo.papel === 'nodus' ? 'nodus' : 'cliente';
+      exigirPodeMexer(usuario, null, papel);
       const lista = papel === 'cliente' ? validarAgentes(corpo.agentes) : [];
       const senha = senhaProvisoria();
       const id = repo.criarUsuario({ nome: texto(corpo.nome, 'nome', { max: 80 }), email, senha_hash: hashSenha(senha), papel, agentes: lista });
@@ -402,6 +501,7 @@ export function criarApp({ config, repo, meta, posts, agendador }) {
       const alvo = repo.usuarioPorId(params.id);
       if (!alvo) throw new ErroHttp(404, 'Acesso não encontrado.');
       const papel = corpo.papel === undefined ? undefined : corpo.papel === 'nodus' ? 'nodus' : 'cliente';
+      exigirPodeMexer(usuario, alvo, papel);
       if (alvo.id === usuario.id && papel === 'cliente') throw new ErroHttp(400, 'Você não pode tirar o seu próprio acesso da equipe Nodus.');
       repo.atualizarUsuario(alvo.id, {
         nome: corpo.nome === undefined ? undefined : texto(corpo.nome, 'nome', { max: 80 }),
@@ -420,7 +520,10 @@ export function criarApp({ config, repo, meta, posts, agendador }) {
     'POST /api/usuarios/:id/remover': async ({ usuario, params }) => {
       exigirNodus(usuario);
       if (Number(params.id) === usuario.id) throw new ErroHttp(400, 'Você não pode remover o seu próprio acesso.');
-      if (!repo.apagarUsuario(params.id)) throw new ErroHttp(404, 'Acesso não encontrado.');
+      const alvo = repo.usuarioPorId(params.id);
+      if (!alvo) throw new ErroHttp(404, 'Acesso não encontrado.');
+      exigirPodeMexer(usuario, alvo);
+      repo.apagarUsuario(alvo.id);
       return { ok: true };
     },
   };

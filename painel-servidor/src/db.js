@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   email TEXT NOT NULL UNIQUE,
   senha_hash TEXT NOT NULL,
   papel TEXT NOT NULL CHECK (papel IN ('nodus', 'cliente')),
+  dono INTEGER NOT NULL DEFAULT 0,
   criado_em INTEGER NOT NULL,
   ultimo_acesso INTEGER
 );
@@ -115,6 +116,30 @@ CREATE TABLE IF NOT EXISTS sessoes (
   token_hash TEXT PRIMARY KEY,
   usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
   expira_em INTEGER NOT NULL,
+  criado_em INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chamados (
+  id INTEGER PRIMARY KEY,
+  agente_id TEXT NOT NULL,
+  usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  assunto TEXT NOT NULL,
+  categoria TEXT NOT NULL CHECK (categoria IN ('problema', 'alteracao', 'duvida', 'financeiro')),
+  urgente INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'aberto' CHECK (status IN ('aberto', 'andamento', 'resolvido')),
+  novo_para_nodus INTEGER NOT NULL DEFAULT 1,
+  novo_para_cliente INTEGER NOT NULL DEFAULT 0,
+  criado_em INTEGER NOT NULL,
+  atualizado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chamados_agente ON chamados (agente_id, atualizado_em);
+
+CREATE TABLE IF NOT EXISTS chamado_mensagens (
+  id INTEGER PRIMARY KEY,
+  chamado_id INTEGER NOT NULL REFERENCES chamados(id) ON DELETE CASCADE,
+  usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  lado TEXT NOT NULL CHECK (lado IN ('cliente', 'nodus')),
+  texto TEXT NOT NULL,
   criado_em INTEGER NOT NULL
 );
 
@@ -193,7 +218,7 @@ function criarRepositorio(db) {
     contarUsuarios: q('SELECT COUNT(*) AS n FROM usuarios'),
     usuarioPorEmail: q('SELECT * FROM usuarios WHERE email = ?'),
     usuarioPorId: q('SELECT * FROM usuarios WHERE id = ?'),
-    criarUsuario: q('INSERT INTO usuarios (nome, email, senha_hash, papel, criado_em) VALUES (?, ?, ?, ?, ?)'),
+    criarUsuario: q('INSERT INTO usuarios (nome, email, senha_hash, papel, dono, criado_em) VALUES (?, ?, ?, ?, ?, ?)'),
     atualizarUsuario: q('UPDATE usuarios SET nome = ?, papel = ? WHERE id = ?'),
     trocarSenha: q('UPDATE usuarios SET senha_hash = ? WHERE id = ?'),
     apagarUsuario: q('DELETE FROM usuarios WHERE id = ?'),
@@ -201,7 +226,18 @@ function criarRepositorio(db) {
     agentesDoUsuario: q('SELECT agente_id FROM usuario_agentes WHERE usuario_id = ?'),
     limparAgentesDoUsuario: q('DELETE FROM usuario_agentes WHERE usuario_id = ?'),
     darAgente: q('INSERT OR IGNORE INTO usuario_agentes (usuario_id, agente_id) VALUES (?, ?)'),
-    listarUsuarios: q('SELECT id, nome, email, papel, criado_em, ultimo_acesso FROM usuarios ORDER BY papel DESC, nome'),
+    listarUsuarios: q('SELECT id, nome, email, papel, dono, criado_em, ultimo_acesso FROM usuarios ORDER BY dono DESC, papel DESC, nome'),
+    criarChamado: q(`INSERT INTO chamados (agente_id, usuario_id, assunto, categoria, urgente, status, novo_para_nodus, novo_para_cliente, criado_em, atualizado_em)
+      VALUES (?, ?, ?, ?, ?, 'aberto', ?, ?, ?, ?)`),
+    chamado: q(`SELECT c.*, u.nome AS autor_nome FROM chamados c LEFT JOIN usuarios u ON u.id = c.usuario_id WHERE c.id = ?`),
+    inserirMensagemChamado: q('INSERT INTO chamado_mensagens (chamado_id, usuario_id, lado, texto, criado_em) VALUES (?, ?, ?, ?, ?)'),
+    mensagensDoChamado: q(`SELECT m.*, u.nome AS usuario_nome FROM chamado_mensagens m LEFT JOIN usuarios u ON u.id = m.usuario_id
+      WHERE m.chamado_id = ? ORDER BY m.criado_em, m.id`),
+    aposMensagemDoCliente: q("UPDATE chamados SET novo_para_nodus = 1, atualizado_em = ?, status = CASE WHEN status = 'resolvido' THEN 'aberto' ELSE status END WHERE id = ?"),
+    aposMensagemDaNodus: q('UPDATE chamados SET novo_para_cliente = 1, atualizado_em = ? WHERE id = ?'),
+    statusDoChamado: q('UPDATE chamados SET status = ?, atualizado_em = ?, novo_para_cliente = CASE WHEN ? = 1 THEN 1 ELSE novo_para_cliente END WHERE id = ?'),
+    lidoPelaNodus: q('UPDATE chamados SET novo_para_nodus = 0 WHERE id = ?'),
+    lidoPeloCliente: q('UPDATE chamados SET novo_para_cliente = 0 WHERE id = ?'),
     criarSessao: q('INSERT INTO sessoes (token_hash, usuario_id, expira_em, criado_em) VALUES (?, ?, ?, ?)'),
     sessao: q('SELECT * FROM sessoes WHERE token_hash = ? AND expira_em > ?'),
     apagarSessao: q('DELETE FROM sessoes WHERE token_hash = ?'),
@@ -380,8 +416,8 @@ function criarRepositorio(db) {
       return sql.usuarioPorId.get(Number(id)) || null;
     },
 
-    criarUsuario({ nome, email, senha_hash, papel, agentes = [] }, agora = Date.now()) {
-      const id = Number(sql.criarUsuario.run(nome, String(email).trim().toLowerCase(), senha_hash, papel, agora).lastInsertRowid);
+    criarUsuario({ nome, email, senha_hash, papel, dono = false, agentes = [] }, agora = Date.now()) {
+      const id = Number(sql.criarUsuario.run(nome, String(email).trim().toLowerCase(), senha_hash, papel, dono ? 1 : 0, agora).lastInsertRowid);
       for (const a of agentes) sql.darAgente.run(id, a);
       return id;
     },
@@ -408,7 +444,53 @@ function criarRepositorio(db) {
     },
 
     listarUsuarios() {
-      return sql.listarUsuarios.all().map((u) => ({ ...u, agentes: this.agentesDoUsuario(u.id) }));
+      return sql.listarUsuarios.all().map((u) => ({ ...u, dono: !!u.dono, agentes: this.agentesDoUsuario(u.id) }));
+    },
+
+    // ---------- Chamados ----------
+    criarChamado({ agente_id, usuario_id, lado, assunto, categoria, urgente, texto }, agora = Date.now()) {
+      const deCliente = lado === 'cliente';
+      const id = Number(sql.criarChamado.run(agente_id, usuario_id, assunto, categoria, urgente ? 1 : 0, deCliente ? 1 : 0, deCliente ? 0 : 1, agora, agora).lastInsertRowid);
+      sql.inserirMensagemChamado.run(id, usuario_id, lado, texto, agora);
+      return id;
+    },
+
+    chamado(id) {
+      const c = sql.chamado.get(Number(id));
+      return c ? { ...c, urgente: !!c.urgente, novo_para_nodus: !!c.novo_para_nodus, novo_para_cliente: !!c.novo_para_cliente } : null;
+    },
+
+    listarChamados({ agentes, status }) {
+      if (!agentes.length) return [];
+      const filtros = [`c.agente_id IN (${agentes.map(() => '?').join(',')})`];
+      const args = [...agentes];
+      if (status === 'abertos') filtros.push("c.status != 'resolvido'");
+      if (status === 'resolvidos') filtros.push("c.status = 'resolvido'");
+      return db
+        .prepare(`SELECT c.*, u.nome AS autor_nome,
+            (SELECT texto FROM chamado_mensagens m WHERE m.chamado_id = c.id ORDER BY m.criado_em DESC, m.id DESC LIMIT 1) AS ultima_msg
+          FROM chamados c LEFT JOIN usuarios u ON u.id = c.usuario_id
+          WHERE ${filtros.join(' AND ')} ORDER BY c.atualizado_em DESC LIMIT 300`)
+        .all(...args)
+        .map((c) => ({ ...c, urgente: !!c.urgente, novo_para_nodus: !!c.novo_para_nodus, novo_para_cliente: !!c.novo_para_cliente }));
+    },
+
+    mensagensDoChamado(id) {
+      return sql.mensagensDoChamado.all(Number(id));
+    },
+
+    responderChamado({ chamado_id, usuario_id, lado, texto }, agora = Date.now()) {
+      sql.inserirMensagemChamado.run(Number(chamado_id), usuario_id, lado, texto, agora);
+      if (lado === 'cliente') sql.aposMensagemDoCliente.run(agora, Number(chamado_id));
+      else sql.aposMensagemDaNodus.run(agora, Number(chamado_id));
+    },
+
+    statusDoChamado(id, status, avisarCliente, agora = Date.now()) {
+      sql.statusDoChamado.run(status, agora, avisarCliente ? 1 : 0, Number(id));
+    },
+
+    marcarChamadoLido(id, lado) {
+      (lado === 'nodus' ? sql.lidoPelaNodus : sql.lidoPeloCliente).run(Number(id));
     },
 
     criarSessao(token_hash, usuario_id, expira_em, agora = Date.now()) {

@@ -47,13 +47,13 @@ Demonstrações de estudo (empresas fictícias, fora do site): [restaurante com 
 
 ## Painel dos agentes de IA
 
-A Nodus também vende agentes de IA que atendem no WhatsApp, no Messenger e no Instagram. O painel junta todos eles num lugar só: conversas em tempo real (a equipe assume uma conversa e o agente pausa), posts automáticos no Facebook para imobiliárias, custo de cada agente e acesso por login, em que cada cliente vê só o agente dele.
+A Nodus também vende agentes de IA que atendem no WhatsApp, no Messenger e no Instagram. O painel junta todos eles num lugar só: conversas em tempo real (a equipe assume uma conversa e o agente pausa), chamados de suporte abertos pelo cliente, posts automáticos no Facebook para imobiliárias, custo de cada agente e acesso por login, em que cada cliente vê só o agente dele, com a cor e o logo da empresa dele.
 
-**Demonstração com dados fictícios:** https://arthurfuturedev.github.io/nodus/painel/
+**Demonstração com dados fictícios:** https://arthurfuturedev.github.io/nodus/painel/?demo=1
 
 ![Painel Nodus](docs/painel.jpg)
 
-As telas (`painel/`) ficam no GitHub Pages; o servidor (`painel-servidor/`) roda em Node, sem dependências, na VPS junto do n8n. Como instalar e ligar no n8n: [painel-servidor/README.md](painel-servidor/README.md).
+As telas (`painel/`) ficam no GitHub Pages; o servidor (`painel-servidor/`) roda em Node, sem dependências, na VPS junto do n8n, e se instala com um comando. Como instalar e ligar no n8n: [painel-servidor/README.md](painel-servidor/README.md).
 
 ## Estrutura
 

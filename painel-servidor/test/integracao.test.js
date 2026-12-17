@@ -22,6 +22,8 @@ const config = {
   pausaHoras: 12,
   origens: ['https://arthurfuturedev.github.io'],
   custos: { dolar: 5.75, iof: 0.035, taxaCobranca: 0.0499, vps: 42.99 },
+  avisoChamadosUrl: 'https://n8n.exemplo/webhook/chamados',
+  painelUrl: 'https://arthurfuturedev.github.io/nodus/painel/',
   agentes: normalizarAgentes([
     {
       id: 'telles',
@@ -33,6 +35,7 @@ const config = {
         { tipo: 'messenger', id: '222', nome: 'Eliel', token: 'tok-eliel', creci: '22222-F' },
       ],
       posts: { ativo: true, site: 'https://ednatellesimoveis.com.br', sobre: 'corretores da Edna Telles Imóveis', fuso: 'America/Cuiaba', semSabado: true, fotos: 4 },
+      marca: { nome: 'Edna Telles Imóveis', cor: '#1E6FD9', logo: 'https://ednatellesimoveis.com.br/logo.png' },
     },
     { id: 'delivery', nome: 'Ana', cliente: 'Restaurante de teste', assinatura: 400, canais: [{ tipo: 'whatsapp', id: '999', nome: 'WhatsApp', token: 'tok-wa' }] },
   ]),
@@ -46,6 +49,7 @@ async function fetchFalso(url, init = {}) {
   const resposta = (dados, status = 200) => new Response(typeof dados === 'string' ? dados : JSON.stringify(dados), { status });
   if (u.endsWith('/sitemap.xml')) return resposta(sitemap);
   if (u.includes('/imovel/')) return resposta(htmlImovel.replace('"reference": "410"', `"reference": "${u.split('/').pop()}"`));
+  if (u === 'https://n8n.exemplo/webhook/chamados') return resposta({ ok: true });
   if (u.startsWith('https://api.anthropic.com/')) {
     return resposta({ model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'Casa pronta para morar no Parque do Bosque, aceita Minha Casa Minha Vida. Chama no Messenger.' }], usage: { input_tokens: 900, output_tokens: 120 } });
   }
@@ -67,12 +71,14 @@ const tokens = {};
 
 before(async () => {
   repo = abrirBanco(':memory:');
-  repo.criarUsuario({ nome: 'Arthur', email: 'arthur@nodus.com', senha_hash: hashSenha('senha-do-arthur'), papel: 'nodus' });
+  repo.criarUsuario({ nome: 'Arthur', email: 'arthur@nodus.com', senha_hash: hashSenha('senha-do-arthur'), papel: 'nodus', dono: true });
+  repo.criarUsuario({ nome: 'Keni', email: 'keni.dono@nodus.com', senha_hash: hashSenha('senha-do-keni-dono'), papel: 'nodus', dono: true });
+  repo.criarUsuario({ nome: 'Lia', email: 'lia@nodus.com', senha_hash: hashSenha('senha-da-lia-123'), papel: 'nodus' });
   repo.criarUsuario({ nome: 'Edna', email: 'edna@imob.com', senha_hash: hashSenha('senha-da-edna'), papel: 'cliente', agentes: ['telles'] });
   const meta = criarMeta({ graphVersao: config.graphVersao, agentes: config.agentes, fetchImpl: fetchFalso });
   const posts = criarPosts({ config, repo, meta, fetchImpl: fetchFalso });
   agendador = criarAgendador({ config, repo, posts, log: {}, opcoesCatalogo: { fetchImpl: fetchFalso, pausaMs: 0 } });
-  const app = criarApp({ config, repo, meta, posts, agendador });
+  const app = criarApp({ config, repo, meta, posts, agendador, fetchImpl: fetchFalso });
   servidor = http.createServer((req, res) => app.lidar(req, res));
   await new Promise((ok) => servidor.listen(0, ok));
   base = `http://127.0.0.1:${servidor.address().port}`;
@@ -101,7 +107,7 @@ test('login por e-mail e senha, com token', async () => {
   assert.equal((await pedir('/api/conversas')).status, 401);
   assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'arthur@nodus.com', senha: 'errada' } })).status, 401);
   assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'ninguem@x.com', senha: 'senha-do-arthur' } })).status, 401);
-  for (const [quem, email, senha] of [['arthur', 'ARTHUR@nodus.com ', 'senha-do-arthur'], ['edna', 'edna@imob.com', 'senha-da-edna']]) {
+  for (const [quem, email, senha] of [['arthur', 'ARTHUR@nodus.com ', 'senha-do-arthur'], ['edna', 'edna@imob.com', 'senha-da-edna'], ['lia', 'lia@nodus.com', 'senha-da-lia-123']]) {
     const r = await pedir('/api/entrar', { metodo: 'POST', corpo: { email, senha, manter: true } });
     assert.equal(r.status, 200);
     tokens[quem] = r.dados.token;
@@ -112,6 +118,8 @@ test('login por e-mail e senha, com token', async () => {
   assert.ok(!JSON.stringify(eu.dados).includes('tok-'), 'tokens da Meta nunca vão para a tela');
   const edna = await pedir('/api/eu', { quem: 'edna' });
   assert.deepEqual(edna.dados.agentes.map((a) => a.id), ['telles']);
+  assert.equal(edna.dados.agentes[0].marca.cor, '#1e6fd9');
+  assert.equal(eu.dados.usuario.dono, true);
 });
 
 test('CORS só para o GitHub Pages do Arthur', async () => {
@@ -250,6 +258,55 @@ test('acessos: criar cliente, trocar senha provisória, remover', async () => {
   assert.deepEqual(lista.dados.find((u) => u.email === 'keni@nodus.com').agentes, ['telles']);
   assert.equal((await pedir(`/api/usuarios/${novo.dados.id}/remover`, { metodo: 'POST', quem: 'arthur' })).status, 200);
   assert.equal((await pedir('/api/usuarios/1/remover', { metodo: 'POST', quem: 'arthur' })).status, 400, 'não remove a si mesmo');
+});
+
+test('ninguém mexe nas contas dos donos pelo painel', async () => {
+  const keni = (await pedir('/api/usuarios', { quem: 'arthur' })).dados.find((u) => u.email === 'keni.dono@nodus.com');
+  assert.equal(keni.dono, true);
+  for (const quem of ['arthur', 'lia']) {
+    assert.equal((await pedir(`/api/usuarios/${keni.id}`, { metodo: 'POST', quem, corpo: { novaSenha: true } })).status, 403, `${quem} não troca a senha do Keni`);
+    assert.equal((await pedir(`/api/usuarios/${keni.id}`, { metodo: 'POST', quem, corpo: { papel: 'cliente', agentes: ['telles'] } })).status, 403);
+    assert.equal((await pedir(`/api/usuarios/${keni.id}/remover`, { metodo: 'POST', quem })).status, 403);
+  }
+  // Equipe que não é dona cuida de clientes, mas não cria nem muda gente da equipe.
+  assert.equal((await pedir('/api/usuarios', { metodo: 'POST', quem: 'lia', corpo: { nome: 'X', email: 'x@nodus.com', papel: 'nodus' } })).status, 403);
+  const cliente = await pedir('/api/usuarios', { metodo: 'POST', quem: 'lia', corpo: { nome: 'Corretor', email: 'corretor@imob.com', papel: 'cliente', agentes: ['telles'] } });
+  assert.equal(cliente.status, 200);
+  assert.equal((await pedir(`/api/usuarios/${cliente.dados.id}`, { metodo: 'POST', quem: 'lia', corpo: { papel: 'nodus' } })).status, 403);
+  // A senha do Keni continua a mesma.
+  assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'keni.dono@nodus.com', senha: 'senha-do-keni-dono' } })).status, 200);
+});
+
+test('chamados: cliente abre, equipe é avisada e responde, cliente encerra e reabre', async () => {
+  const antes = chamadas.length;
+  const novo = await pedir('/api/chamados', { metodo: 'POST', quem: 'edna', corpo: { agente_id: 'telles', assunto: 'O agente passou um preço errado', categoria: 'problema', urgente: true, texto: 'Falou R$ 400 mil na casa do Parque do Bosque, mas é R$ 420 mil.' } });
+  assert.equal(novo.status, 200);
+  const id = novo.dados.id;
+  assert.equal(novo.dados.status, 'aberto');
+  await new Promise((ok) => setTimeout(ok, 30));
+  const aviso = chamadas.slice(antes).find((c) => c.url === 'https://n8n.exemplo/webhook/chamados');
+  assert.equal(aviso.corpo.tipo, 'novo');
+  assert.equal(aviso.corpo.chamado.urgente, true);
+  assert.equal(aviso.corpo.cliente, 'Edna Telles Imóveis');
+  assert.match(aviso.corpo.link, /#chamados\/\d+$/);
+
+  assert.equal((await pedir('/api/chamados?agente_id=delivery', { quem: 'edna' })).status, 404);
+  const listaNodus = await pedir('/api/chamados?status=abertos', { quem: 'arthur' });
+  assert.equal(listaNodus.dados[0].novo, true);
+  assert.equal(listaNodus.dados[0].categoria_nome, 'Problema no agente');
+
+  await pedir(`/api/chamados/${id}`, { quem: 'arthur' });
+  assert.equal((await pedir('/api/chamados', { quem: 'arthur' })).dados[0].novo, false, 'lido pela equipe');
+  await pedir(`/api/chamados/${id}/mensagens`, { metodo: 'POST', quem: 'arthur', corpo: { texto: 'Corrigido no prompt. Pode testar?' } });
+  await pedir(`/api/chamados/${id}/status`, { metodo: 'POST', quem: 'arthur', corpo: { status: 'andamento' } });
+  assert.equal((await pedir('/api/chamados', { quem: 'edna' })).dados[0].novo, true, 'cliente vê a resposta como nova');
+
+  assert.equal((await pedir(`/api/chamados/${id}/status`, { metodo: 'POST', quem: 'edna', corpo: { status: 'andamento' } })).status, 403);
+  assert.equal((await pedir(`/api/chamados/${id}/status`, { metodo: 'POST', quem: 'edna', corpo: { status: 'resolvido' } })).dados.chamado.status, 'resolvido');
+  await pedir(`/api/chamados/${id}/mensagens`, { metodo: 'POST', quem: 'edna', corpo: { texto: 'Voltou a acontecer.' } });
+  const detalhe = await pedir(`/api/chamados/${id}`, { quem: 'edna' });
+  assert.equal(detalhe.dados.chamado.status, 'aberto', 'mensagem do cliente reabre');
+  assert.deepEqual(detalhe.dados.mensagens.map((m) => [m.lado, m.usuario_nome]), [['cliente', 'Edna'], ['nodus', 'Arthur'], ['cliente', 'Edna']]);
 });
 
 test('sair encerra a sessão', async () => {

@@ -21,6 +21,16 @@ const PADRAO_POSTS = {
   modelo: 'claude-haiku-5-5',
 };
 
+/** Identidade visual do cliente no painel dele: nome, cor de destaque e logo (opcionais). */
+function lerMarca(marca, id) {
+  if (!marca) return null;
+  const cor = String(marca.cor || '').trim();
+  if (cor && !/^#[0-9a-fA-F]{6}$/.test(cor)) throw new Error(`${id}: "marca.cor" precisa ser uma cor como #1E6FD9.`);
+  const logo = String(marca.logo || '').trim();
+  if (logo && !/^https:\/\//.test(logo)) throw new Error(`${id}: "marca.logo" precisa ser um endereço https://.`);
+  return { nome: String(marca.nome || ''), cor: cor.toLowerCase() || null, logo: logo || null };
+}
+
 /** Valida e completa a lista de agentes. Lança erro com a explicação do que está errado. */
 export function normalizarAgentes(lista) {
   if (!Array.isArray(lista)) throw new Error('agentes.json precisa ser uma lista [ ... ].');
@@ -51,6 +61,7 @@ export function normalizarAgentes(lista) {
       assinatura: numero(a.assinatura, 0),
       canais: canaisDoAgente,
       posts,
+      marca: lerMarca(a.marca, a.id),
     };
   });
 }
@@ -81,6 +92,8 @@ export function carregarConfig() {
       .split(',')
       .map((o) => o.trim().replace(/\/$/, ''))
       .filter(Boolean),
+    avisoChamadosUrl: env.AVISO_CHAMADOS_URL || '',
+    painelUrl: (env.PAINEL_URL || 'https://arthurfuturedev.github.io/nodus/painel/').trim(),
     agentesArquivo,
     agentes: lerAgentes(agentesArquivo),
     custos: {

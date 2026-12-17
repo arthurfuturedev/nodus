@@ -6,6 +6,10 @@
   const hora = 60 * min;
   const dia = 24 * hora;
 
+  // Logo fictício da Imobiliária Horizonte, desenhado aqui mesmo.
+  const logoHorizonte = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="9" fill="#fff"/><path d="M6 27a14 14 0 0 1 28 0z" fill="#e0a030"/><path d="M4 30h32" stroke="#1d2a44" stroke-width="3" stroke-linecap="round"/></svg>')}`;
+  let papel = 'nodus';
+
   const agentes = [
     {
       id: 'bia',
@@ -18,6 +22,7 @@
       ],
       temPosts: true,
       posts: { horario: '11:00', dias: [0, 1, 2, 3, 4, 5], fuso: 'America/Sao_Paulo', semSabado: true },
+      marca: { nome: 'Imobiliária Horizonte', cor: '#e0a030', logo: logoHorizonte },
     },
     {
       id: 'ana',
@@ -27,8 +32,11 @@
       canais: [{ id: 'w1', nome: 'WhatsApp do delivery', tipo: 'whatsapp' }],
       temPosts: false,
       posts: null,
+      marca: null,
     },
   ];
+  const meusAgentes = () => (papel === 'nodus' ? agentes : agentes.filter((a) => a.id === 'bia'));
+  const vejo = (agente_id) => meusAgentes().some((a) => a.id === agente_id);
   const nomeAgente = (id) => agentes.find((a) => a.id === id).nome;
   const nomeCanal = (id) => agentes.flatMap((a) => a.canais).find((c) => c.id === id).nome;
 
@@ -90,10 +98,42 @@
   ];
   let postsAtivos = true;
   const usuarios = [
-    { id: 1, nome: 'Você (demonstração)', email: 'voce@nodus.exemplo', papel: 'nodus', agentes: [], criado_em: agora - 30 * dia, ultimo_acesso: agora },
+    { id: 1, nome: 'Você (demonstração)', email: 'voce@nodus.exemplo', papel: 'nodus', dono: true, agentes: [], criado_em: agora - 30 * dia, ultimo_acesso: agora },
+    { id: 4, nome: 'Sócio', email: 'socio@nodus.exemplo', papel: 'nodus', dono: true, agentes: [], criado_em: agora - 30 * dia, ultimo_acesso: agora - 5 * hora },
     { id: 2, nome: 'Rafael', email: 'rafael@horizonte.exemplo', papel: 'cliente', agentes: ['bia'], criado_em: agora - 20 * dia, ultimo_acesso: agora - 2 * hora },
     { id: 3, nome: 'Seu Zé (dono)', email: 'ze@saborda.exemplo', papel: 'cliente', agentes: ['ana'], criado_em: agora - 10 * dia, ultimo_acesso: null },
   ];
+
+  const CATEGORIAS = { problema: 'Problema no agente', alteracao: 'Pedido de alteração', duvida: 'Dúvida', financeiro: 'Financeiro' };
+  const chamados = [
+    {
+      id: 1, agente_id: 'bia', assunto: 'O agente marcou visita num sábado', categoria: 'problema', urgente: true, status: 'andamento', autor_nome: 'Rafael', criado_em: agora - 20 * hora,
+      mensagens: [
+        ['cliente', 'Rafael', 'Um cliente pediu visita e a Bia ofereceu sábado às 10h. A gente não trabalha no sábado.', -20 * hora],
+        ['nodus', 'Arthur', 'Obrigado por avisar, Rafael. Já reforcei a regra de horários no agente. Pode testar pedindo uma visita?', -18 * hora],
+      ],
+      novoNodus: false, novoCliente: true,
+    },
+    {
+      id: 2, agente_id: 'bia', assunto: 'Trocar a foto de capa dos posts', categoria: 'alteracao', urgente: false, status: 'aberto', autor_nome: 'Rafael', criado_em: agora - 3 * hora,
+      mensagens: [['cliente', 'Rafael', 'Queria que os posts começassem pela foto da fachada, não da sala.', -3 * hora]],
+      novoNodus: true, novoCliente: false,
+    },
+    {
+      id: 3, agente_id: 'ana', assunto: 'Cardápio novo de dezembro', categoria: 'alteracao', urgente: false, status: 'resolvido', autor_nome: 'Seu Zé (dono)', criado_em: agora - 4 * dia,
+      mensagens: [
+        ['cliente', 'Seu Zé (dono)', 'Mandei o cardápio novo com as pizzas de Natal. Dá para colocar no agente?', -4 * dia],
+        ['nodus', 'Arthur', 'Feito! A Ana já oferece as pizzas de Natal e os preços novos.', -4 * dia + 3 * hora],
+      ],
+      novoNodus: false, novoCliente: false,
+    },
+  ].map((c) => ({ ...c, mensagens: c.mensagens.map(([lado, usuario_nome, texto, quando], i) => ({ id: c.id * 100 + i, lado, usuario_nome, texto, criado_em: agora + quando })) }));
+  const novoPraMim = (c) => (papel === 'nodus' ? c.novoNodus : c.novoCliente);
+  function resumoChamado(c) {
+    const a = agentes.find((x) => x.id === c.agente_id);
+    const ultima = c.mensagens.at(-1);
+    return { id: c.id, agente_id: c.agente_id, assunto: c.assunto, categoria: c.categoria, categoria_nome: CATEGORIAS[c.categoria], urgente: c.urgente, status: c.status, autor_nome: c.autor_nome, criado_em: c.criado_em, atualizado_em: ultima.criado_em, ultima_msg: ultima.texto, agente_nome: a.nome, cliente: a.cliente, novo: novoPraMim(c) };
+  }
 
   const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status });
   const janela = (c) => {
@@ -140,13 +180,18 @@
     const q = (k) => url.searchParams.get(k);
     const rota = `${metodo} ${p}`;
 
-    if (rota === 'GET /api/eu') return { usuario: { id: 1, nome: 'Você (demonstração)', email: 'voce@nodus.exemplo', papel: 'nodus' }, agentes };
+    if (rota === 'GET /api/eu') {
+      return papel === 'nodus'
+        ? { usuario: { id: 1, nome: 'Você (demonstração)', email: 'voce@nodus.exemplo', papel: 'nodus', dono: true }, agentes }
+        : { usuario: { id: 2, nome: 'Rafael', email: 'rafael@horizonte.exemplo', papel: 'cliente', dono: false }, agentes: meusAgentes() };
+    }
+    if (/^\/api\/(custos|usuarios)/.test(p) && papel !== 'nodus') throw erro(403, 'Só a equipe Nodus pode ver isto.');
     if (rota === 'POST /api/sair' || rota === 'POST /api/senha') return { ok: true };
 
     if (rota === 'GET /api/conversas') {
       const busca = (q('busca') || '').toLowerCase();
       return conversas
-        .filter((c) => (!q('agente_id') || c.agente_id === q('agente_id')) && (!q('pagina_id') || c.pagina_id === q('pagina_id')))
+        .filter((c) => vejo(c.agente_id) && (!q('agente_id') || c.agente_id === q('agente_id')) && (!q('pagina_id') || c.pagina_id === q('pagina_id')))
         .filter((c) => !busca || c.contato_nome.toLowerCase().includes(busca) || c.mensagens.some((m) => m.texto.toLowerCase().includes(busca)))
         .map(resumo)
         .sort((a, b) => b.ultima_em - a.ultima_em);
@@ -154,14 +199,14 @@
     const mConversa = /^\/api\/conversas\/(\d+)(\/responder|\/agente)?$/.exec(p);
     if (mConversa) {
       const c = conversas.find((x) => x.id === Number(mConversa[1]));
-      if (!c) throw erro(404, 'Conversa não encontrada.');
+      if (!c || !vejo(c.agente_id)) throw erro(404, 'Conversa não encontrada.');
       if (!mConversa[2]) {
         c.nao_lidas = 0;
         return { conversa: resumo(c), mensagens: c.mensagens, humanAgentAprovado: false, pausaHoras: 12 };
       }
       if (mConversa[2] === '/responder') {
         if (!janela(c).aberta) throw erro(409, 'Passaram mais de 24 horas da última mensagem do cliente.');
-        c.mensagens.push({ id: proximoId++, autor: 'equipe', texto: corpo.texto, criado_em: Date.now(), usuario_nome: 'Você' });
+        c.mensagens.push({ id: proximoId++, autor: 'equipe', texto: corpo.texto, criado_em: Date.now(), usuario_nome: papel === 'nodus' ? 'Você' : 'Rafael' });
         c.agente_ativo = false;
         return { ok: true, conversa: resumo(c) };
       }
@@ -203,6 +248,39 @@
 
     if (rota === 'GET /api/custos') return custos(q('agente_id'));
 
+    if (rota === 'GET /api/chamados') {
+      const status = q('status');
+      return chamados
+        .filter((c) => vejo(c.agente_id) && (status === 'abertos' ? c.status !== 'resolvido' : status === 'resolvidos' ? c.status === 'resolvido' : true))
+        .map(resumoChamado)
+        .sort((a, b) => b.atualizado_em - a.atualizado_em);
+    }
+    if (rota === 'POST /api/chamados') {
+      const c = { id: chamados.length + 1, agente_id: corpo.agente_id, assunto: corpo.assunto, categoria: corpo.categoria, urgente: !!corpo.urgente, status: 'aberto', autor_nome: papel === 'nodus' ? 'Você' : 'Rafael', criado_em: Date.now(), novoNodus: papel !== 'nodus', novoCliente: papel === 'nodus', mensagens: [] };
+      c.mensagens.push({ id: c.id * 100, lado: papel === 'nodus' ? 'nodus' : 'cliente', usuario_nome: c.autor_nome, texto: corpo.texto, criado_em: Date.now() });
+      chamados.push(c);
+      return resumoChamado(c);
+    }
+    const mChamado = /^\/api\/chamados\/(\d+)(\/mensagens|\/status)?$/.exec(p);
+    if (mChamado) {
+      const c = chamados.find((x) => x.id === Number(mChamado[1]));
+      if (!c || !vejo(c.agente_id)) throw erro(404, 'Chamado não encontrado.');
+      if (!mChamado[2]) {
+        if (papel === 'nodus') c.novoNodus = false;
+        else c.novoCliente = false;
+        return { chamado: resumoChamado(c), mensagens: c.mensagens };
+      }
+      if (mChamado[2] === '/mensagens') {
+        const meuLado = papel === 'nodus' ? 'nodus' : 'cliente';
+        c.mensagens.push({ id: c.id * 100 + c.mensagens.length, lado: meuLado, usuario_nome: papel === 'nodus' ? 'Você' : 'Rafael', texto: corpo.texto, criado_em: Date.now() });
+        if (meuLado === 'cliente' && c.status === 'resolvido') c.status = 'aberto';
+        return { ok: true };
+      }
+      if (papel !== 'nodus' && corpo.status !== 'resolvido') throw erro(403, 'O cliente só pode encerrar o chamado.');
+      c.status = corpo.status;
+      return { chamado: resumoChamado(c) };
+    }
+
     if (rota === 'GET /api/usuarios') return usuarios;
     if (rota === 'POST /api/usuarios') {
       if (usuarios.some((u) => u.email === String(corpo.email).toLowerCase())) throw erro(409, 'Já existe um acesso com esse e-mail.');
@@ -222,5 +300,10 @@
     throw erro(404, `A demonstração não tem ${rota}.`);
   }
 
-  window.NODUS_DEMO = { pedir };
+  window.NODUS_DEMO = {
+    pedir,
+    trocarPapel() {
+      papel = papel === 'nodus' ? 'cliente' : 'nodus';
+    },
+  };
 })();

@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Instala ou atualiza o Painel Nodus na VPS, ao lado do n8n. Rode na VPS, como root:
+#   curl -fsSL https://raw.githubusercontent.com/arthurfuturedev/nodus/main/painel-servidor/instalar.sh | bash
+# Rodar de novo atualiza o código e mantém .env, agentes.json, contas e conversas.
+set -euo pipefail
+
+PASTA=${PASTA:-/opt/painel-nodus}
+REPO=${REPO:-https://github.com/arthurfuturedev/nodus.git}
+
+passo() { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
+falha() { printf '\n\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
+perguntar() { local r=""; if [ -r /dev/tty ]; then read -r -p "$1" r </dev/tty || true; fi; printf '%s' "$r"; }
+
+passo "1/5 Conferindo a VPS"
+command -v docker >/dev/null || falha "Docker não encontrado. O modelo de VPS com n8n da Hostinger já vem com ele."
+docker compose version >/dev/null 2>&1 || falha "Falta o plugin docker compose."
+command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq git >/dev/null; }
+command -v openssl >/dev/null || { apt-get update -qq && apt-get install -y -qq openssl >/dev/null; }
+
+passo "2/5 Baixando o código do GitHub em $PASTA"
+if [ -d "$PASTA/.git" ]; then
+  git -C "$PASTA" pull --ff-only -q
+else
+  git clone -q --depth 1 "$REPO" "$PASTA"
+fi
+cd "$PASTA/painel-servidor"
+
+if [ ! -f .env ]; then
+  cp .env.example .env
+  sed -i "s/^N8N_API_KEY=.*/N8N_API_KEY=$(openssl rand -hex 24)/; s/^ADMIN_EMAIL=.*/ADMIN_EMAIL=/; s/^ADMIN_SENHA=.*/ADMIN_SENHA=/" .env
+  chmod 600 .env
+  echo "Criei o .env com uma chave nova para o n8n."
+fi
+if [ ! -f agentes.json ]; then
+  # Começa com os posts desligados: só ligam depois que os tokens de verdade estiverem no arquivo.
+  sed 's/"ativo": true/"ativo": false/' agentes.exemplo.json > agentes.json
+  chmod 600 agentes.json
+  echo "Criei o agentes.json a partir do exemplo. Falta pôr os ids e tokens de verdade."
+fi
+
+passo "3/5 Procurando o Traefik do n8n para usar o mesmo HTTPS"
+URL=""
+TRAEFIK=$(docker ps --format '{{.Names}} {{.Image}}' | awk 'tolower($2) ~ /traefik/ {print $1; exit}')
+N8N=$(docker ps --format '{{.Names}} {{.Image}}' | awk 'tolower($2) ~ /n8n/ && tolower($1 $2) !~ /worker|runner/ {print $1; exit}')
+if [ -n "$TRAEFIK" ] && [ -n "$N8N" ]; then
+  ROTULOS=$(docker inspect -f '{{range $k, $v := .Config.Labels}}{{$k}}={{$v}}{{"\n"}}{{end}}' "$N8N")
+  REGRA=$(printf '%s\n' "$ROTULOS" | grep -E '^traefik\.http\.routers\.[^.]+\.rule=' | head -1 | cut -d= -f2- || true)
+  DOMINIO=$(printf '%s' "$REGRA" | grep -oE 'Host\(`[^`]+`\)' | head -1 | sed -E 's/Host\(`([^`]+)`\)/\1/' || true)
+  RESOLVER=$(printf '%s\n' "$ROTULOS" | grep -E '^traefik\.http\.routers\.[^.]+\.tls\.certresolver=' | head -1 | cut -d= -f2- || true)
+  ENTRADA=$(printf '%s\n' "$ROTULOS" | grep -E '^traefik\.http\.routers\.[^.]+\.entrypoints=' | head -1 | cut -d= -f2- || true)
+  case ",${ENTRADA}," in *,websecure,*) ENTRADA=websecure ;; esac   # só a entrada HTTPS
+  REDE=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$TRAEFIK" | grep -v '^$' | head -1 || true)
+  if [ -n "$DOMINIO" ] && [ -n "$REDE" ]; then
+    {
+      echo "# Gerado pelo instalar.sh: o painel responde em https://${DOMINIO}/painel/ pelo mesmo Traefik do n8n."
+      echo "services:"
+      echo "  painel-nodus:"
+      echo "    networks: [traefik, default]"
+      echo "    labels:"
+      echo "      - traefik.enable=true"
+      echo "      - traefik.docker.network=${REDE}"
+      echo "      - traefik.http.routers.painel-nodus.rule=Host(\`${DOMINIO}\`) && PathPrefix(\`/painel\`)"
+      echo "      - traefik.http.routers.painel-nodus.entrypoints=${ENTRADA:-websecure}"
+      echo "      - traefik.http.routers.painel-nodus.tls=true"
+      [ -n "$RESOLVER" ] && echo "      - traefik.http.routers.painel-nodus.tls.certresolver=${RESOLVER}"
+      echo "      - traefik.http.routers.painel-nodus.middlewares=painel-nodus-barra,painel-nodus-prefixo"
+      echo "      - traefik.http.middlewares.painel-nodus-barra.redirectregex.regex=^(https?://[^/]+/painel)\$\$"
+      echo "      - traefik.http.middlewares.painel-nodus-barra.redirectregex.replacement=\$\${1}/"
+      echo "      - traefik.http.middlewares.painel-nodus-prefixo.stripprefix.prefixes=/painel"
+      echo "      - traefik.http.services.painel-nodus.loadbalancer.server.port=3000"
+      echo "networks:"
+      echo "  traefik:"
+      echo "    external: true"
+      echo "    name: ${REDE}"
+    } > docker-compose.override.yml
+    URL="https://${DOMINIO}/painel"
+    echo "Achei: o painel vai responder em $URL"
+  fi
+fi
+[ -n "$URL" ] || echo "Não achei o Traefik do n8n. O painel fica em http://127.0.0.1:3210 e o README mostra como abrir com HTTPS pelo Caddy."
+if [ -n "$URL" ] && ! grep -q '^PAINEL_URL=' .env; then echo "PAINEL_URL=https://arthurfuturedev.github.io/nodus/painel/" >> .env; fi
+
+passo "4/5 Subindo o painel"
+docker compose up -d --build
+for _ in $(seq 1 30); do
+  docker compose exec -T painel-nodus wget -qO- http://127.0.0.1:3000/saude >/dev/null 2>&1 && break
+  sleep 2
+done
+docker compose exec -T painel-nodus wget -qO- http://127.0.0.1:3000/saude >/dev/null 2>&1 || falha "O painel não respondeu. Veja: docker compose logs painel-nodus"
+
+passo "5/5 Contas dos donos"
+CONTAS=$(docker compose exec -T painel-nodus node --disable-warning=ExperimentalWarning scripts/conta.js listar || true)
+if [ -z "$CONTAS" ]; then
+  for NOME in Arthur Keni; do
+    VAR="EMAIL_${NOME^^}"   # dá para passar direto: EMAIL_ARTHUR=... EMAIL_KENI=... bash instalar.sh
+    EMAIL=${!VAR:-}
+    [ -n "$EMAIL" ] || EMAIL=$(perguntar "E-mail de login do ${NOME} (Enter para pular): ")
+    if [ -n "$EMAIL" ]; then
+      docker compose exec -T painel-nodus node --disable-warning=ExperimentalWarning scripts/conta.js dono "$NOME" "$EMAIL"
+    fi
+  done
+  [ -t 0 ] || [ -r /dev/tty ] || echo 'Sem terminal para perguntar. Crie depois: docker compose exec painel-nodus node scripts/conta.js dono "Arthur" seu@email.com'
+else
+  echo "$CONTAS"
+fi
+
+CHAVE=$(grep '^N8N_API_KEY=' .env | cut -d= -f2-)
+passo "Pronto"
+cat <<FIM
+Painel: ${URL:-http://127.0.0.1:3210}
+Chave do n8n (credencial Header Auth "Painel Nodus", nome x-api-key): ${CHAVE}
+
+Falta:
+1. Pôr os ids e tokens de verdade em $PASTA/painel-servidor/agentes.json e rodar: docker compose restart
+2. No GitHub, trocar api: '' por api: '${URL:-https://endereço-do-painel}' em painel/config.js
+3. Encaixar os ganchos no fluxo do n8n (painel-servidor/n8n/ganchos-para-fluxo-que-ja-funciona.json)
+
+Para atualizar depois, rode o mesmo comando de instalação.
+FIM

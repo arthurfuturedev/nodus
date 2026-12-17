@@ -25,6 +25,10 @@ const estado = {
   custosAgente: '',
   usuarios: [],
   editando: null,
+  chamados: [],
+  chamadoAtual: null,
+  chamadoDetalhe: null,
+  filtroChamados: 'abertos',
   eventos: null,
 };
 
@@ -131,9 +135,44 @@ function opcoesDeAgente(select, lista, { todos = false, valor = '' } = {}) {
   select.value = valor;
 }
 
+// ---------- Marca do cliente ----------
+// O cliente vê o painel com a cor e o logo dele. A equipe Nodus vê sempre a identidade da Nodus.
+const MARCA_NODUS = { titulo: 'Painel Nodus' };
+function luminancia(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function aplicarMarca() {
+  const raiz = document.documentElement.style;
+  const marcas = estado.usuario?.papel === 'cliente' ? estado.agentes.map((a) => a.marca).filter(Boolean) : [];
+  const marca = marcas[0];
+  const ancora = $('#trilho-marca');
+  if (marca?.cor) {
+    const l = luminancia(marca.cor);
+    raiz.setProperty('--sinal', marca.cor);
+    raiz.setProperty('--sinal-tinta', l > 0.35 ? '#0b0e14' : '#ffffff');
+    raiz.setProperty('--sinal-texto', l < 0.3 ? `color-mix(in srgb, ${marca.cor} 55%, white)` : marca.cor);
+  } else {
+    for (const v of ['--sinal', '--sinal-tinta', '--sinal-texto']) raiz.removeProperty(v);
+  }
+  if (marca?.logo) {
+    ancora.innerHTML = `<img src="${esc(urlSegura(marca.logo))}" alt="">`;
+    // Logo fora do ar: volta para o símbolo da Nodus em vez de mostrar uma caixa vazia.
+    $('img', ancora).addEventListener('error', () => {
+      ancora.innerHTML = '<svg aria-hidden="true"><use href="#logo"/></svg>';
+    });
+  } else {
+    ancora.innerHTML = '<svg aria-hidden="true"><use href="#logo"/></svg>';
+  }
+  ancora.setAttribute('aria-label', `Início do painel${marca?.nome ? ` ${marca.nome}` : ''}`);
+  document.title = marca?.nome ? `Painel ${marca.nome}` : MARCA_NODUS.titulo;
+}
+
 // ---------- Entrar ----------
 function mostrarEntrar() {
   pararEventos();
+  estado.usuario = null;
+  aplicarMarca();
   $('#app').hidden = true;
   $('#entrar').hidden = false;
   $('#form-entrar').hidden = !SERVIDOR_LIGADO;
@@ -164,6 +203,13 @@ $('#ver-demo').addEventListener('click', () => {
   estado.demo = true;
   iniciarApp();
 });
+$('#trocar-visao').addEventListener('click', () => {
+  window.NODUS_DEMO.trocarPapel();
+  estado.chamadoAtual = null;
+  estado.atual = null;
+  location.hash = '#conversas';
+  iniciarApp();
+});
 $('#sair-demo').addEventListener('click', () => {
   estado.demo = false;
   location.hash = '';
@@ -173,7 +219,8 @@ $('#sair-demo').addEventListener('click', () => {
 // ---------- Conta ----------
 $('#abrir-conta').addEventListener('click', () => {
   const u = estado.usuario;
-  $('#conta-quem').innerHTML = `${esc(u.nome)}<br><span class="mudo pequeno">${esc(u.email)}, ${u.papel === 'nodus' ? 'equipe Nodus' : 'cliente'}</span>`;
+  $('#conta-quem').innerHTML = `${esc(u.nome)}<br><span class="mudo pequeno">${esc(u.email)}, ${u.dono ? 'dono da Nodus' : u.papel === 'nodus' ? 'equipe Nodus' : 'cliente'}</span>`;
+  $('#conta-nodus').hidden = u.papel === 'nodus';
   $('#senha-erro').textContent = '';
   $('#form-senha').reset();
   $('#dialogo-conta').showModal();
@@ -209,9 +256,9 @@ $('#sair').addEventListener('click', async () => {
 // ---------- Navegação ----------
 function irPara(hash) {
   const [aba, id] = (hash || '#conversas').slice(1).split('/');
-  const permitidas = ['conversas', ...(estado.agentes.some((a) => a.temPosts) ? ['posts'] : []), ...(nodus() ? ['custos', 'acessos'] : [])];
+  const permitidas = ['conversas', 'chamados', ...(estado.agentes.some((a) => a.temPosts) ? ['posts'] : []), ...(nodus() ? ['custos', 'acessos'] : [])];
   estado.aba = permitidas.includes(aba) ? aba : 'conversas';
-  for (const nome of ['conversas', 'posts', 'custos', 'acessos']) $(`#aba-${nome}`).hidden = nome !== estado.aba;
+  for (const nome of ['conversas', 'chamados', 'posts', 'custos', 'acessos']) $(`#aba-${nome}`).hidden = nome !== estado.aba;
   document.querySelectorAll('.trilho-item[data-aba]').forEach((a) => {
     a.hidden = !permitidas.includes(a.dataset.aba);
     if (a.dataset.aba === estado.aba) a.setAttribute('aria-current', 'page');
@@ -220,6 +267,11 @@ function irPara(hash) {
   if (estado.aba === 'conversas') {
     if (id) abrirConversa(Number(id));
     else $('#aba-conversas').dataset.detalhe = 'nao';
+  }
+  if (estado.aba === 'chamados') {
+    carregarChamados();
+    if (id) abrirChamado(Number(id));
+    else $('#aba-chamados').dataset.detalhe = 'nao';
   }
   if (estado.aba === 'posts') carregarPosts();
   if (estado.aba === 'custos') carregarCustos();
@@ -460,6 +512,200 @@ $('#conversa').addEventListener('click', async (e) => {
     aviso(ativo ? `${nomeAgente} voltou a responder esta conversa.` : `Você assumiu esta conversa. ${nomeAgente} não responde mais aqui.`);
     await abrirConversa(estado.atual, { manterRolagem: true });
     carregarConversas();
+  });
+});
+
+// ---------- Chamados ----------
+const NOMES_STATUS = { aberto: 'Aberto', andamento: 'Em andamento', resolvido: 'Resolvido' };
+const selo = (status) => `<span class="selo selo-${status}">${NOMES_STATUS[status]}</span>`;
+
+$('#filtro-chamados').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-status]');
+  if (!b) return;
+  estado.filtroChamados = b.dataset.status;
+  document.querySelectorAll('#filtro-chamados .pilula').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  carregarChamados();
+});
+
+async function carregarChamados() {
+  try {
+    estado.chamados = await api(`/api/chamados?status=${estado.filtroChamados}`);
+  } catch (e) {
+    return aviso(e.message, { erro: true });
+  }
+  desenharListaChamados();
+  atualizarContadorChamados();
+}
+
+async function atualizarContadorChamados() {
+  const todos = estado.filtroChamados === 'todos' ? estado.chamados : await api('/api/chamados?status=todos').catch(() => []);
+  const novos = todos.filter((c) => c.novo && c.id !== estado.chamadoAtual).length;
+  $('#contador-chamados').hidden = !novos;
+  $('#contador-chamados').textContent = String(novos);
+}
+
+function desenharListaChamados() {
+  const lista = $('#lista-chamados');
+  const variosAgentes = estado.agentes.length > 1;
+  if (!estado.chamados.length) {
+    const vazio = { abertos: 'Nenhum chamado em aberto.', resolvidos: 'Nenhum chamado resolvido ainda.', todos: 'Nenhum chamado ainda.' }[estado.filtroChamados];
+    lista.innerHTML = `<li class="lista-vazia">${vazio} ${nodus() ? '' : 'Se o agente fizer algo errado ou você quiser mudar alguma coisa, abra um chamado.'}</li>`;
+    return;
+  }
+  lista.innerHTML = estado.chamados
+    .map(
+      (c) => `<li><button type="button" class="item-conversa item-chamado${c.novo ? ' nao-lida' : ''}" data-id="${c.id}" aria-current="${c.id === estado.chamadoAtual}">
+        <span class="item-nome">${esc(c.assunto)}</span>
+        <span class="item-hora">${esc(horaCurta(c.atualizado_em))}</span>
+        <span class="item-previa">${esc(c.ultima_msg || '')}</span>
+        <span class="item-lado">${c.novo ? '<span class="badge" aria-label="Novidade">1</span>' : ''}</span>
+        <span class="item-pagina chamado-status">${selo(c.status)}${c.urgente ? '<span class="selo selo-urgente">Urgente</span>' : ''}<span>${esc([variosAgentes ? c.cliente || c.agente_nome : '', c.categoria_nome].filter(Boolean).join(', '))}</span></span>
+      </button></li>`,
+    )
+    .join('');
+}
+
+$('#lista-chamados').addEventListener('click', (e) => {
+  const b = e.target.closest('.item-chamado');
+  if (b) location.hash = `#chamados/${b.dataset.id}`;
+});
+
+async function abrirChamado(id) {
+  estado.chamadoAtual = id;
+  $('#aba-chamados').dataset.detalhe = 'sim';
+  let dados;
+  try {
+    dados = await api(`/api/chamados/${id}`);
+  } catch (e) {
+    return aviso(e.message, { erro: true });
+  }
+  if (estado.chamadoAtual !== id) return;
+  const mesmo = estado.chamadoDetalhe?.chamado.id === id;
+  estado.chamadoDetalhe = dados;
+  desenharChamado(mesmo);
+  const item = estado.chamados.find((c) => c.id === id);
+  if (item) item.novo = false;
+  desenharListaChamados();
+  atualizarContadorChamados();
+}
+
+function desenharChamado(mesmo) {
+  const { chamado: c, mensagens } = estado.chamadoDetalhe;
+  const area = $('#chamado');
+  const rascunho = mesmo ? $('#chamado-resposta')?.value || '' : '';
+  const souNodus = nodus();
+  const controleStatus = souNodus
+    ? `<select class="campo" id="chamado-novo-status" aria-label="Status do chamado">${Object.entries(NOMES_STATUS)
+        .map(([v, n]) => `<option value="${v}" ${v === c.status ? 'selected' : ''}>${n}</option>`)
+        .join('')}</select>`
+    : c.status !== 'resolvido'
+      ? '<button type="button" class="botao botao-pequeno" id="encerrar-chamado">Já foi resolvido</button>'
+      : '';
+  let diaAnterior = '';
+  const corpo = mensagens
+    .map((m) => {
+      const dia = new Date(m.criado_em).toDateString();
+      const separador = dia !== diaAnterior ? `<li class="dia">${esc(rotuloDia(m.criado_em))}</li>` : '';
+      diaAnterior = dia;
+      const meu = (m.lado === 'nodus') === souNodus;
+      const classe = meu ? 'msg-voce' : m.lado === 'nodus' ? 'msg-telles msg-equipe-nodus' : 'msg-cliente';
+      const quem = m.lado === 'nodus' ? `${m.usuario_nome || 'Equipe'} (Nodus)` : m.usuario_nome || 'Cliente';
+      return `${separador}<li class="msg ${classe}"><span class="msg-autor">${esc(quem)}</span><div class="msg-balao">${esc(m.texto)}</div><span class="msg-hora">${esc(hhmm(m.criado_em))}</span></li>`;
+    })
+    .join('');
+  area.innerHTML = `
+    <header class="conversa-topo">
+      <div>
+        <a class="botao botao-fantasma botao-pequeno voltar" href="#chamados">Voltar para chamados</a>
+        <h2 class="contato">${esc(c.assunto)}</h2>
+        <div class="contato-detalhes chamado-status">
+          ${selo(c.status)}${c.urgente ? '<span class="selo selo-urgente">Urgente</span>' : ''}
+          <span class="etiqueta">${esc(c.categoria_nome)}</span>
+          ${estado.agentes.length > 1 ? `<span class="etiqueta">${esc(c.cliente || c.agente_nome)}</span>` : ''}
+          <span class="etiqueta">Aberto por ${esc(c.autor_nome || 'alguém que saiu')} em ${esc(dataHora(c.criado_em))}</span>
+        </div>
+      </div>
+      <div class="chamado-status">${controleStatus}</div>
+    </header>
+    <ol class="mensagens">${corpo}</ol>
+    <form class="compor" id="compor-chamado">
+      <textarea id="chamado-resposta" class="campo" rows="1" placeholder="${c.status === 'resolvido' && !souNodus ? 'Escreva aqui para reabrir o chamado' : 'Escreva uma mensagem'}" aria-label="Mensagem do chamado" maxlength="5000"></textarea>
+      <button type="submit" class="botao botao-principal">Enviar</button>
+      <p class="compor-dica">${souNodus ? 'O cliente vê a sua resposta no painel dele.' : 'A equipe Nodus recebe o aviso na hora.'}</p>
+    </form>`;
+  const lista = $('.mensagens', area);
+  lista.scrollTop = lista.scrollHeight;
+  const campo = $('#chamado-resposta');
+  campo.value = rascunho;
+  ajustarAltura(campo);
+  campo.addEventListener('input', () => ajustarAltura(campo));
+  campo.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      $('#compor-chamado').requestSubmit();
+    }
+  });
+  $('#compor-chamado').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const t = campo.value.trim();
+    if (!t) return;
+    await comBotao($('#compor-chamado button'), async () => {
+      await api(`/api/chamados/${c.id}/mensagens`, { metodo: 'POST', corpo: { texto: t } });
+      campo.value = '';
+      await abrirChamado(c.id);
+      carregarChamados();
+    });
+  });
+  $('#chamado-novo-status')?.addEventListener('change', async (e) => {
+    await comBotao(e.target, async () => {
+      await api(`/api/chamados/${c.id}/status`, { metodo: 'POST', corpo: { status: e.target.value } });
+      aviso(`Chamado marcado como ${NOMES_STATUS[e.target.value].toLowerCase()}.`);
+      await abrirChamado(c.id);
+      carregarChamados();
+    });
+  });
+  $('#encerrar-chamado')?.addEventListener('click', async (e) => {
+    await comBotao(e.currentTarget, async () => {
+      await api(`/api/chamados/${c.id}/status`, { metodo: 'POST', corpo: { status: 'resolvido' } });
+      aviso('Chamado encerrado. Se voltar a acontecer, é só escrever nele.');
+      await abrirChamado(c.id);
+      carregarChamados();
+    });
+  });
+}
+
+$('#novo-chamado').addEventListener('click', () => {
+  const f = $('#form-chamado');
+  f.reset();
+  $('#chamado-erro').textContent = '';
+  const select = $('#chamado-agente');
+  opcoesDeAgente(select, estado.agentes, { valor: estado.agentes[0]?.id || '' });
+  select.hidden = $('#chamado-agente-rotulo').hidden = estado.agentes.length < 2;
+  $('#dialogo-chamado').showModal();
+});
+
+$('#form-chamado').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await comBotao(e.submitter, async () => {
+    try {
+      const c = await api('/api/chamados', {
+        metodo: 'POST',
+        corpo: {
+          agente_id: $('#chamado-agente').value || estado.agentes[0]?.id,
+          categoria: $('#chamado-categoria').value,
+          assunto: $('#chamado-assunto').value,
+          texto: $('#chamado-texto').value,
+          urgente: $('#chamado-urgente').checked,
+        },
+      });
+      $('#dialogo-chamado').close();
+      aviso(nodus() ? 'Chamado aberto.' : 'Chamado aberto. A equipe Nodus já foi avisada.');
+      estado.filtroChamados = 'abertos';
+      document.querySelectorAll('#filtro-chamados .pilula').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.status === 'abertos')));
+      location.hash = `#chamados/${c.id}`;
+    } catch (err) {
+      $('#chamado-erro').textContent = err.message;
+    }
   });
 });
 
@@ -718,14 +964,18 @@ async function carregarAcessos() {
   $('#tabela-acessos').innerHTML = `<thead><tr><th>Nome</th><th>E-mail</th><th>Vê</th><th>Último acesso</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>${estado.usuarios
     .map(
       (u) => `<tr>
-        <td>${esc(u.nome)}${u.id === estado.usuario.id ? ' <span class="mudo pequeno">(você)</span>' : ''}</td>
+        <td>${esc(u.nome)}${u.dono ? '<span class="selo selo-dono">Dono</span>' : ''}${u.id === estado.usuario.id ? ' <span class="mudo pequeno">(você)</span>' : ''}</td>
         <td>${esc(u.email)}</td>
         <td>${u.papel === 'nodus' ? 'Tudo (equipe Nodus)' : esc(nomes(u.agentes))}</td>
         <td>${u.ultimo_acesso ? esc(dataHora(u.ultimo_acesso)) : '<span class="mudo">Nunca entrou</span>'}</td>
-        <td><span class="acoes">
+        <td>${
+          u.dono || (u.papel === 'nodus' && !estado.usuario.dono)
+            ? '<span class="mudo pequeno">Protegida</span>'
+            : `<span class="acoes">
           <button type="button" class="botao botao-pequeno botao-fantasma" data-editar="${u.id}">Editar</button>
           ${u.id === estado.usuario.id ? '' : `<button type="button" class="botao botao-pequeno botao-fantasma" data-remover="${u.id}">Remover</button>`}
-        </span></td>
+        </span>`
+        }</td>
       </tr>`,
     )
     .join('')}</tbody>`;
@@ -744,6 +994,7 @@ function abrirAcesso(u = null) {
   $('#acesso-email').value = u?.email || '';
   $('#acesso-email').disabled = Boolean(u);
   f.querySelector(`input[name="papel"][value="${u?.papel || 'cliente'}"]`).checked = true;
+  $('#opcao-equipe').hidden = !estado.usuario.dono;
   $('#acesso-agentes').innerHTML = `<legend class="pequeno mudo">Agentes</legend>${estado.agentes
     .map((a) => `<label class="marcar"><input type="checkbox" value="${esc(a.id)}" ${u?.agentes.includes(a.id) ? 'checked' : ''}> ${esc(a.nome)}${a.cliente ? ` (${esc(a.cliente)})` : ''}</label>`)
     .join('')}`;
@@ -839,6 +1090,14 @@ function tratarEvento(bloco) {
     listaTimer = setTimeout(carregarConversas, 150);
     if (dados.id && dados.id === estado.atual && estado.aba === 'conversas') abrirConversa(dados.id, { manterRolagem: true });
   }
+  if (evento === 'chamado') {
+    if (estado.aba === 'chamados') {
+      carregarChamados();
+      if (dados.id && dados.id === estado.chamadoAtual) abrirChamado(dados.id);
+    } else {
+      atualizarContadorChamados();
+    }
+  }
   if (evento === 'post' && estado.aba === 'posts' && dados.agente_id === estado.postsAgente) carregarPosts();
   if (evento === 'catalogo' && estado.aba === 'posts' && dados.agente_id === estado.postsAgente) carregarCatalogo().catch(() => {});
 }
@@ -880,8 +1139,11 @@ async function iniciarApp() {
   $('#entrar').hidden = true;
   $('#app').hidden = false;
   $('#faixa-demo').hidden = !estado.demo;
+  if (estado.demo) $('#trocar-visao').textContent = nodus() ? 'Ver como o cliente vê' : 'Ver como a equipe Nodus vê';
+  aplicarMarca();
   desenharFiltros();
   await carregarConversas();
+  atualizarContadorChamados();
   conectarEventos();
   irPara(location.hash);
 }

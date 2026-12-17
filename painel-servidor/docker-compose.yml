@@ -14,8 +14,9 @@ services:
       - painel-dados:/app/painel-servidor/dados
       - ./agentes.json:/app/painel-servidor/agentes.json:ro
     ports:
-      # Só a própria VPS enxerga a porta. O acesso de fora passa pelo HTTPS (Traefik ou Caddy).
-      - "127.0.0.1:3000:3000"
+      # Só a própria VPS enxerga esta porta (3210, para não bater com o WAHA na 3000).
+      # O acesso de fora passa pelo HTTPS do Traefik do n8n (docker-compose.override.yml) ou do Caddy.
+      - "127.0.0.1:${PAINEL_PORTA_LOCAL:-3210}:3000"
 
 volumes:
   painel-dados:

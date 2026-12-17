@@ -25,6 +25,7 @@
     <symbol id="i-posts" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m4 16 4.5-4.5 3.5 3.5 2.5-2.5L20 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="15.5" cy="8.5" r="1.6" fill="currentColor"/></symbol>
     <symbol id="i-custos" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7.5" ry="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 6.5v5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-5M4.5 11.5v5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-5" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
     <symbol id="i-acessos" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5M16 5.5a3.5 3.5 0 0 1 0 6.5M18 14.8c1.7.7 2.7 2.4 3 4.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-chamados" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5V10a2 2 0 0 0 0 4v2.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5V14a2 2 0 0 0 0-4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14.5 5v14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2 2.2"/></symbol>
     <symbol id="i-conta" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 20c.8-3.7 3.8-6 7.5-6s6.7 2.3 7.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-ondas" viewBox="0 0 16 16"><circle cx="4" cy="8" r="2" fill="currentColor"/><path class="onda1" d="M8 4.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="onda2" d="M11 2a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
   </svg>
@@ -53,10 +54,14 @@
 
   <div id="app" class="app" hidden>
     <nav class="trilho" aria-label="Seções">
-      <a class="trilho-marca" href="#conversas" aria-label="Painel Nodus, início"><svg aria-hidden="true"><use href="#logo"/></svg></a>
+      <a class="trilho-marca" href="#conversas" aria-label="Início do painel" id="trilho-marca"><svg aria-hidden="true"><use href="#logo"/></svg></a>
       <a class="trilho-item" href="#conversas" data-aba="conversas">
         <span class="trilho-icone"><svg aria-hidden="true"><use href="#i-conversas"/></svg><b class="contador" id="contador" hidden></b></span>
         <span>Conversas</span>
+      </a>
+      <a class="trilho-item" href="#chamados" data-aba="chamados">
+        <span class="trilho-icone"><svg aria-hidden="true"><use href="#i-chamados"/></svg><b class="contador" id="contador-chamados" hidden></b></span>
+        <span>Chamados</span>
       </a>
       <a class="trilho-item" href="#posts" data-aba="posts"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-posts"/></svg></span><span>Posts</span></a>
       <a class="trilho-item" href="#custos" data-aba="custos" data-so-nodus><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-custos"/></svg></span><span>Custos</span></a>
@@ -65,8 +70,11 @@
     </nav>
 
     <div class="faixa-demo" id="faixa-demo" hidden>
-      <span>Demonstração com dados de exemplo. Nada é enviado de verdade.</span>
-      <button type="button" class="botao botao-pequeno" id="sair-demo">Sair da demonstração</button>
+      <span id="faixa-demo-texto">Demonstração com dados de exemplo. Nada é enviado de verdade.</span>
+      <span class="faixa-demo-acoes">
+        <button type="button" class="botao botao-pequeno" id="trocar-visao">Ver como o cliente vê</button>
+        <button type="button" class="botao botao-pequeno botao-fantasma" id="sair-demo">Sair da demonstração</button>
+      </span>
     </div>
 
     <section id="aba-conversas" class="aba aba-conversas" data-detalhe="nao">
@@ -84,6 +92,29 @@
           <svg class="vazio-marca" aria-hidden="true"><use href="#logo"/></svg>
           <p>Escolha uma conversa para ler e responder.</p>
           <p class="mudo">Quando alguém da equipe responde, o agente para de responder naquela conversa até ser devolvida a ele.</p>
+        </div>
+      </article>
+    </section>
+
+    <section id="aba-chamados" class="aba aba-conversas" data-detalhe="nao" hidden>
+      <aside class="lista" aria-label="Lista de chamados">
+        <header class="lista-topo">
+          <div class="lista-topo-linha">
+            <h1 class="titulo-aba">Chamados</h1>
+            <button type="button" class="botao botao-principal botao-pequeno" id="novo-chamado">Abrir chamado</button>
+          </div>
+          <div class="pilulas" id="filtro-chamados" aria-label="Filtrar chamados">
+            <button type="button" class="pilula" data-status="abertos" aria-pressed="true">Em aberto</button>
+            <button type="button" class="pilula" data-status="resolvidos" aria-pressed="false">Resolvidos</button>
+            <button type="button" class="pilula" data-status="todos" aria-pressed="false">Todos</button>
+          </div>
+        </header>
+        <ul id="lista-chamados" class="lista-itens"></ul>
+      </aside>
+      <article class="conversa" id="chamado" aria-live="polite">
+        <div class="vazio">
+          <svg class="vazio-marca" aria-hidden="true"><use href="#logo"/></svg>
+          <p id="chamado-vazio-texto">Escolha um chamado para ver a conversa.</p>
         </div>
       </article>
     </section>
@@ -185,7 +216,7 @@
       <fieldset class="escolha">
         <legend class="pequeno mudo">Tipo de acesso</legend>
         <label class="marcar"><input type="radio" name="papel" value="cliente" checked> Cliente: vê só os agentes marcados abaixo</label>
-        <label class="marcar"><input type="radio" name="papel" value="nodus"> Equipe Nodus: vê tudo</label>
+        <label class="marcar" id="opcao-equipe"><input type="radio" name="papel" value="nodus"> Equipe Nodus: vê tudo</label>
       </fieldset>
       <fieldset class="escolha" id="acesso-agentes">
         <legend class="pequeno mudo">Agentes</legend>
@@ -199,6 +230,33 @@
     </form>
   </dialog>
 
+  <dialog id="dialogo-chamado" class="dialogo" aria-labelledby="chamado-titulo">
+    <form class="dialogo-corpo" id="form-chamado">
+      <header class="dialogo-topo">
+        <h2 id="chamado-titulo">Abrir chamado</h2>
+        <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
+      </header>
+      <label for="chamado-agente" class="pequeno mudo" id="chamado-agente-rotulo">Agente</label>
+      <select id="chamado-agente" class="campo"></select>
+      <label for="chamado-categoria" class="pequeno mudo">Sobre o quê</label>
+      <select id="chamado-categoria" class="campo">
+        <option value="problema">Problema no agente</option>
+        <option value="alteracao">Pedido de alteração</option>
+        <option value="duvida">Dúvida</option>
+        <option value="financeiro">Financeiro</option>
+      </select>
+      <label for="chamado-assunto" class="pequeno mudo">Assunto</label>
+      <input id="chamado-assunto" class="campo" required maxlength="120" placeholder="Ex.: o agente passou o preço errado de um imóvel">
+      <label for="chamado-texto" class="pequeno mudo">O que aconteceu</label>
+      <textarea id="chamado-texto" class="campo" rows="6" required maxlength="5000" placeholder="Conte com detalhes: qual conversa, o que o cliente perguntou e o que o agente respondeu."></textarea>
+      <label class="marcar"><input type="checkbox" id="chamado-urgente"> É urgente: está atrapalhando o atendimento agora</label>
+      <p class="erro" id="chamado-erro" role="alert"></p>
+      <footer class="dialogo-acoes">
+        <button type="submit" class="botao botao-principal">Abrir chamado</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog id="dialogo-conta" class="dialogo" aria-labelledby="conta-titulo">
     <form class="dialogo-corpo" id="form-senha">
       <header class="dialogo-topo">
@@ -206,6 +264,7 @@
         <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
       </header>
       <p id="conta-quem"></p>
+      <p class="pequeno mudo" id="conta-nodus" hidden>Painel feito pela Nodus.</p>
       <h3 class="subtitulo">Trocar senha</h3>
       <label for="senha-atual" class="pequeno mudo">Senha atual</label>
       <input id="senha-atual" type="password" class="campo" autocomplete="current-password" required>

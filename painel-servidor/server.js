@@ -26,10 +26,10 @@ const repo = abrirBanco(config.dbArquivo);
 // Primeiro acesso: cria a conta da equipe Nodus com ADMIN_EMAIL e ADMIN_SENHA.
 if (repo.contarUsuarios() === 0) {
   if (config.adminEmail) {
-    repo.criarUsuario({ nome: 'Equipe Nodus', email: config.adminEmail, senha_hash: hashSenha(config.adminSenha), papel: 'nodus' });
+    repo.criarUsuario({ nome: 'Equipe Nodus', email: config.adminEmail, senha_hash: hashSenha(config.adminSenha), papel: 'nodus', dono: true });
     console.log(`Conta criada para ${config.adminEmail}. Troque a senha no painel e apague ADMIN_SENHA do .env.`);
   } else {
-    console.warn('Nenhuma conta ainda. Preencha ADMIN_EMAIL e ADMIN_SENHA no .env e reinicie.');
+    console.warn('Nenhuma conta ainda. Crie a de dono com: node scripts/conta.js dono "Seu nome" seu@email.com');
   }
 }
 
