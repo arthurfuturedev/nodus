@@ -143,6 +143,20 @@ CREATE TABLE IF NOT EXISTS chamado_mensagens (
   criado_em INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS eventos (
+  id INTEGER PRIMARY KEY,
+  agente_id TEXT,
+  tipo TEXT NOT NULL,
+  texto TEXT NOT NULL,
+  nivel TEXT NOT NULL DEFAULT 'info' CHECK (nivel IN ('info', 'aviso', 'erro')),
+  conversa_id INTEGER,
+  chamado_id INTEGER,
+  custo_usd REAL,
+  criado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS eventos_data ON eventos (criado_em);
+CREATE INDEX IF NOT EXISTS eventos_agente ON eventos (agente_id, criado_em);
+
 CREATE TABLE IF NOT EXISTS ajustes (
   chave TEXT PRIMARY KEY,
   valor TEXT NOT NULL
@@ -401,6 +415,38 @@ function criarRepositorio(db) {
 
     salvarAjuste(chave, valor) {
       sql.salvarAjuste.run(chave, JSON.stringify(valor));
+    },
+
+    // ---------- Eventos: o que o agente está fazendo ----------
+    registrarEvento({ agente_id = null, tipo, texto, nivel = 'info', conversa_id = null, chamado_id = null, custo_usd = null }, agora = Date.now()) {
+      db.prepare('INSERT INTO eventos (agente_id, tipo, texto, nivel, conversa_id, chamado_id, custo_usd, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(v(agente_id), tipo, String(texto).slice(0, 600), nivel, v(conversa_id), v(chamado_id), v(custo_usd), agora);
+    },
+
+    listarEventos({ agentes, tipo, antes, limite = 100, incluirSemAgente = false }) {
+      if (!agentes.length && !incluirSemAgente) return [];
+      const lista = agentes.map(() => '?').join(',') || "''";
+      const filtros = [incluirSemAgente ? `(agente_id IN (${lista}) OR agente_id IS NULL)` : `agente_id IN (${lista})`];
+      const args = [...agentes];
+      if (tipo) {
+        filtros.push('tipo = ?');
+        args.push(tipo);
+      }
+      if (antes) {
+        filtros.push('id < ?');
+        args.push(Number(antes));
+      }
+      return db.prepare(`SELECT * FROM eventos WHERE ${filtros.join(' AND ')} ORDER BY id DESC LIMIT ?`).all(...args, Math.min(limite, 300));
+    },
+
+    contarEventos({ agentes, desde, incluirSemAgente = false }) {
+      const lista = agentes.map(() => '?').join(',') || "''";
+      const onde = incluirSemAgente ? `(agente_id IN (${lista}) OR agente_id IS NULL)` : `agente_id IN (${lista})`;
+      return db.prepare(`SELECT tipo, COUNT(*) AS n FROM eventos WHERE ${onde} AND criado_em >= ? GROUP BY tipo`).all(...agentes, desde);
+    },
+
+    limparEventosAntigos(antesDe) {
+      return db.prepare('DELETE FROM eventos WHERE criado_em < ?').run(antesDe).changes;
     },
 
     // ---------- Usuários e sessões ----------

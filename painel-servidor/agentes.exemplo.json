@@ -3,6 +3,8 @@
     "id": "telles",
     "nome": "Telles",
     "cliente": "Edna Telles Imóveis",
+    "numero": "5565996461328",
+    "workspace": "",
     "assinatura": 500,
     "canais": [
       {
@@ -45,11 +47,6 @@
       "semSabado": true,
       "fotos": 6,
       "modelo": "claude-haiku-5-5"
-    },
-    "marca": {
-      "nome": "Edna Telles Imóveis",
-      "cor": "#1E6FD9",
-      "logo": "https://ENDERECO_DO_LOGO_DA_IMOBILIARIA.png"
     }
   },
   {
@@ -62,8 +59,10 @@
         "tipo": "whatsapp",
         "id": "ID_DO_NUMERO_NO_WHATSAPP_CLOUD",
         "nome": "WhatsApp do delivery",
-        "token": "TOKEN_DO_WHATSAPP"
+        "token": "TOKEN_DO_WHATSAPP",
+        "numero": "NUMERO_DO_WHATSAPP_COM_55_E_DDD"
       }
-    ]
+    ],
+    "numero": "NUMERO_DO_WHATSAPP_COM_55_E_DDD"
   }
 ]

@@ -3,10 +3,13 @@
 Painel dos agentes de IA da Nodus. Cada agente vendido (o Telles da Edna Telles Imóveis, um agente de delivery no WhatsApp, o próximo cliente) aparece no mesmo painel:
 
 - **Conversas** do Messenger e do WhatsApp, em tempo real. A equipe responde por aqui e o agente pausa naquela conversa até ser devolvida a ele (ou volta sozinho depois de `PAUSA_HORAS` sem resposta da equipe).
+- **Eventos**: tudo o que cada agente fez, em tempo real: quem escreveu, o que o agente respondeu (e quanto custou), quando a equipe assumiu, visitas agendadas, posts, chamados e erros.
 - **Chamados**: o cliente abre um chamado quando o agente erra ou quando quer mudar alguma coisa. A equipe Nodus recebe na hora (no painel e, se quiser, no WhatsApp pelo n8n), responde e muda o status.
-- **Posts** automáticos no Facebook para agentes de imobiliária: lê o catálogo do site, escolhe os imóveis com mais chance de venda e publica um por dia em cada Página, com fotos, legenda do Claude, link e CRECI.
-- **Custos** de cada agente e da Nodus inteira: tokens do Claude, custo por conversa e por post, e quanto sobra das assinaturas.
-- **Acessos**: login por e-mail e senha. A equipe Nodus vê tudo. O cliente vê só as conversas, os chamados e os posts do agente dele, com a cor e o logo da empresa dele, e nunca vê os custos.
+- **Posts**: as postagens que estão nas Páginas do Facebook de cada cliente (com reações, comentários e compartilhamentos) e, para imobiliárias, os posts automáticos: lê o catálogo do site, escolhe os imóveis com mais chance de venda e publica um por dia em cada Página, com fotos, legenda do Claude, link e CRECI.
+- **Custos** de cada cliente e da Nodus inteira: dólar do dia (atualizado sozinho), valor real cobrado pela Anthropic (com a chave de administrador), custo por conversa e por post, e quanto sobra de cada assinatura.
+- **Acessos**: login por e-mail e senha. A equipe Nodus vê tudo. O cliente vê só as conversas, os eventos, os chamados e os posts do agente dele, e nunca vê os custos.
+
+Cada cliente aparece identificado pelo número da API e o nome da empresa, por exemplo `+55 65 99646-1328 — Edna Telles Imóveis`, em cima de cada conversa, chamado e evento.
 
 Demonstração com dados fictícios (para mostrar a clientes): https://arthurfuturedev.github.io/nodus/painel/?demo=1. Nela há o botão "Ver como o cliente vê".
 
@@ -54,24 +57,26 @@ Em **Acessos**, **Novo acesso** gera uma senha provisória, que aparece uma vez 
   "id": "telles",
   "nome": "Telles",
   "cliente": "Edna Telles Imóveis",
+  "numero": "5565996461328",
+  "workspace": "",
   "assinatura": 500,
-  "marca": { "nome": "Edna Telles Imóveis", "cor": "#1E6FD9", "logo": "https://endereco-do-logo.png" },
   "canais": [
     { "tipo": "messenger", "id": "ID_DA_PAGINA", "nome": "Keni", "token": "TOKEN_DA_PAGINA", "creci": "CRECI_DO_KENI" },
-    { "tipo": "whatsapp", "id": "ID_DO_NUMERO", "nome": "WhatsApp", "token": "TOKEN" }
+    { "tipo": "whatsapp", "id": "ID_DO_NUMERO", "nome": "WhatsApp", "numero": "5565999990000", "token": "TOKEN" }
   ],
   "posts": { "ativo": true, "site": "https://ednatellesimoveis.com.br", "sobre": "corretores da Edna Telles Imóveis, em Tangará da Serra (MT)",
              "horario": "11:00", "dias": [0,1,2,3,4,5], "fuso": "America/Cuiaba", "semSabado": true, "fotos": 6, "modelo": "claude-haiku-5-5" }
 }
 ```
 
-- `marca` (opcional): o cliente vê o painel com a cor e o logo dele. São três campos, sem nada para desenhar. Sem `marca`, ele vê a identidade da Nodus.
+- `numero`: o número da API do cliente, com 55 e DDD. Aparece como `+55 65 99646-1328 — Edna Telles Imóveis` em todo o painel. Um canal de WhatsApp pode ter o `numero` dele.
+- `workspace` (opcional): o id do workspace do cliente na Anthropic. Com um workspace por cliente, a aba Custos mostra o valor real de cada um; sem isso, mostra o real só no total da Nodus.
 - `id` do canal: o id da Página (Messenger) ou o id do número no WhatsApp Cloud API. É por ele que o painel sabe de qual agente é cada mensagem que o n8n manda.
 - `token`: de preferência de um **usuário do sistema** do Meta Business, que não expira.
 - `posts` só para agentes de imobiliária com site Tecimob. `semSabado: true` não posta no sábado nem na sexta depois das 17h.
 - Depois de editar: `docker compose restart`.
 
-Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_manage_posts` e `pages_read_engagement`. Opcional: **Human Agent**, para responder no Messenger até 7 dias depois da última mensagem do cliente (sem ele, só nas 24 h; o painel avisa e bloqueia). No WhatsApp, `whatsapp_business_messaging`.
+Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_manage_posts` e `pages_read_engagement` (esta também mostra as postagens e as reações na aba Posts). Opcional: **Human Agent**, para responder no Messenger até 7 dias depois da última mensagem do cliente (sem ele, só nas 24 h; o painel avisa e bloqueia). No WhatsApp, `whatsapp_business_messaging`.
 
 ## 4. .env
 
@@ -81,7 +86,8 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 | `AVISO_CHAMADOS_URL` | Webhook do n8n que recebe um aviso quando o cliente abre ou responde um chamado (assunto, cliente, urgente, link). Com ele, o n8n manda no WhatsApp de vocês. |
 | `ORIGENS_PERMITIDAS` | Endereços que podem abrir o painel. Já vem com o GitHub Pages. |
 | `ANTHROPIC_API_KEY` | Para as legendas dos posts. |
-| `DOLAR`, `IOF`, `TAXA_COBRANCA`, `VPS_MENSAL` | Números da aba Custos. A VPS é dividida entre os agentes. |
+| `ANTHROPIC_ADMIN_KEY` | Chave de administrador da Anthropic (`sk-ant-admin01-...`). Com ela, a aba Custos busca a cada 3 horas o valor real cobrado no mês (até o fim de ontem, que é o que a Anthropic libera). |
+| `IOF`, `TAXA_COBRANCA`, `VPS_MENSAL` | Números da aba Custos. O dólar se atualiza sozinho a cada 3 horas; `DOLAR` só vale se a atualização falhar. A VPS é dividida entre os agentes. |
 
 ## 5. Ligar no n8n
 
@@ -100,6 +106,7 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 | `POST /api/n8n/responder` | `conversa_id`, `texto`, `modelo`, `uso` | o painel envia (até 3 balões) e registra |
 | `POST /api/n8n/eco` | `pagina_id`, `contato_id`, `texto`, `mid` | resposta dada pelo app da Meta aparece no painel e o agente pausa |
 | `POST /api/n8n/uso` | `agente_id` ou `conversa_id`, `modelo`, `uso` | só o custo |
+| `POST /api/n8n/evento` | `pagina_id` ou `conversa_id`, `tipo` (`visita`, `resumo`, `erro`, `outro`), `texto` | aparece na aba Eventos. Ex.: "Visita agendada: Maria, sexta às 9h". |
 
 Se o fluxo usa o nó AI Agent do n8n, ele não devolve os tokens. Para o custo aparecer, a chamada do Claude precisa ser por HTTP Request.
 
@@ -114,7 +121,7 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 36 testes: site, ranking, custos, login, donos, chamados, Messenger, WhatsApp, n8n e agenda
+npm test           # 39 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, login, donos, chamados, Messenger, WhatsApp, n8n e agenda
 ```
 
 Sem dependências: Node 22 puro, banco SQLite num arquivo só.

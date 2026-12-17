@@ -3,7 +3,7 @@
 import { atualizarCatalogo } from './catalogo.js';
 import { chaveDoDia, horaMinuto, meiaNoite, partesNoFuso, podePostar } from './tempo.js';
 
-export function criarAgendador({ config, repo, posts, avisar = () => {}, log = console, opcoesCatalogo = {} }) {
+export function criarAgendador({ config, repo, posts, avisar = () => {}, evento = () => {}, log = console, opcoesCatalogo = {} }) {
   const agentesComPosts = () => config.agentes.filter((a) => a.posts.ativo);
   const estados = new Map(); // catálogo de cada agente
   const postando = new Set();
@@ -33,9 +33,12 @@ export function criarAgendador({ config, repo, posts, avisar = () => {}, log = c
         },
       });
       log.info?.(`[catalogo ${agente.id}] ${JSON.stringify(estado.ultimoResultado)}`);
+      const r = estado.ultimoResultado;
+      evento({ agente_id: agente.id, tipo: 'catalogo', nivel: r.erros ? 'aviso' : 'info', texto: `Catálogo do site lido: ${r.salvos} imóveis${r.erros ? `, ${r.erros} páginas com erro` : ''}${r.desativados ? `, ${r.desativados} saíram do site` : ''}.` });
     } catch (e) {
       estado.erro = e.message;
       log.error?.(`[catalogo ${agente.id}] ${e.message}`);
+      evento({ agente_id: agente.id, tipo: 'erro', nivel: 'erro', texto: `A leitura do catálogo do site falhou: ${e.message}` });
     } finally {
       estado.rodando = false;
       avisar('catalogo', { agente_id: agente.id });

@@ -131,48 +131,36 @@ async function comBotao(botao, fn) {
 }
 
 function opcoesDeAgente(select, lista, { todos = false, valor = '' } = {}) {
-  select.innerHTML = [todos ? `<option value="">Todos os agentes</option>` : '', ...lista.map((a) => `<option value="${esc(a.id)}">${esc(a.nome)}${a.cliente ? `, ${esc(a.cliente)}` : ''}</option>`)].join('');
+  select.innerHTML = [
+    todos ? `<option value="">Todos os clientes</option>` : '',
+    ...lista.map((a) => `<option value="${esc(a.id)}">${esc(identTexto(a))} (${esc(a.nome)})</option>`),
+  ].join('');
   select.value = valor;
 }
 
-// ---------- Marca do cliente ----------
-// O cliente vê o painel com a cor e o logo dele. A equipe Nodus vê sempre a identidade da Nodus.
-const MARCA_NODUS = { titulo: 'Painel Nodus' };
-function luminancia(hex) {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-function aplicarMarca() {
-  const raiz = document.documentElement.style;
-  const marcas = estado.usuario?.papel === 'cliente' ? estado.agentes.map((a) => a.marca).filter(Boolean) : [];
-  const marca = marcas[0];
-  const ancora = $('#trilho-marca');
-  if (marca?.cor) {
-    const l = luminancia(marca.cor);
-    raiz.setProperty('--sinal', marca.cor);
-    raiz.setProperty('--sinal-tinta', l > 0.35 ? '#0b0e14' : '#ffffff');
-    raiz.setProperty('--sinal-texto', l < 0.3 ? `color-mix(in srgb, ${marca.cor} 55%, white)` : marca.cor);
-  } else {
-    for (const v of ['--sinal', '--sinal-tinta', '--sinal-texto']) raiz.removeProperty(v);
+// ---------- Identificação: número da API e empresa ----------
+function fone(numero) {
+  const d = String(numero || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('55') && (d.length === 12 || d.length === 13)) {
+    const ddd = d.slice(2, 4);
+    const resto = d.slice(4);
+    return `+55 ${ddd} ${resto.slice(0, resto.length - 4)}-${resto.slice(-4)}`;
   }
-  if (marca?.logo) {
-    ancora.innerHTML = `<img src="${esc(urlSegura(marca.logo))}" alt="">`;
-    // Logo fora do ar: volta para o símbolo da Nodus em vez de mostrar uma caixa vazia.
-    $('img', ancora).addEventListener('error', () => {
-      ancora.innerHTML = '<svg aria-hidden="true"><use href="#logo"/></svg>';
-    });
-  } else {
-    ancora.innerHTML = '<svg aria-hidden="true"><use href="#logo"/></svg>';
-  }
-  ancora.setAttribute('aria-label', `Início do painel${marca?.nome ? ` ${marca.nome}` : ''}`);
-  document.title = marca?.nome ? `Painel ${marca.nome}` : MARCA_NODUS.titulo;
+  return d.length > 6 ? `+${d}` : d;
 }
+/** "+55 65 99646-1328 — Edna Telles Imóveis": quem é o cliente, sempre em cima. */
+function ident({ numero, cliente, nome }) {
+  const partes = [fone(numero), cliente || nome].filter(Boolean);
+  if (!partes.length) return '';
+  return `<span class="ident">${partes.map((p, i) => (i === partes.length - 1 ? `<b>${esc(p)}</b>` : esc(p))).join(' — ')}</span>`;
+}
+const identTexto = ({ numero, cliente, nome }) => [fone(numero), cliente || nome].filter(Boolean).join(' — ');
 
 // ---------- Entrar ----------
 function mostrarEntrar() {
   pararEventos();
   estado.usuario = null;
-  aplicarMarca();
   $('#app').hidden = true;
   $('#entrar').hidden = false;
   $('#form-entrar').hidden = !SERVIDOR_LIGADO;
@@ -220,7 +208,7 @@ $('#sair-demo').addEventListener('click', () => {
 $('#abrir-conta').addEventListener('click', () => {
   const u = estado.usuario;
   $('#conta-quem').innerHTML = `${esc(u.nome)}<br><span class="mudo pequeno">${esc(u.email)}, ${u.dono ? 'dono da Nodus' : u.papel === 'nodus' ? 'equipe Nodus' : 'cliente'}</span>`;
-  $('#conta-nodus').hidden = u.papel === 'nodus';
+  $('#conta-nodus').hidden = true;
   $('#senha-erro').textContent = '';
   $('#form-senha').reset();
   $('#dialogo-conta').showModal();
@@ -256,9 +244,9 @@ $('#sair').addEventListener('click', async () => {
 // ---------- Navegação ----------
 function irPara(hash) {
   const [aba, id] = (hash || '#conversas').slice(1).split('/');
-  const permitidas = ['conversas', 'chamados', ...(estado.agentes.some((a) => a.temPosts) ? ['posts'] : []), ...(nodus() ? ['custos', 'acessos'] : [])];
+  const permitidas = ['conversas', 'eventos', 'chamados', ...(estado.agentes.some((a) => a.temPaginas) ? ['posts'] : []), ...(nodus() ? ['custos', 'acessos'] : [])];
   estado.aba = permitidas.includes(aba) ? aba : 'conversas';
-  for (const nome of ['conversas', 'chamados', 'posts', 'custos', 'acessos']) $(`#aba-${nome}`).hidden = nome !== estado.aba;
+  for (const nome of ['conversas', 'eventos', 'chamados', 'posts', 'custos', 'acessos']) $(`#aba-${nome}`).hidden = nome !== estado.aba;
   document.querySelectorAll('.trilho-item[data-aba]').forEach((a) => {
     a.hidden = !permitidas.includes(a.dataset.aba);
     if (a.dataset.aba === estado.aba) a.setAttribute('aria-current', 'page');
@@ -268,6 +256,7 @@ function irPara(hash) {
     if (id) abrirConversa(Number(id));
     else $('#aba-conversas').dataset.detalhe = 'nao';
   }
+  if (estado.aba === 'eventos') carregarEventos();
   if (estado.aba === 'chamados') {
     carregarChamados();
     if (id) abrirChamado(Number(id));
@@ -338,6 +327,7 @@ function desenharLista() {
       .map((c) => {
         const onde = [variosAgentes ? c.agente_nome : '', c.pagina_nome].filter(Boolean).join(', ');
         return `<li><button type="button" class="item-conversa${c.nao_lidas ? ' nao-lida' : ''}" data-id="${c.id}" aria-current="${c.id === estado.atual}">
+          ${variosAgentes ? ident(c) : ''}
           <span class="item-nome"><span class="ponto ${c.agente_ativo ? 'ponto-telles' : 'ponto-voce'}" title="${c.agente_ativo ? `${esc(c.agente_nome)} respondendo` : 'Equipe atendendo'}"></span>${esc(nomeDe(c))}</span>
           <span class="item-hora">${esc(horaCurta(c.ultima_em))}</span>
           <span class="item-previa">${esc(c.ultima_msg || '')}</span>
@@ -448,6 +438,7 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
     <header class="conversa-topo">
       <div>
         <a class="botao botao-fantasma botao-pequeno voltar" href="#conversas">Voltar para conversas</a>
+        ${ident(c)}
         <h2 class="contato">${esc(nomeDe(c))}</h2>
         <div class="contato-detalhes">
           ${estado.agentes.length > 1 ? `<span class="etiqueta">${esc(nomeAgente)}</span>` : ''}
@@ -515,6 +506,79 @@ $('#conversa').addEventListener('click', async (e) => {
   });
 });
 
+// ---------- Eventos ----------
+const NOMES_EVENTO = { mensagem: 'mensagens recebidas', resposta: 'respostas do agente', equipe: 'respostas da equipe', visita: 'visitas agendadas', post: 'posts', chamado: 'chamados', erro: 'erros' };
+estado.eventosAgente = '';
+estado.eventosTipo = '';
+estado.eventos_ultimo = null;
+
+$('#eventos-agente').addEventListener('change', (e) => {
+  estado.eventosAgente = e.target.value;
+  carregarEventos();
+});
+$('#filtro-eventos').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tipo]');
+  if (!b) return;
+  estado.eventosTipo = b.dataset.tipo;
+  document.querySelectorAll('#filtro-eventos .pilula').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  carregarEventos();
+});
+$('#mais-eventos').addEventListener('click', () => carregarEventos({ mais: true }));
+
+function htmlEvento(e, diaAnterior) {
+  const dia = new Date(e.criado_em).toDateString();
+  const separador = dia !== diaAnterior ? `<li class="evento-dia">${esc(rotuloDia(e.criado_em))}</li>` : '';
+  const link = e.conversa_id ? `<a href="#conversas/${e.conversa_id}">Abrir conversa</a>` : e.chamado_id ? `<a href="#chamados/${e.chamado_id}">Abrir chamado</a>` : '';
+  const quem = e.agente_id ? identTexto({ numero: agente(e.agente_id)?.numero, cliente: e.cliente, nome: e.agente_nome }) : 'Sistema';
+  const custo = e.custo_usd != null && estado.ultimoCambio ? `<span>Custo ${esc(brl(e.custo_usd * estado.ultimoCambio))}</span>` : '';
+  return `${separador}<li class="evento ev-${esc(e.tipo)} nivel-${esc(e.nivel)}">
+    <span class="evento-hora">${esc(hhmm(e.criado_em))}</span>
+    <span class="evento-ponto" aria-hidden="true"></span>
+    <div class="evento-corpo">
+      <span class="evento-texto">${esc(e.texto)}</span>
+      <span class="evento-rodape">${estado.agentes.length > 1 || !e.agente_id ? `<span>${esc(quem)}</span>` : ''}${custo}${link}</span>
+    </div>
+  </li>`;
+}
+
+async function carregarEventos({ mais = false } = {}) {
+  const select = $('#eventos-agente');
+  select.hidden = estado.agentes.length < 2;
+  opcoesDeAgente(select, estado.agentes, { todos: true, valor: estado.eventosAgente });
+  const q = new URLSearchParams();
+  if (estado.eventosAgente) q.set('agente_id', estado.eventosAgente);
+  if (estado.eventosTipo) q.set('tipo', estado.eventosTipo);
+  if (mais && estado.eventos_ultimo) q.set('antes', estado.eventos_ultimo.id);
+  let r;
+  try {
+    r = await api(`/api/atividade?${q}`);
+  } catch (e) {
+    return aviso(e.message, { erro: true });
+  }
+  if (nodus() && !estado.ultimoCambio) {
+    api('/api/custos').then((c) => (estado.ultimoCambio = c.cambio.dolar * (1 + c.cambio.iof))).catch(() => {});
+  }
+  const lista = $('#lista-eventos');
+  let diaAnterior = mais && estado.eventos_ultimo ? new Date(estado.eventos_ultimo.criado_em).toDateString() : '';
+  const html = r.itens
+    .map((e) => {
+      const h = htmlEvento(e, diaAnterior);
+      diaAnterior = new Date(e.criado_em).toDateString();
+      return h;
+    })
+    .join('');
+  if (mais) lista.insertAdjacentHTML('beforeend', html);
+  else lista.innerHTML = html || '<li class="vazio-bloco">Nenhum evento ainda. Assim que um cliente escrever ou o agente fizer alguma coisa, aparece aqui.</li>';
+  if (r.itens.length) estado.eventos_ultimo = r.itens.at(-1);
+  $('#mais-eventos').hidden = r.itens.length < 80;
+  if (!mais) {
+    $('#resumo-24h').innerHTML = Object.entries(NOMES_EVENTO)
+      .filter(([tipo]) => tipo !== 'erro' || r.ultimas24h.erro)
+      .map(([tipo, nome]) => `<div class="numero-24h"><b>${inteiro(r.ultimas24h[tipo] || 0)}</b><span>${esc(nome)} em 24 h</span></div>`)
+      .join('');
+  }
+}
+
 // ---------- Chamados ----------
 const NOMES_STATUS = { aberto: 'Aberto', andamento: 'Em andamento', resolvido: 'Resolvido' };
 const selo = (status) => `<span class="selo selo-${status}">${NOMES_STATUS[status]}</span>`;
@@ -555,11 +619,12 @@ function desenharListaChamados() {
   lista.innerHTML = estado.chamados
     .map(
       (c) => `<li><button type="button" class="item-conversa item-chamado${c.novo ? ' nao-lida' : ''}" data-id="${c.id}" aria-current="${c.id === estado.chamadoAtual}">
+        ${variosAgentes ? ident(c) : ''}
         <span class="item-nome">${esc(c.assunto)}</span>
         <span class="item-hora">${esc(horaCurta(c.atualizado_em))}</span>
         <span class="item-previa">${esc(c.ultima_msg || '')}</span>
         <span class="item-lado">${c.novo ? '<span class="badge" aria-label="Novidade">1</span>' : ''}</span>
-        <span class="item-pagina chamado-status">${selo(c.status)}${c.urgente ? '<span class="selo selo-urgente">Urgente</span>' : ''}<span>${esc([variosAgentes ? c.cliente || c.agente_nome : '', c.categoria_nome].filter(Boolean).join(', '))}</span></span>
+        <span class="item-pagina chamado-status">${selo(c.status)}${c.urgente ? '<span class="selo selo-urgente">Urgente</span>' : ''}<span>${esc(c.categoria_nome)}</span></span>
       </button></li>`,
     )
     .join('');
@@ -617,11 +682,11 @@ function desenharChamado(mesmo) {
     <header class="conversa-topo">
       <div>
         <a class="botao botao-fantasma botao-pequeno voltar" href="#chamados">Voltar para chamados</a>
+        ${ident(c)}
         <h2 class="contato">${esc(c.assunto)}</h2>
         <div class="contato-detalhes chamado-status">
           ${selo(c.status)}${c.urgente ? '<span class="selo selo-urgente">Urgente</span>' : ''}
           <span class="etiqueta">${esc(c.categoria_nome)}</span>
-          ${estado.agentes.length > 1 ? `<span class="etiqueta">${esc(c.cliente || c.agente_nome)}</span>` : ''}
           <span class="etiqueta">Aberto por ${esc(c.autor_nome || 'alguém que saiu')} em ${esc(dataHora(c.criado_em))}</span>
         </div>
       </div>
@@ -721,7 +786,7 @@ function textoDias(dias) {
 const nomeDoFuso = (fuso) => ({ 'America/Cuiaba': 'Cuiabá', 'America/Sao_Paulo': 'Brasília' })[fuso] || fuso;
 
 function agentesComPosts() {
-  return estado.agentes.filter((a) => a.temPosts);
+  return estado.agentes.filter((a) => a.temPaginas);
 }
 
 async function carregarPosts() {
@@ -737,13 +802,23 @@ async function carregarPosts() {
   $('#posts-paginas').innerHTML = paginas
     .map((p) => `<button type="button" class="pilula" data-pagina="${esc(p.id)}" aria-pressed="${p.id === estado.postsPagina}">${esc(p.nome)}</button>`)
     .join('');
+  const automaticos = a.temPosts;
+  $('#bloco-fila').hidden = !automaticos;
+  $('#posts-grade').classList.toggle('so-pagina', !automaticos);
+  $('#posts-ativos').closest('.interruptor').hidden = !automaticos;
+  carregarPostagens();
+  if (!automaticos) {
+    $('#posts-regra').textContent = `${identTexto(a)}: postagens que estão nas Páginas do Facebook deste cliente.`;
+    carregarFalhas();
+    return;
+  }
   try {
-    const [ajustes] = await Promise.all([api(`/api/ajustes?agente_id=${a.id}`), carregarCatalogo(), carregarFila(), carregarPublicados()]);
+    const [ajustes] = await Promise.all([api(`/api/ajustes?agente_id=${a.id}`), carregarCatalogo(), carregarFila(), carregarFalhas()]);
     $('#posts-ativos').checked = ajustes.posts_ativos;
     const sabado = ajustes.semSabado ? ' Sábado não sai post, e na sexta só até as 17h.' : '';
     $('#posts-regra').textContent = ajustes.posts_ativos
-      ? `Sai um post por dia em cada Página às ${ajustes.horario} (horário de ${nomeDoFuso(ajustes.fuso)}), ${textoDias(ajustes.dias)}.${sabado}`
-      : 'Os posts automáticos deste agente estão desligados. Você ainda pode gerar uma prévia e publicar na mão.';
+      ? `${identTexto(a)}: sai um post por dia em cada Página às ${ajustes.horario} (horário de ${nomeDoFuso(ajustes.fuso)}), ${textoDias(ajustes.dias)}.${sabado}`
+      : `${identTexto(a)}: os posts automáticos estão desligados. Dá para gerar uma prévia e publicar na mão.`;
   } catch (e) {
     aviso(e.message, { erro: true });
   }
@@ -840,23 +915,51 @@ $('#fila').addEventListener('click', async (e) => {
   });
 });
 
-async function carregarPublicados() {
-  const lista = await api(`/api/posts?agente_id=${estado.postsAgente}`);
-  const el = $('#publicados');
-  if (!lista.length) {
-    el.innerHTML = '<li class="vazio-bloco">Nenhum post ainda. O primeiro sai no próximo horário programado.</li>';
+async function carregarPostagens({ atualizar = false } = {}) {
+  const el = $('#postagens');
+  const status = $('#postagens-status');
+  if (!estado.postsPagina) {
+    el.innerHTML = '';
+    status.textContent = 'Este cliente não tem Página do Facebook.';
     return;
   }
-  el.innerHTML = lista
-    .map(
-      (p) => `<li class="post-item">
-        <span class="linha1"><span>${esc(dataHora(p.criado_em))}</span><span>${esc(p.pagina_nome)}</span></span>
-        <span class="titulo">${esc(p.titulo || `Imóvel ref. ${p.ref}`)}</span>
-        ${p.status !== 'publicado' ? `<span class="post-erro">Não publicou: ${esc(p.erro)}</span>` : p.fb_post_id ? `<a class="pequeno" href="https://www.facebook.com/${encodeURIComponent(p.fb_post_id)}" target="_blank" rel="noopener">Ver no Facebook</a>` : '<span class="pequeno mudo">Publicado</span>'}
+  status.textContent = 'Buscando as postagens na Página...';
+  let lista;
+  try {
+    lista = await api(`/api/posts/pagina?agente_id=${estado.postsAgente}&pagina_id=${encodeURIComponent(estado.postsPagina)}${atualizar ? '&atualizar=1' : ''}`);
+  } catch (e) {
+    el.innerHTML = '';
+    status.textContent = `Não deu para ler a Página: ${e.message}`;
+    return;
+  }
+  status.textContent = lista.length ? `As ${lista.length} postagens mais recentes da Página, com curtidas, comentários e compartilhamentos.` : '';
+  el.innerHTML = lista.length
+    ? lista
+        .map(
+          (p) => `<li class="postagem">
+        ${p.foto ? `<img class="postagem-foto" src="${esc(urlSegura(p.foto))}" alt="" loading="lazy">` : '<span class="postagem-foto"></span>'}
+        <div class="postagem-corpo">
+          <span class="chamado-status"><span class="pequeno mudo">${esc(dataHora(p.criado_em))}</span>${p.do_painel ? '<span class="selo selo-painel">Feito pelo painel</span>' : ''}</span>
+          <span class="postagem-texto">${esc(p.texto || 'Post sem texto')}</span>
+          <span class="postagem-numeros"><span>${inteiro(p.reacoes)} reações</span><span>${inteiro(p.comentarios)} comentários</span><span>${inteiro(p.compartilhamentos)} compartilhamentos</span>${p.link ? `<a href="${esc(urlSegura(p.link))}" target="_blank" rel="noopener">Ver no Facebook</a>` : ''}</span>
+        </div>
       </li>`,
-    )
-    .join('');
+        )
+        .join('')
+    : '<li class="vazio-bloco">Nenhuma postagem nesta Página ainda.</li>';
 }
+
+async function carregarFalhas() {
+  const lista = await api(`/api/posts?agente_id=${estado.postsAgente}`).catch(() => []);
+  const falhas = lista.filter((p) => p.status === 'erro').slice(0, 5);
+  $('#falhas-posts').innerHTML = falhas.length
+    ? `<h3 class="subtitulo">Posts que não saíram</h3><ol class="publicados">${falhas
+        .map((p) => `<li class="post-item"><span class="linha1"><span>${esc(dataHora(p.criado_em))}</span><span>${esc(p.pagina_nome)}</span></span><span class="titulo">${esc(p.titulo || `Imóvel ref. ${p.ref}`)}</span><span class="post-erro">${esc(p.erro)}</span></li>`)
+        .join('')}</ol>`
+    : '';
+}
+
+$('#atualizar-postagens').addEventListener('click', (e) => comBotao(e.currentTarget, () => carregarPostagens({ atualizar: true })));
 
 const previa = { ref: null };
 async function abrirPrevia(ref) {
@@ -920,7 +1023,28 @@ async function carregarCustos() {
     return aviso(e.message, { erro: true });
   }
   const pct = (n) => `${(n * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
-  $('#custos-sub').textContent = `Valores em reais, com o dólar a ${brl(r.cambio.dolar, 2)} mais ${pct(r.cambio.iof)} de IOF do cartão. Ajuste DOLAR e IOF no .env do servidor.`;
+  estado.ultimoCambio = r.cambio.dolar * (1 + r.cambio.iof);
+  $('#custos-sub').textContent = r.agentes.length === 1 ? identTexto(r.agentes[0]) : `Todos os ${r.agentes.length} clientes da Nodus.`;
+  $('#cotacao').innerHTML = `
+    <span>Dólar <b>${brl(r.cambio.dolar, 2)}</b> + IOF ${pct(r.cambio.iof)}</span>
+    <span class="mudo pequeno">${r.cambio.em ? `${esc(r.cambio.fonte)}, atualizado ${esc(dataHora(r.cambio.em))}` : 'valor fixo do .env, ainda sem atualização automática'}</span>
+    <span class="mudo pequeno">${
+      r.real
+        ? `<span class="real-badge">Ligado ao painel da Claude</span>, atualizado ${esc(dataHora(r.real.atualizadoEm))}`
+        : r.realLigado
+          ? r.realErro
+            ? `Painel da Claude: ${esc(r.realErro)}`
+            : 'Valor real da Claude só por cliente que tiver workspace próprio na Anthropic'
+          : 'Para usar o valor real cobrado pela Anthropic, ponha ANTHROPIC_ADMIN_KEY no .env do servidor'
+    }</span>
+    <button type="button" class="botao botao-pequeno" id="atualizar-custos">Atualizar agora</button>`;
+  $('#atualizar-custos').addEventListener('click', (e) =>
+    comBotao(e.currentTarget, async () => {
+      await api('/api/custos/atualizar', { metodo: 'POST' });
+      await carregarCustos();
+      aviso('Dólar e custo da Claude atualizados.');
+    }),
+  );
   const a = r.assinatura;
   const umAgente = r.agentes.length === 1;
   $('#conta').innerHTML = `
@@ -929,18 +1053,23 @@ async function carregarCustos() {
       <div class="conta-linha"><dt>${umAgente ? 'Assinatura' : 'Assinaturas'}</dt><dd>${brl(a.valor, 2)}</dd></div>
       <div class="conta-linha menos"><dt>Taxa do Mercado Pago</dt><dd>${brl(a.taxaCobranca, 2)}</dd></div>
       <div class="conta-linha menos"><dt>${umAgente ? 'Parte da VPS' : 'VPS'}</dt><dd>${brl(a.vps, 2)}</dd></div>
-      <div class="conta-linha menos"><dt>${r.mesEmAndamento ? 'Claude API (projeção do mês)' : 'Claude API'}</dt><dd>${brl(a.ia, 2)}</dd></div>
+      <div class="conta-linha menos"><dt>Claude API (${r.mesEmAndamento ? 'projeção do mês, ' : ''}${r.ia.fonteDaProjecao === 'real' ? 'valor real da Anthropic' : 'estimado pelo painel'})</dt><dd>${brl(a.ia, 2)}</dd></div>
     </dl>
     <dl class="conta-total${a.sobra < 0 ? ' negativo' : ''}"><dt>Sobra</dt><dd>${brl(a.sobra, 2)}</dd></dl>
     <p class="conta-nota">${r.mesEmAndamento ? 'A projeção segue o ritmo de gasto dos dias que já passaram. ' : ''}Não entram impostos nem o tempo da equipe.</p>`;
   $('#indicadores').innerHTML = [
-    [brl(r.ia.total), 'Gasto com IA até agora'],
+    ...(r.real ? [[brl(r.real.reais), `Cobrado pela Anthropic até ontem (US$ ${r.real.usd.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`]] : []),
+    [brl(r.ia.total), r.real ? 'Estimado pelo painel até agora' : 'Gasto com IA até agora (estimado)'],
     [brl(r.conversas.custoMedio), `Custo médio por conversa (${inteiro(r.conversas.quantidade)} no mês)`],
     [brl(r.posts.custoMedio), `Custo médio por post (${inteiro(r.posts.publicados)} no mês)`],
     [`${brl(r.ia.conversas)} / ${brl(r.ia.posts)}`, 'IA nas conversas / nos posts'],
   ]
     .map(([v, rot]) => `<div class="indicador"><span class="indicador-valor">${esc(v)}</span><span class="indicador-rotulo">${esc(rot)}</span></div>`)
     .join('');
+  $('#bloco-por-agente').hidden = r.porAgente.length < 2;
+  $('#por-agente').innerHTML = `<thead><tr><th>Cliente</th><th>Conversas</th><th>Posts</th><th>IA no mês</th><th>Assinatura</th><th>Sobra</th></tr></thead><tbody>${r.porAgente
+    .map((x) => `<tr><td>${esc(identTexto(x))}</td><td>${inteiro(x.conversas)}</td><td>${inteiro(x.posts)}</td><td>${brl(x.ia)}</td><td>${brl(x.assinatura, 2)}</td><td>${brl(x.sobra, 2)}</td></tr>`)
+    .join('')}</tbody>`;
   $('#por-modelo').innerHTML = r.porModelo.length
     ? `<thead><tr><th>Modelo</th><th>Chamadas</th><th>Entrada</th><th>Cache lido</th><th>Saída</th><th>Custo</th></tr></thead><tbody>${r.porModelo
         .map((m) => `<tr><td>${esc(m.modelo)}</td><td>${inteiro(m.chamadas)}</td><td>${inteiro(m.entrada)}</td><td>${inteiro(m.cache_leitura)}</td><td>${inteiro(m.saida)}</td><td>${brl(m.reais)}</td></tr>`)
@@ -1090,6 +1219,10 @@ function tratarEvento(bloco) {
     listaTimer = setTimeout(carregarConversas, 150);
     if (dados.id && dados.id === estado.atual && estado.aba === 'conversas') abrirConversa(dados.id, { manterRolagem: true });
   }
+  if (evento === 'evento' && estado.aba === 'eventos') {
+    clearTimeout(estado.eventosTimer);
+    estado.eventosTimer = setTimeout(() => carregarEventos(), 300);
+  }
   if (evento === 'chamado') {
     if (estado.aba === 'chamados') {
       carregarChamados();
@@ -1140,7 +1273,6 @@ async function iniciarApp() {
   $('#app').hidden = false;
   $('#faixa-demo').hidden = !estado.demo;
   if (estado.demo) $('#trocar-visao').textContent = nodus() ? 'Ver como o cliente vê' : 'Ver como a equipe Nodus vê';
-  aplicarMarca();
   desenharFiltros();
   await carregarConversas();
   atualizarContadorChamados();

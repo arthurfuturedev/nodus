@@ -1,19 +1,19 @@
-// Resumo de custo do mês: quanto a IA gastou, por conversa, por post, e quanto sobra das assinaturas.
+// Resumo de custo do mês: quanto a IA gastou (estimado pelo painel e, quando ligado, o valor real da Anthropic),
+// por conversa, por post, por cliente, e quanto sobra das assinaturas.
 
-import { usdParaReais } from './claude.js';
 import { chaveDoDia, intervaloDoMes, mesAtual } from './tempo.js';
 
 const FUSO_DA_CONTA = 'America/Sao_Paulo';
+const DIA = 24 * 3600 * 1000;
 
-/** agentes: os agentes que entram na conta (um só, ou todos). totalDeAgentes: quantos dividem a VPS. */
-export function resumoDoMes({ repo, config, agentes, totalDeAgentes, mes, agora = Date.now() }) {
+export function resumoDoMes({ repo, config, agentes, totalDeAgentes, mes, cambio, custoReal, agora = Date.now() }) {
   const fuso = FUSO_DA_CONTA;
   const mesTexto = /^\d{4}-\d{2}$/.test(mes || '') ? mes : mesAtual(agora, fuso);
   const { inicio, fim, diasNoMes } = intervaloDoMes(mesTexto, fuso);
   const ids = agentes.map((a) => a.id);
   const uso = repo.usoNoIntervalo(inicio, fim, ids);
   const posts = repo.postsNoIntervalo(inicio, fim, ids);
-  const brl = (usd) => usdParaReais(usd, config.custos);
+  const brl = (usd) => usd * cambio.dolar * (1 + cambio.iof);
 
   const conversas = new Set();
   let usdConversas = 0;
@@ -21,13 +21,19 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, mes, agora 
   let semPreco = 0;
   const porModelo = new Map();
   const porDia = new Map();
+  const porAgenteUsd = new Map(ids.map((id) => [id, { usd: 0, conversas: new Set(), posts: 0 }]));
 
   for (const u of uso) {
     const usd = u.custo_usd ?? 0;
     if (u.custo_usd == null) semPreco++;
+    const doAgente = porAgenteUsd.get(u.agente_id);
+    if (doAgente) doAgente.usd += usd;
     if (u.tipo === 'conversa') {
       usdConversas += usd;
-      if (u.conversa_id) conversas.add(u.conversa_id);
+      if (u.conversa_id) {
+        conversas.add(u.conversa_id);
+        doAgente?.conversas.add(u.conversa_id);
+      }
     } else {
       usdPosts += usd;
     }
@@ -40,7 +46,6 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, mes, agora 
     m.cache_escrita += u.cache_escrita;
     m.usd += usd;
     porModelo.set(nome, m);
-
     const dia = chaveDoDia(u.criado_em, fuso);
     const d = porDia.get(dia) || { dia, usd: 0, conversas: new Set(), chamadasPost: 0 };
     d.usd += usd;
@@ -48,26 +53,70 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, mes, agora 
     if (u.tipo === 'post') d.chamadasPost++;
     porDia.set(dia, d);
   }
+  for (const p of posts) {
+    const a = porAgenteUsd.get(p.agente_id);
+    if (a) a.posts++;
+  }
 
-  const usdTotal = usdConversas + usdPosts;
-  const diasPassados = Math.max(1, Math.ceil((Math.min(agora, fim) - inicio) / (24 * 3600 * 1000)));
+  const usdEstimado = usdConversas + usdPosts;
   const mesEmAndamento = agora >= inicio && agora < fim;
-  const iaProjetada = brl(mesEmAndamento ? (usdTotal / diasPassados) * diasNoMes : usdTotal);
+  const diasPassados = Math.max(1, Math.ceil((Math.min(agora, fim) - inicio) / DIA));
+  const projetar = (valor, dias) => (mesEmAndamento && dias > 0 ? (valor / dias) * diasNoMes : valor);
+
+  // Valor real da Anthropic: o total da organização, ou o do workspace do agente (se cada cliente tiver o seu).
+  let real = null;
+  if (custoReal?.ligado && custoReal.mes === mesTexto) {
+    const umAgente = agentes.length === 1 ? agentes[0] : null;
+    const usd = umAgente ? (umAgente.workspace ? custoReal.porWorkspace?.[umAgente.workspace] ?? 0 : null) : custoReal.usd;
+    if (usd != null) {
+      const [ano, mesNum] = mesTexto.split('-').map(Number);
+      const diasCompletos = custoReal.ate ? Math.max(0, Math.round((custoReal.ate - Date.UTC(ano, mesNum - 1, 1)) / DIA)) : 0;
+      real = { usd, reais: brl(usd), ate: custoReal.ate, atualizadoEm: custoReal.em, projecao: brl(projetar(usd, diasCompletos)) };
+    }
+  }
 
   const c = config.custos;
+  const iaProjetada = real ? real.projecao : brl(projetar(usdEstimado, diasPassados));
   const assinaturas = agentes.reduce((s, a) => s + a.assinatura, 0);
   const taxa = assinaturas * c.taxaCobranca;
-  const vps = (c.vps * agentes.length) / Math.max(totalDeAgentes, 1);
+  const vpsPorAgente = c.vps / Math.max(totalDeAgentes, 1);
+  const vps = vpsPorAgente * agentes.length;
 
   return {
     mes: mesTexto,
     mesEmAndamento,
-    agentes: agentes.map((a) => ({ id: a.id, nome: a.nome, cliente: a.cliente, assinatura: a.assinatura })),
-    cambio: { dolar: c.dolar, iof: c.iof },
-    ia: { total: brl(usdTotal), usd: usdTotal, projecao: iaProjetada, conversas: brl(usdConversas), posts: brl(usdPosts), chamadasSemPreco: semPreco },
+    agentes: agentes.map((a) => ({ id: a.id, nome: a.nome, cliente: a.cliente, numero: a.numero, assinatura: a.assinatura })),
+    cambio,
+    ia: {
+      total: brl(usdEstimado),
+      usd: usdEstimado,
+      projecao: iaProjetada,
+      conversas: brl(usdConversas),
+      posts: brl(usdPosts),
+      chamadasSemPreco: semPreco,
+      fonteDaProjecao: real ? 'real' : 'estimado',
+    },
+    real,
+    realLigado: Boolean(custoReal?.ligado),
+    realErro: custoReal?.erro?.mensagem || null,
     conversas: { quantidade: conversas.size, custoMedio: conversas.size ? brl(usdConversas) / conversas.size : null },
     posts: { publicados: posts.length, custoMedio: posts.length ? brl(usdPosts) / posts.length : null },
     assinatura: { valor: assinaturas, taxaCobranca: taxa, vps, ia: iaProjetada, sobra: assinaturas - taxa - vps - iaProjetada },
+    porAgente: agentes.map((a) => {
+      const x = porAgenteUsd.get(a.id);
+      const ia = brl(projetar(x.usd, diasPassados));
+      return {
+        id: a.id,
+        nome: a.nome,
+        cliente: a.cliente,
+        numero: a.numero,
+        conversas: x.conversas.size,
+        posts: x.posts,
+        ia: brl(x.usd),
+        assinatura: a.assinatura,
+        sobra: a.assinatura - a.assinatura * c.taxaCobranca - vpsPorAgente - ia,
+      };
+    }),
     porModelo: [...porModelo.values()].map((m) => ({ ...m, reais: brl(m.usd) })).sort((a, b) => b.usd - a.usd),
     porDia: [...porDia.values()]
       .map((d) => ({ dia: d.dia, reais: brl(d.usd), conversas: d.conversas.size, chamadasPost: d.chamadasPost }))

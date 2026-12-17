@@ -1,6 +1,7 @@
 // Painel Nodus: conversas, posts e custos de todos os agentes de IA da Nodus.
 import http from 'node:http';
 import { criarAgendador } from './src/agendador.js';
+import { criarAtualizacoes, criarRegistroDeEventos } from './src/atualizacoes.js';
 import { criarApp } from './src/app.js';
 import { hashSenha } from './src/auth.js';
 import { carregarConfig, validarConfig } from './src/config.js';
@@ -39,10 +40,13 @@ const meta = criarMeta({ graphVersao: config.graphVersao, agentes: config.agente
 let avisarPainel = () => {};
 const avisar = (evento, dados) => avisarPainel(evento, dados);
 
-const posts = criarPosts({ config, repo, meta, avisar });
-const agendador = criarAgendador({ config, repo, posts, avisar });
-const app = criarApp({ config, repo, meta, posts, agendador });
+const evento = criarRegistroDeEventos({ repo, avisar });
+const atualizacoes = criarAtualizacoes({ config, repo });
+const posts = criarPosts({ config, repo, meta, avisar, evento });
+const agendador = criarAgendador({ config, repo, posts, avisar, evento });
+const app = criarApp({ config, repo, meta, posts, agendador, atualizacoes, evento });
 avisarPainel = app.avisar;
+repo.limparEventosAntigos(Date.now() - 180 * 24 * 3600 * 1000);
 
 const servidor = http.createServer((req, res) => app.lidar(req, res));
 servidor.listen(config.porta, () => {
@@ -54,10 +58,13 @@ servidor.listen(config.porta, () => {
   if (!config.agentes.length) console.warn(`Nenhum agente. Crie ${config.agentesArquivo} a partir de agentes.exemplo.json.`);
   console.log(`Telas liberadas para: ${config.origens.join(', ') || 'só este endereço'}`);
   agendador.iniciar();
+  atualizacoes.iniciar();
+  evento({ tipo: 'sistema', texto: 'Painel ligado.' });
 });
 
 function desligar() {
   agendador.parar();
+  atualizacoes.parar();
   app.fechar();
   servidor.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

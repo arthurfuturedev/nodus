@@ -6,8 +6,6 @@
   const hora = 60 * min;
   const dia = 24 * hora;
 
-  // Logo fictício da Imobiliária Horizonte, desenhado aqui mesmo.
-  const logoHorizonte = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="9" fill="#fff"/><path d="M6 27a14 14 0 0 1 28 0z" fill="#e0a030"/><path d="M4 30h32" stroke="#1d2a44" stroke-width="3" stroke-linecap="round"/></svg>')}`;
   let papel = 'nodus';
 
   const agentes = [
@@ -15,24 +13,26 @@
       id: 'bia',
       nome: 'Bia',
       cliente: 'Imobiliária Horizonte',
+      numero: '5511900000001',
       assinatura: 500,
       canais: [
         { id: 'p1', nome: 'Rafael Corretor', tipo: 'messenger' },
         { id: 'p2', nome: 'Carla Imóveis', tipo: 'messenger' },
       ],
       temPosts: true,
+      temPaginas: true,
       posts: { horario: '11:00', dias: [0, 1, 2, 3, 4, 5], fuso: 'America/Sao_Paulo', semSabado: true },
-      marca: { nome: 'Imobiliária Horizonte', cor: '#e0a030', logo: logoHorizonte },
     },
     {
       id: 'ana',
       nome: 'Ana',
       cliente: 'Sabor da Serra Delivery',
+      numero: '5519900000002',
       assinatura: 400,
-      canais: [{ id: 'w1', nome: 'WhatsApp do delivery', tipo: 'whatsapp' }],
+      canais: [{ id: 'w1', nome: 'WhatsApp do delivery', tipo: 'whatsapp', numero: '5519900000002' }],
       temPosts: false,
+      temPaginas: false,
       posts: null,
-      marca: null,
     },
   ];
   const meusAgentes = () => (papel === 'nodus' ? agentes : agentes.filter((a) => a.id === 'bia'));
@@ -95,6 +95,7 @@
   const posts = [
     { id: 1, agente_id: 'bia', pagina_id: 'p2', ref: '88', titulo: 'Casa no Jardim Primavera', status: 'publicado', fb_post_id: null, criado_em: agora - 26 * hora },
     { id: 2, agente_id: 'bia', pagina_id: 'p1', ref: '71', titulo: 'Apartamento com suíte no Centro', status: 'publicado', fb_post_id: null, criado_em: agora - 27 * hora },
+    { id: 3, agente_id: 'bia', pagina_id: 'p2', ref: '23', titulo: 'Casa alto padrão com piscina', status: 'erro', erro: 'Token da Página expirou ou é inválido. Gere um novo e atualize o agentes.json.', fb_post_id: null, criado_em: agora - 50 * hora },
   ];
   let postsAtivos = true;
   const usuarios = [
@@ -132,8 +133,28 @@
   function resumoChamado(c) {
     const a = agentes.find((x) => x.id === c.agente_id);
     const ultima = c.mensagens.at(-1);
-    return { id: c.id, agente_id: c.agente_id, assunto: c.assunto, categoria: c.categoria, categoria_nome: CATEGORIAS[c.categoria], urgente: c.urgente, status: c.status, autor_nome: c.autor_nome, criado_em: c.criado_em, atualizado_em: ultima.criado_em, ultima_msg: ultima.texto, agente_nome: a.nome, cliente: a.cliente, novo: novoPraMim(c) };
+    return { id: c.id, agente_id: c.agente_id, assunto: c.assunto, categoria: c.categoria, categoria_nome: CATEGORIAS[c.categoria], urgente: c.urgente, status: c.status, autor_nome: c.autor_nome, criado_em: c.criado_em, atualizado_em: ultima.criado_em, ultima_msg: ultima.texto, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, novo: novoPraMim(c) };
   }
+
+  let idEvento = 1000;
+  const eventos = [
+    ['ana', 'mensagem', 'João Pedro escreveu: "Entrega. Rua das Palmeiras, 120"', -2 * min, { conversa_id: 4 }],
+    ['ana', 'resposta', 'Ana respondeu João Pedro: "Anotado: 2 x-tudo e 1 Coca-Cola 2 L, total R$ 64,00. Retira ou entrega?"', -9 * min, { conversa_id: 4, custo_usd: 0.0021 }],
+    ['bia', 'mensagem', 'Mariana Lopes escreveu: "Tenho 31 e ele 34. Os dois têm FGTS"', -6 * min, { conversa_id: 1 }],
+    ['bia', 'silencio', 'Bia não respondeu Diego Martins: a equipe está atendendo.', -25 * min, { conversa_id: 2 }],
+    ['bia', 'mensagem', 'Diego Martins escreveu: "Hilux 2019, 98 mil km"', -25 * min, { conversa_id: 2 }],
+    ['bia', 'resposta', 'Bia respondeu Mariana Lopes: "Somando a renda dos dois, vocês entram numa faixa boa, com taxa bem menor..."', -39 * min, { conversa_id: 1, custo_usd: 0.0112 }],
+    ['bia', 'visita', 'Visita agendada: Roberto Alves, sexta às 9h, casa do Jardim Europa. Resumo enviado no WhatsApp da equipe.', -2 * hora, {}],
+    ['bia', 'equipe', 'Rafael respondeu Diego Martins pelo painel. Bia pausou nessa conversa.', -2 * hora - 5 * min, { conversa_id: 2 }],
+    ['bia', 'pausa', 'Rafael assumiu a conversa com Diego Martins.', -2 * hora - 6 * min, { conversa_id: 2 }],
+    ['bia', 'chamado', 'Rafael abriu o chamado "Trocar a foto de capa dos posts".', -3 * hora, { chamado_id: 2 }],
+    ['bia', 'post', 'Post publicado na Página Rafael Corretor: Casa térrea perto do centro.', -26 * hora, {}],
+    ['bia', 'post', 'Post publicado na Página Carla Imóveis: Apartamento com suíte no Centro.', -26 * hora - 2 * min, {}],
+    ['ana', 'erro', 'A resposta de Ana para Luciana não saiu: a Meta limitou a quantidade de chamadas. Tente de novo em alguns minutos.', -5 * hora, { nivel: 'erro', conversa_id: 5 }],
+    ['bia', 'catalogo', 'Catálogo do site lido: 142 imóveis, 3 saíram do site.', -3 * dia, {}],
+  ]
+    .map(([agente_id, tipo, texto, quando, extra]) => ({ id: idEvento--, agente_id, tipo, texto, nivel: extra.nivel || 'info', conversa_id: extra.conversa_id || null, chamado_id: extra.chamado_id || null, custo_usd: extra.custo_usd ?? null, criado_em: agora + quando }))
+    .sort((a, b) => b.criado_em - a.criado_em);
 
   const erro = (status, mensagem) => Object.assign(new Error(mensagem), { status });
   const janela = (c) => {
@@ -142,7 +163,8 @@
   };
   function resumo(c) {
     const ultima = c.mensagens.at(-1);
-    return { id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: nomeAgente(c.agente_id), pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
+    const a = agentes.find((x) => x.id === c.agente_id);
+    return { id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
   }
   function custos(agente_id) {
     const lista = agente_id ? agentes.filter((a) => a.id === agente_id) : agentes;
@@ -152,12 +174,20 @@
     const vps = (42.99 * lista.length) / agentes.length;
     const ia = 61.4 * fator;
     const porDia = Array.from({ length: 16 }, (_, n) => ({ dia: new Date(agora - n * dia).toISOString().slice(0, 10), reais: (2.1 + (n % 4) * 0.35) * fator, conversas: Math.round((9 + (n % 5)) * fator), chamadasPost: agente_id === 'ana' ? 0 : 2 }));
+    const realUsd = agente_id ? null : 5.62;
     return {
       mes: new Date().toISOString().slice(0, 7),
       mesEmAndamento: true,
-      agentes: lista.map(({ id, nome, cliente, assinatura: v }) => ({ id, nome, cliente, assinatura: v })),
-      cambio: { dolar: 5.75, iof: 0.035 },
-      ia: { total: 35.9 * fator, projecao: ia, conversas: 35.7 * fator, posts: agente_id === 'ana' ? 0 : 0.21 },
+      agentes: lista.map(({ id, nome, cliente, numero, assinatura: v }) => ({ id, nome, cliente, numero, assinatura: v })),
+      cambio: { dolar: 5.71, iof: 0.035, fonte: 'dólar comercial, AwesomeAPI', em: agora - 40 * min },
+      real: realUsd ? { usd: realUsd, reais: realUsd * 5.71 * 1.035, ate: agora - 15 * hora, atualizadoEm: agora - 40 * min, projecao: ia } : null,
+      realLigado: true,
+      realErro: null,
+      porAgente: lista.map((a) => {
+        const f = a.id === 'bia' ? 0.62 : 0.38;
+        return { id: a.id, nome: a.nome, cliente: a.cliente, numero: a.numero, conversas: Math.round(172 * f), posts: a.id === 'bia' ? 32 : 0, ia: 35.9 * f, assinatura: a.assinatura, sobra: a.assinatura * (1 - 0.0499) - 42.99 / 2 - 61.4 * f };
+      }),
+      ia: { total: 35.9 * fator, projecao: ia, conversas: 35.7 * fator, posts: agente_id === 'ana' ? 0 : 0.21, fonteDaProjecao: realUsd ? 'real' : 'estimado' },
       conversas: { quantidade: Math.round(172 * fator), custoMedio: 0.2075 },
       posts: { publicados: agente_id === 'ana' ? 0 : 32, custoMedio: agente_id === 'ana' ? null : 0.0066 },
       assinatura: { valor: assinatura, taxaCobranca: taxa, vps, ia, sobra: assinatura - taxa - vps - ia },
@@ -247,6 +277,24 @@
     }
 
     if (rota === 'GET /api/custos') return custos(q('agente_id'));
+    if (rota === 'POST /api/custos/atualizar') return { ok: true };
+
+    if (rota === 'GET /api/atividade') {
+      const lista = eventos.filter((e) => vejo(e.agente_id) && (!q('agente_id') || e.agente_id === q('agente_id')) && (!q('tipo') || e.tipo === q('tipo')) && (!q('antes') || e.id < Number(q('antes'))));
+      const ultimas24h = {};
+      for (const e of eventos.filter((x) => vejo(x.agente_id) && (!q('agente_id') || x.agente_id === q('agente_id')) && agora - x.criado_em < dia)) ultimas24h[e.tipo] = (ultimas24h[e.tipo] || 0) + 1;
+      return {
+        itens: lista.slice(0, 80).map((e) => ({ ...e, agente_nome: nomeAgente(e.agente_id), cliente: agentes.find((a) => a.id === e.agente_id).cliente, custo_usd: papel === 'nodus' ? e.custo_usd : null })),
+        ultimas24h,
+      };
+    }
+    if (rota === 'GET /api/posts/pagina') {
+      return [
+        { id: 'f1', texto: 'Casa térrea perto do centro, 2 quartos e 90 m², por R$ 320 mil. Dá para financiar pelo Minha Casa Minha Vida. Chama no Messenger que eu simulo a parcela.', criado_em: agora - 26 * hora, foto: imoveis[1].foto, reacoes: 48, comentarios: 9, compartilhamentos: 4, link: null, do_painel: true },
+        { id: 'f2', texto: 'Apartamento com suíte no Centro, pronto para morar. Aceita financiamento.', criado_em: agora - 2 * dia, foto: imoveis[3].foto, reacoes: 31, comentarios: 5, compartilhamentos: 2, link: null, do_painel: true },
+        { id: 'f3', texto: 'Hoje entregamos as chaves para a família Souza! Obrigado pela confiança.', criado_em: agora - 4 * dia, foto: null, reacoes: 112, comentarios: 27, compartilhamentos: 3, link: null, do_painel: false },
+      ];
+    }
 
     if (rota === 'GET /api/chamados') {
       const status = q('status');

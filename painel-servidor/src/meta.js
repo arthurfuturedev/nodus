@@ -31,7 +31,12 @@ export function criarMeta({ graphVersao, agentes, fetchImpl = fetch }) {
       init.headers['content-type'] = 'application/json';
       init.body = JSON.stringify(dados);
     }
-    const resposta = await fetchImpl(url, init);
+    let resposta;
+    try {
+      resposta = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(20_000) });
+    } catch (e) {
+      throw new ErroMeta(`Não consegui falar com a Meta agora (${e.cause?.code || e.name || e.message}). Tente de novo em instantes.`);
+    }
     const corpo = await resposta.json().catch(() => ({}));
     if (!resposta.ok || corpo.error) {
       const e = corpo.error || {};
@@ -48,7 +53,7 @@ export function criarMeta({ graphVersao, agentes, fetchImpl = fetch }) {
 
     dadosDoCanal(id) {
       const c = canais.get(String(id));
-      return c ? { id: c.id, nome: c.nome, tipo: c.tipo, creci: c.creci, agente_id: c.agente_id } : null;
+      return c ? { id: c.id, nome: c.nome, tipo: c.tipo, numero: c.numero, creci: c.creci, agente_id: c.agente_id } : null;
     },
 
     /**
@@ -83,6 +88,26 @@ export function criarMeta({ graphVersao, agentes, fetchImpl = fetch }) {
       if (c.tipo !== 'messenger') return null;
       const r = await chamar('GET', `/${contato_id}`, c.token, { fields: 'first_name,last_name' });
       return [r.first_name, r.last_name].filter(Boolean).join(' ') || null;
+    },
+
+    /** Postagens que estão na Página do Facebook (feitas pelo painel ou por qualquer pessoa da Página). */
+    async postsDaPagina({ pagina_id, limite = 25 }) {
+      const c = canal(pagina_id);
+      if (c.tipo !== 'messenger') return [];
+      const r = await chamar('GET', `/${c.id}/published_posts`, c.token, {
+        fields: 'id,message,created_time,permalink_url,full_picture,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)',
+        limit: limite,
+      });
+      return (r.data || []).map((p) => ({
+        id: p.id,
+        texto: p.message || '',
+        criado_em: Date.parse(p.created_time),
+        link: p.permalink_url || null,
+        foto: p.full_picture || null,
+        reacoes: p.reactions?.summary?.total_count ?? 0,
+        comentarios: p.comments?.summary?.total_count ?? 0,
+        compartilhamentos: p.shares?.count ?? 0,
+      }));
     },
 
     /**

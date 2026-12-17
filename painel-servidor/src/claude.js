@@ -59,20 +59,26 @@ export function usdParaReais(usd, { dolar, iof }) {
 /** Uma chamada simples à Messages API. */
 export async function gerarTexto({ chave, modelo, sistema, mensagem, maxTokens = 700, fetchImpl = fetch }) {
   if (!chave) throw Object.assign(new Error('Falta ANTHROPIC_API_KEY no .env do painel.'), { regra: true });
-  const resposta = await fetchImpl('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': chave,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: modelo,
-      max_tokens: maxTokens,
-      system: sistema,
-      messages: [{ role: 'user', content: mensagem }],
-    }),
-  });
+  let resposta;
+  try {
+    resposta = await fetchImpl('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'x-api-key': chave,
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: modelo,
+        max_tokens: maxTokens,
+        system: sistema,
+        messages: [{ role: 'user', content: mensagem }],
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (e) {
+    throw Object.assign(new Error(`Não consegui falar com a Claude API agora (${e.cause?.code || e.name || e.message}).`), { externo: true });
+  }
   const corpo = await resposta.json().catch(() => ({}));
   if (!resposta.ok) {
     throw Object.assign(new Error(`Claude API: ${corpo?.error?.message || `erro ${resposta.status}`}`), { externo: true });

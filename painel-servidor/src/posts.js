@@ -54,7 +54,7 @@ export function textoFinal(legenda, imovel, canal) {
   return partes.join('\n\n');
 }
 
-export function criarPosts({ config, repo, meta, avisar = () => {}, fetchImpl = fetch }) {
+export function criarPosts({ config, repo, meta, avisar = () => {}, evento = () => {}, fetchImpl = fetch }) {
   function canalDoAgente(agente, pagina_id) {
     const c = agente.canais.find((x) => x.id === String(pagina_id) && x.tipo === 'messenger');
     if (!c) throw regra('Essa Página não é deste agente.');
@@ -101,14 +101,18 @@ export function criarPosts({ config, repo, meta, avisar = () => {}, fetchImpl = 
     }
 
     const registro = { agente_id: agente.id, pagina_id, ref: alvo.ref, texto: alvo.texto, origem };
+    const pagina = agente.canais.find((c) => c.id === String(pagina_id))?.nome || pagina_id;
+    const titulo = repo.imovel(agente.id, alvo.ref)?.titulo || `imóvel ref. ${alvo.ref}`;
     try {
       const fbId = await meta.publicarComFotos({ pagina_id, texto: alvo.texto, fotos: alvo.fotos, link: alvo.url });
       const id = repo.registrarPost({ ...registro, fb_post_id: fbId, status: 'publicado' }, Date.now());
       avisar('post', { agente_id: agente.id, id });
+      evento({ agente_id: agente.id, tipo: 'post', texto: `Post publicado na Página ${pagina}: ${titulo}${origem === 'manual' ? ' (publicado na mão)' : ''}.` });
       return { id, fb_post_id: fbId, ref: alvo.ref };
     } catch (e) {
       repo.registrarPost({ ...registro, status: 'erro', erro: e.message }, Date.now());
       avisar('post', { agente_id: agente.id });
+      evento({ agente_id: agente.id, tipo: 'erro', nivel: 'erro', texto: `O post de ${titulo} na Página ${pagina} não saiu: ${e.message}` });
       throw e;
     }
   }

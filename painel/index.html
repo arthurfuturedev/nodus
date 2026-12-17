@@ -26,6 +26,7 @@
     <symbol id="i-custos" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7.5" ry="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 6.5v5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-5M4.5 11.5v5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-5" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
     <symbol id="i-acessos" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5M16 5.5a3.5 3.5 0 0 1 0 6.5M18 14.8c1.7.7 2.7 2.4 3 4.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-chamados" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5V10a2 2 0 0 0 0 4v2.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5V14a2 2 0 0 0 0-4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14.5 5v14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2 2.2"/></symbol>
+    <symbol id="i-eventos" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-conta" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 20c.8-3.7 3.8-6 7.5-6s6.7 2.3 7.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-ondas" viewBox="0 0 16 16"><circle cx="4" cy="8" r="2" fill="currentColor"/><path class="onda1" d="M8 4.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="onda2" d="M11 2a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
   </svg>
@@ -59,6 +60,7 @@
         <span class="trilho-icone"><svg aria-hidden="true"><use href="#i-conversas"/></svg><b class="contador" id="contador" hidden></b></span>
         <span>Conversas</span>
       </a>
+      <a class="trilho-item" href="#eventos" data-aba="eventos"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-eventos"/></svg></span><span>Eventos</span></a>
       <a class="trilho-item" href="#chamados" data-aba="chamados">
         <span class="trilho-icone"><svg aria-hidden="true"><use href="#i-chamados"/></svg><b class="contador" id="contador-chamados" hidden></b></span>
         <span>Chamados</span>
@@ -94,6 +96,31 @@
           <p class="mudo">Quando alguém da equipe responde, o agente para de responder naquela conversa até ser devolvida a ele.</p>
         </div>
       </article>
+    </section>
+
+    <section id="aba-eventos" class="aba aba-larga" hidden>
+      <header class="aba-topo">
+        <div>
+          <h1 class="titulo-aba">Eventos</h1>
+          <p class="mudo">Tudo o que os agentes fizeram, na ordem e em tempo real: quem escreveu, o que o agente respondeu, quando a equipe assumiu, posts, visitas e erros.</p>
+        </div>
+        <div class="aba-topo-acoes">
+          <select id="eventos-agente" class="campo campo-curto" aria-label="Agente"></select>
+        </div>
+      </header>
+      <div class="resumo-24h" id="resumo-24h" aria-label="Últimas 24 horas"></div>
+      <div class="pilulas" id="filtro-eventos" aria-label="Tipo de evento">
+        <button type="button" class="pilula" data-tipo="" aria-pressed="true">Tudo</button>
+        <button type="button" class="pilula" data-tipo="mensagem" aria-pressed="false">Mensagens</button>
+        <button type="button" class="pilula" data-tipo="resposta" aria-pressed="false">Respostas</button>
+        <button type="button" class="pilula" data-tipo="equipe" aria-pressed="false">Equipe</button>
+        <button type="button" class="pilula" data-tipo="visita" aria-pressed="false">Visitas</button>
+        <button type="button" class="pilula" data-tipo="post" aria-pressed="false">Posts</button>
+        <button type="button" class="pilula" data-tipo="chamado" aria-pressed="false">Chamados</button>
+        <button type="button" class="pilula" data-tipo="erro" aria-pressed="false">Erros</button>
+      </div>
+      <ol class="linha-do-tempo" id="lista-eventos"></ol>
+      <button type="button" class="botao" id="mais-eventos" hidden>Ver eventos mais antigos</button>
     </section>
 
     <section id="aba-chamados" class="aba aba-conversas" data-detalhe="nao" hidden>
@@ -135,18 +162,23 @@
         </div>
       </header>
       <div class="pilulas pilulas-grandes" id="posts-paginas" aria-label="Página"></div>
-      <div class="posts-grade">
-        <section class="bloco">
+      <div class="posts-grade" id="posts-grade">
+        <section class="bloco" id="bloco-fila">
           <div class="bloco-topo">
-            <h2>Fila desta Página</h2>
+            <h2>Próximos posts</h2>
             <button type="button" class="botao" id="atualizar-catalogo">Atualizar catálogo</button>
           </div>
           <p class="mudo pequeno" id="catalogo-status"></p>
           <ol class="fila" id="fila"></ol>
         </section>
         <section class="bloco">
-          <div class="bloco-topo"><h2>Últimos posts</h2></div>
-          <ol class="publicados" id="publicados"></ol>
+          <div class="bloco-topo">
+            <h2>Postagens na Página</h2>
+            <button type="button" class="botao botao-pequeno" id="atualizar-postagens">Atualizar</button>
+          </div>
+          <p class="mudo pequeno" id="postagens-status"></p>
+          <ol class="publicados" id="postagens"></ol>
+          <div id="falhas-posts"></div>
         </section>
       </div>
     </section>
@@ -162,10 +194,15 @@
           <input type="month" id="mes" class="campo campo-curto" aria-label="Mês">
         </div>
       </header>
+      <div class="cotacao" id="cotacao"></div>
       <div class="custos-grade">
         <section class="conta" aria-label="Conta do mês" id="conta"></section>
         <section class="indicadores" id="indicadores"></section>
       </div>
+      <section class="bloco custos-clientes" id="bloco-por-agente">
+        <div class="bloco-topo"><h2>Por cliente</h2></div>
+        <div class="tabela-rolagem"><table id="por-agente"></table></div>
+      </section>
       <div class="custos-grade custos-tabelas">
         <section class="bloco"><div class="bloco-topo"><h2>Por modelo</h2></div><div class="tabela-rolagem"><table id="por-modelo"></table></div></section>
         <section class="bloco"><div class="bloco-topo"><h2>Por dia</h2></div><div class="tabela-rolagem"><table id="por-dia"></table></div></section>

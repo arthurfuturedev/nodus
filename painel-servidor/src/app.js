@@ -84,19 +84,28 @@ const agentePublico = (a) => ({
   id: a.id,
   nome: a.nome,
   cliente: a.cliente,
-  canais: a.canais.map(({ id, nome, tipo }) => ({ id, nome, tipo })),
+  numero: a.numero,
+  canais: a.canais.map(({ id, nome, tipo, numero }) => ({ id, nome, tipo, numero })),
   temPosts: a.posts.ativo,
+  temPaginas: a.canais.some((c) => c.tipo === 'messenger'),
   posts: a.posts.ativo ? { horario: a.posts.horario, dias: a.posts.dias, fuso: a.posts.fuso, semSabado: a.posts.semSabado } : null,
-  marca: a.marca,
 });
+
+const trecho = (t, n = 90) => {
+  const limpo = String(t || '').replace(/\s+/g, ' ').trim();
+  return limpo.length > n ? `${limpo.slice(0, n - 1)}…` : limpo;
+};
 
 const usuarioPublico = (u) => ({ id: u.id, nome: u.nome, email: u.email, papel: u.papel, dono: !!u.dono });
 
 const CATEGORIAS = { problema: 'Problema no agente', alteracao: 'Pedido de alteração', duvida: 'Dúvida', financeiro: 'Financeiro' };
 const STATUS = ['aberto', 'andamento', 'resolvido'];
 
-export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fetch }) {
+export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, evento = () => {}, fetchImpl = fetch }) {
   const agentes = new Map(config.agentes.map((a) => [a.id, a]));
+  const cachePostsDaPagina = new Map();
+  const nomeDoContato = (c) => c.contato_nome || (c.canal === 'whatsapp' ? `+${c.contato_id}` : 'um contato');
+  const nomeDoAgente = (id) => agentes.get(id)?.nome || 'O agente';
   const limitador = criarLimitador();
   const ouvintes = new Set();
 
@@ -147,6 +156,7 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
       ...c,
       agente_nome: a?.nome || c.agente_id,
       cliente: a?.cliente || '',
+      numero: a?.numero || '',
       categoria_nome: CATEGORIAS[c.categoria],
       novo: lado(usuario) === 'nodus' ? c.novo_para_nodus : c.novo_para_cliente,
     };
@@ -188,7 +198,15 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
 
   function conversaCompleta(c, agora = Date.now()) {
     const canal = meta.dadosDoCanal(c.pagina_id);
-    return { ...c, pagina_nome: canal?.nome || c.pagina_id, agente_nome: agentes.get(c.agente_id)?.nome || c.agente_id, janela: janelaDaConversa(c, agora) };
+    const a = agentes.get(c.agente_id);
+    return {
+      ...c,
+      pagina_nome: canal?.nome || c.pagina_id,
+      agente_nome: a?.nome || c.agente_id,
+      cliente: a?.cliente || '',
+      numero: canal?.numero || a?.numero || '',
+      janela: janelaDaConversa(c, agora),
+    };
   }
 
   async function nomearSePreciso(conversa) {
@@ -205,8 +223,10 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
   }
 
   function registrarUsoDaConversa(conversa, modelo, usage) {
-    if (!usage) return;
-    repo.registrarUso({ agente_id: conversa.agente_id, tipo: 'conversa', conversa_id: conversa.id, modelo: modelo || null, ...lerUso(usage), custo_usd: custoUsd(modelo, usage) });
+    if (!usage) return null;
+    const custo = custoUsd(modelo, usage);
+    repo.registrarUso({ agente_id: conversa.agente_id, tipo: 'conversa', conversa_id: conversa.id, modelo: modelo || null, ...lerUso(usage), custo_usd: custo });
+    return custo;
   }
 
   function conversaDoN8n(corpo) {
@@ -237,10 +257,15 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
       // A equipe assumiu e sumiu por mais de PAUSA_HORAS? O agente volta a responder.
       if (!conversa.agente_ativo && config.pausaHoras > 0 && conversa.pausado_em && agora - conversa.pausado_em > config.pausaHoras * HORA) {
         conversa = repo.definirAgente(conversa.id, true, agora);
+        evento({ agente_id: conversa.agente_id, tipo: 'pausa', conversa_id: conversa.id, texto: `${nomeDoAgente(conversa.agente_id)} voltou a atender ${nomeDoContato(conversa)} sozinho: ${config.pausaHoras} h sem resposta da equipe.` });
       }
       const id = repo.registrarMensagem({ conversa_id: conversa.id, autor: 'cliente', texto: mensagem, mid: corpo.mid || null }, agora);
       if (id === null) return { conversa_id: conversa.id, duplicada: true, agente_deve_responder: false, historico: [] };
       avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      evento({ agente_id: conversa.agente_id, tipo: 'mensagem', conversa_id: conversa.id, texto: `${nomeDoContato(conversa)} escreveu: "${trecho(mensagem)}"` });
+      if (!conversa.agente_ativo) {
+        evento({ agente_id: conversa.agente_id, tipo: 'silencio', conversa_id: conversa.id, texto: `${nomeDoAgente(conversa.agente_id)} não respondeu ${nomeDoContato(conversa)}: a equipe está atendendo.` });
+      }
       nomearSePreciso(conversa);
       return { conversa_id: conversa.id, agente_id: conversa.agente_id, duplicada: false, agente_deve_responder: conversa.agente_ativo, historico: historicoParaClaude(repo.mensagens(conversa.id, 40)) };
     },
@@ -249,25 +274,40 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
     'POST /api/n8n/responder': async ({ corpo }) => {
       const conversa = conversaDoN8n(corpo);
       const resposta = texto(corpo.texto, 'texto', { max: 6000 });
-      registrarUsoDaConversa(conversa, corpo.modelo, corpo.uso);
-      if (!conversa.agente_ativo) return { enviado: false, motivo: 'A equipe assumiu esta conversa.', conversa_id: conversa.id };
-      if (!janelaDaConversa(conversa).aberta) return { enviado: false, motivo: 'Fora da janela de 24 horas.', conversa_id: conversa.id };
+      const custo = registrarUsoDaConversa(conversa, corpo.modelo, corpo.uso);
+      const quem = nomeDoAgente(conversa.agente_id);
+      if (!conversa.agente_ativo) {
+        evento({ agente_id: conversa.agente_id, tipo: 'silencio', conversa_id: conversa.id, custo_usd: custo, texto: `${quem} ia responder ${nomeDoContato(conversa)}, mas a equipe assumiu a conversa antes. Não foi enviado.` });
+        return { enviado: false, motivo: 'A equipe assumiu esta conversa.', conversa_id: conversa.id };
+      }
+      if (!janelaDaConversa(conversa).aberta) {
+        evento({ agente_id: conversa.agente_id, tipo: 'erro', nivel: 'aviso', conversa_id: conversa.id, texto: `${quem} não pôde responder ${nomeDoContato(conversa)}: passaram 24 h da última mensagem dele.` });
+        return { enviado: false, motivo: 'Fora da janela de 24 horas.', conversa_id: conversa.id };
+      }
       const mids = [];
-      for (const parte of dividirResposta(resposta, corpo.dividir !== false)) {
-        const r = await meta.enviarMensagem({ pagina_id: conversa.pagina_id, contato_id: conversa.contato_id, texto: parte });
-        repo.registrarMensagem({ conversa_id: conversa.id, autor: 'agente', texto: parte, mid: r.mid });
-        mids.push(r.mid);
+      try {
+        for (const parte of dividirResposta(resposta, corpo.dividir !== false)) {
+          const r = await meta.enviarMensagem({ pagina_id: conversa.pagina_id, contato_id: conversa.contato_id, texto: parte });
+          repo.registrarMensagem({ conversa_id: conversa.id, autor: 'agente', texto: parte, mid: r.mid });
+          mids.push(r.mid);
+        }
+      } catch (e) {
+        evento({ agente_id: conversa.agente_id, tipo: 'erro', nivel: 'erro', conversa_id: conversa.id, texto: `A resposta de ${quem} para ${nomeDoContato(conversa)} não saiu: ${e.message}` });
+        throw e;
       }
       avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      evento({ agente_id: conversa.agente_id, tipo: 'resposta', conversa_id: conversa.id, custo_usd: custo, texto: `${quem} respondeu ${nomeDoContato(conversa)}: "${trecho(resposta)}"` });
       return { enviado: true, mids, conversa_id: conversa.id };
     },
 
     // Para fluxos que já enviam a resposta sozinhos: só registra no painel.
     'POST /api/n8n/resposta-enviada': async ({ corpo }) => {
       const conversa = conversaDoN8n(corpo);
-      repo.registrarMensagem({ conversa_id: conversa.id, autor: 'agente', texto: texto(corpo.texto, 'texto'), mid: corpo.mid || null });
-      registrarUsoDaConversa(conversa, corpo.modelo, corpo.uso);
+      const resposta = texto(corpo.texto, 'texto');
+      repo.registrarMensagem({ conversa_id: conversa.id, autor: 'agente', texto: resposta, mid: corpo.mid || null });
+      const custo = registrarUsoDaConversa(conversa, corpo.modelo, corpo.uso);
       avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      evento({ agente_id: conversa.agente_id, tipo: 'resposta', conversa_id: conversa.id, custo_usd: custo, texto: `${nomeDoAgente(conversa.agente_id)} respondeu ${nomeDoContato(conversa)}: "${trecho(resposta)}"` });
       return { ok: true, conversa_id: conversa.id };
     },
 
@@ -275,8 +315,21 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
     'POST /api/n8n/eco': async ({ corpo }) => {
       const conversa = conversaDoN8n(corpo);
       const id = repo.registrarMensagem({ conversa_id: conversa.id, autor: 'equipe', texto: texto(corpo.texto, 'texto'), mid: corpo.mid || null });
-      if (id !== null) avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      if (id !== null) {
+        avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+        evento({ agente_id: conversa.agente_id, tipo: 'equipe', conversa_id: conversa.id, texto: `A equipe respondeu ${nomeDoContato(conversa)} pelo app da Meta. ${nomeDoAgente(conversa.agente_id)} pausou nessa conversa.` });
+      }
       return { ok: true, conversa_id: conversa.id };
+    },
+
+    // O fluxo do n8n conta o que fez: visita agendada, resumo enviado no WhatsApp, etc.
+    'POST /api/n8n/evento': async ({ corpo }) => {
+      const conversa = corpo.conversa_id ? repo.conversaPorId(corpo.conversa_id) : null;
+      const agente_id = corpo.agente_id || conversa?.agente_id || meta.agenteDoCanal(corpo.pagina_id);
+      if (!agente_id || !agentes.has(agente_id)) throw new ErroHttp(400, 'Diga de qual agente é o evento (agente_id, pagina_id ou conversa_id).');
+      const tipo = ['visita', 'resumo', 'erro', 'outro'].includes(corpo.tipo) ? corpo.tipo : 'outro';
+      evento({ agente_id, tipo, nivel: tipo === 'erro' ? 'erro' : 'info', conversa_id: conversa?.id || null, texto: texto(corpo.texto, 'texto', { max: 600 }) });
+      return { ok: true };
     },
 
     'POST /api/n8n/uso': async ({ corpo }) => {
@@ -337,6 +390,7 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
       const r = await meta.enviarMensagem({ pagina_id: c.pagina_id, contato_id: c.contato_id, texto: mensagem, humanAgent });
       repo.registrarMensagem({ conversa_id: c.id, autor: 'equipe', texto: mensagem, mid: r.mid, usuario_id: usuario.id });
       avisar('conversa', { agente_id: c.agente_id, id: c.id });
+      evento({ agente_id: c.agente_id, tipo: 'equipe', conversa_id: c.id, texto: `${usuario.nome} respondeu ${nomeDoContato(c)} pelo painel.${c.agente_ativo ? ` ${nomeDoAgente(c.agente_id)} pausou nessa conversa.` : ''}` });
       return { ok: true, conversa: conversaCompleta(repo.conversaPorId(c.id)) };
     },
 
@@ -344,6 +398,12 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
       const c = exigirConversa(usuario, params.id);
       const atualizada = repo.definirAgente(c.id, corpo.ativo === true);
       avisar('conversa', { agente_id: c.agente_id, id: c.id });
+      evento({
+        agente_id: c.agente_id,
+        tipo: 'pausa',
+        conversa_id: c.id,
+        texto: corpo.ativo === true ? `${usuario.nome} devolveu a conversa com ${nomeDoContato(c)} para ${nomeDoAgente(c.agente_id)}.` : `${usuario.nome} assumiu a conversa com ${nomeDoContato(c)}.`,
+      });
       return { conversa: conversaCompleta(atualizada) };
     },
 
@@ -365,6 +425,35 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
         pontos,
         motivos,
       }));
+    },
+
+    'GET /api/atividade': async ({ usuario, url }) => {
+      const agente_id = url.searchParams.get('agente_id');
+      const lista = agente_id ? [exigirAgente(usuario, agente_id).id] : usuario.agentes;
+      const tipo = url.searchParams.get('tipo') || undefined;
+      const souNodus = usuario.papel === 'nodus';
+      const itens = repo
+        .listarEventos({ agentes: lista, tipo, antes: url.searchParams.get('antes') || undefined, limite: 80, incluirSemAgente: souNodus && !agente_id })
+        .map((e) => ({ ...e, agente_nome: agentes.get(e.agente_id)?.nome || '', cliente: agentes.get(e.agente_id)?.cliente || '', custo_usd: souNodus ? e.custo_usd : null }));
+      const hoje = new Date();
+      const inicioDoDia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()).getTime();
+      const contagem = Object.fromEntries(repo.contarEventos({ agentes: lista, desde: Date.now() - 24 * HORA, incluirSemAgente: souNodus && !agente_id }).map((x) => [x.tipo, x.n]));
+      return { itens, ultimas24h: contagem, inicioDoDia };
+    },
+
+    'GET /api/posts/pagina': async ({ usuario, url }) => {
+      const agente = exigirAgente(usuario, url.searchParams.get('agente_id'));
+      const pagina_id = url.searchParams.get('pagina_id');
+      if (!agente.canais.some((c) => c.id === pagina_id && c.tipo === 'messenger')) throw new ErroHttp(400, 'Escolha uma Página deste agente.');
+      const chave = `${agente.id}:${pagina_id}`;
+      const guardado = cachePostsDaPagina.get(chave);
+      let lista = guardado && Date.now() - guardado.em < 5 * 60 * 1000 ? guardado.lista : null;
+      if (!lista || url.searchParams.get('atualizar') === '1') {
+        lista = await meta.postsDaPagina({ pagina_id, limite: 25 });
+        cachePostsDaPagina.set(chave, { em: Date.now(), lista });
+      }
+      const doPainel = new Set(repo.ultimosPosts(agente.id, 200).map((p) => p.fb_post_id).filter(Boolean));
+      return lista.map((p) => ({ ...p, do_painel: doPainel.has(p.id) }));
     },
 
     'GET /api/posts': async ({ usuario, url }) => {
@@ -425,7 +514,21 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
       exigirNodus(usuario);
       const agente_id = url.searchParams.get('agente_id');
       const lista = agente_id ? [exigirAgente(usuario, agente_id)] : [...agentes.values()];
-      return resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, mes: url.searchParams.get('mes') });
+      return resumoDoMes({
+        repo,
+        config,
+        agentes: lista,
+        totalDeAgentes: agentes.size,
+        mes: url.searchParams.get('mes'),
+        cambio: atualizacoes?.cambio() || { dolar: config.custos.dolar, iof: config.custos.iof, fonte: 'valor fixo do .env', em: null },
+        custoReal: atualizacoes?.custoReal() || null,
+      });
+    },
+
+    'POST /api/custos/atualizar': async ({ usuario }) => {
+      exigirNodus(usuario);
+      await Promise.all([atualizacoes?.atualizarDolar(), atualizacoes?.atualizarCustoReal()]);
+      return { ok: true };
     },
 
     'GET /api/chamados': async ({ usuario, url }) => {
@@ -449,6 +552,7 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
       });
       const chamado = repo.chamado(id);
       avisar('chamado', { agente_id: agente.id, id });
+      evento({ agente_id: agente.id, tipo: 'chamado', chamado_id: id, nivel: chamado.urgente ? 'aviso' : 'info', texto: `${usuario.nome} abriu o chamado "${chamado.assunto}"${chamado.urgente ? ' (urgente)' : ''}.` });
       if (lado(usuario) === 'cliente') avisarEquipe('novo', chamado, textoChamado, usuario.nome);
       return chamadoCompleto(chamado, usuario);
     },
@@ -475,6 +579,7 @@ export function criarApp({ config, repo, meta, posts, agendador, fetchImpl = fet
       if (lado(usuario) === 'cliente' && corpo.status !== 'resolvido') throw new ErroHttp(403, 'O cliente só pode encerrar o chamado. Para reabrir, é só mandar uma mensagem nele.');
       repo.statusDoChamado(c.id, corpo.status, lado(usuario) === 'nodus');
       avisar('chamado', { agente_id: c.agente_id, id: c.id });
+      evento({ agente_id: c.agente_id, tipo: 'chamado', chamado_id: c.id, texto: `${usuario.nome} marcou o chamado "${c.assunto}" como ${{ aberto: 'aberto', andamento: 'em andamento', resolvido: 'resolvido' }[corpo.status]}.` });
       return { chamado: chamadoCompleto(repo.chamado(c.id), usuario) };
     },
 

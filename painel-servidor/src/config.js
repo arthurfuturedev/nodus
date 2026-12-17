@@ -21,16 +21,6 @@ const PADRAO_POSTS = {
   modelo: 'claude-haiku-5-5',
 };
 
-/** Identidade visual do cliente no painel dele: nome, cor de destaque e logo (opcionais). */
-function lerMarca(marca, id) {
-  if (!marca) return null;
-  const cor = String(marca.cor || '').trim();
-  if (cor && !/^#[0-9a-fA-F]{6}$/.test(cor)) throw new Error(`${id}: "marca.cor" precisa ser uma cor como #1E6FD9.`);
-  const logo = String(marca.logo || '').trim();
-  if (logo && !/^https:\/\//.test(logo)) throw new Error(`${id}: "marca.logo" precisa ser um endereço https://.`);
-  return { nome: String(marca.nome || ''), cor: cor.toLowerCase() || null, logo: logo || null };
-}
-
 /** Valida e completa a lista de agentes. Lança erro com a explicação do que está errado. */
 export function normalizarAgentes(lista) {
   if (!Array.isArray(lista)) throw new Error('agentes.json precisa ser uma lista [ ... ].');
@@ -47,7 +37,14 @@ export function normalizarAgentes(lista) {
       const chave = String(c.id);
       if (canais.has(chave)) throw new Error(`O canal ${chave} está em mais de um agente.`);
       canais.add(chave);
-      return { tipo: c.tipo, id: chave, nome: String(c.nome || chave), token: c.token ? String(c.token) : '', creci: c.creci ? String(c.creci) : '' };
+      return {
+        tipo: c.tipo,
+        id: chave,
+        nome: String(c.nome || chave),
+        numero: c.numero ? String(c.numero) : '',
+        token: c.token ? String(c.token) : '',
+        creci: c.creci ? String(c.creci) : '',
+      };
     });
     const posts = { ...PADRAO_POSTS, ...(a.posts || {}) };
     posts.dias = (posts.dias || []).map(Number).filter((d) => d >= 0 && d <= 6 && !(posts.semSabado && d === 6));
@@ -59,9 +56,10 @@ export function normalizarAgentes(lista) {
       nome: String(a.nome || a.id),
       cliente: String(a.cliente || ''),
       assinatura: numero(a.assinatura, 0),
+      numero: a.numero ? String(a.numero) : '',
+      workspace: a.workspace ? String(a.workspace) : '',
       canais: canaisDoAgente,
       posts,
-      marca: lerMarca(a.marca, a.id),
     };
   });
 }
@@ -85,6 +83,7 @@ export function carregarConfig() {
     adminSenha: env.ADMIN_SENHA || '',
     n8nChave: env.N8N_API_KEY || '',
     anthropicChave: env.ANTHROPIC_API_KEY || '',
+    anthropicAdminChave: env.ANTHROPIC_ADMIN_KEY || '',
     graphVersao: env.GRAPH_VERSAO || 'v26.0',
     humanAgentAprovado: env.HUMAN_AGENT_APROVADO === 'true',
     pausaHoras: numero(env.PAUSA_HORAS, 12),

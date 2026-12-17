@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { after, before, test } from 'node:test';
 import { criarAgendador } from '../src/agendador.js';
+import { criarAtualizacoes, criarRegistroDeEventos } from '../src/atualizacoes.js';
 import { criarApp } from '../src/app.js';
 import { hashSenha } from '../src/auth.js';
 import { normalizarAgentes } from '../src/config.js';
@@ -17,6 +18,7 @@ const sitemap = fs.readFileSync(new URL('./fixture-sitemap.xml', import.meta.url
 const config = {
   n8nChave: 'chave-n8n-de-teste-com-24-chars',
   anthropicChave: 'sk-teste',
+  anthropicAdminChave: 'sk-ant-admin01-teste',
   graphVersao: 'v26.0',
   humanAgentAprovado: false,
   pausaHoras: 12,
@@ -35,9 +37,9 @@ const config = {
         { tipo: 'messenger', id: '222', nome: 'Eliel', token: 'tok-eliel', creci: '22222-F' },
       ],
       posts: { ativo: true, site: 'https://ednatellesimoveis.com.br', sobre: 'corretores da Edna Telles Imóveis', fuso: 'America/Cuiaba', semSabado: true, fotos: 4 },
-      marca: { nome: 'Edna Telles Imóveis', cor: '#1E6FD9', logo: 'https://ednatellesimoveis.com.br/logo.png' },
+      numero: '5565996461328',
     },
-    { id: 'delivery', nome: 'Ana', cliente: 'Restaurante de teste', assinatura: 400, canais: [{ tipo: 'whatsapp', id: '999', nome: 'WhatsApp', token: 'tok-wa' }] },
+    { id: 'delivery', nome: 'Ana', cliente: 'Restaurante de teste', assinatura: 400, workspace: 'wrkspc_delivery', canais: [{ tipo: 'whatsapp', id: '999', nome: 'WhatsApp', numero: '5565999990001', token: 'tok-wa' }] },
   ]),
 };
 
@@ -50,6 +52,17 @@ async function fetchFalso(url, init = {}) {
   if (u.endsWith('/sitemap.xml')) return resposta(sitemap);
   if (u.includes('/imovel/')) return resposta(htmlImovel.replace('"reference": "410"', `"reference": "${u.split('/').pop()}"`));
   if (u === 'https://n8n.exemplo/webhook/chamados') return resposta({ ok: true });
+  if (u.startsWith('https://economia.awesomeapi.com.br/')) return resposta({ USDBRL: { bid: '5.70', ask: '5.71' } });
+  if (u.startsWith('https://api.anthropic.com/v1/organizations/cost_report')) {
+    // 250 centavos no workspace do delivery e 1.000 no padrão: US$ 12,50 no total.
+    return resposta({ data: [{ starting_at: 'x', ending_at: 'y', results: [{ amount: '250', currency: 'USD', workspace_id: 'wrkspc_delivery' }, { amount: '1000', currency: 'USD', workspace_id: null }] }], has_more: false, next_page: null });
+  }
+  if (u.includes('/published_posts')) {
+    return resposta({ data: [
+      { id: '111_999', message: 'Casa no Parque do Bosque', created_time: '2026-12-16T14:00:00+0000', permalink_url: 'https://facebook.com/111_999', full_picture: 'https://x/f.jpg', reactions: { summary: { total_count: 12 } }, comments: { summary: { total_count: 3 } }, shares: { count: 2 } },
+      { id: '111_500', message: 'Post feito na mão pelo Keni', created_time: '2026-12-10T10:00:00+0000', permalink_url: 'https://facebook.com/111_500' },
+    ] });
+  }
   if (u.startsWith('https://api.anthropic.com/')) {
     return resposta({ model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'Casa pronta para morar no Parque do Bosque, aceita Minha Casa Minha Vida. Chama no Messenger.' }], usage: { input_tokens: 900, output_tokens: 120 } });
   }
@@ -67,6 +80,7 @@ let servidor;
 let base;
 let repo;
 let agendador;
+let atualizacoes;
 const tokens = {};
 
 before(async () => {
@@ -76,9 +90,13 @@ before(async () => {
   repo.criarUsuario({ nome: 'Lia', email: 'lia@nodus.com', senha_hash: hashSenha('senha-da-lia-123'), papel: 'nodus' });
   repo.criarUsuario({ nome: 'Edna', email: 'edna@imob.com', senha_hash: hashSenha('senha-da-edna'), papel: 'cliente', agentes: ['telles'] });
   const meta = criarMeta({ graphVersao: config.graphVersao, agentes: config.agentes, fetchImpl: fetchFalso });
-  const posts = criarPosts({ config, repo, meta, fetchImpl: fetchFalso });
-  agendador = criarAgendador({ config, repo, posts, log: {}, opcoesCatalogo: { fetchImpl: fetchFalso, pausaMs: 0 } });
-  const app = criarApp({ config, repo, meta, posts, agendador, fetchImpl: fetchFalso });
+  let avisarApp = () => {};
+  const evento = criarRegistroDeEventos({ repo, avisar: (e, d) => avisarApp(e, d) });
+  atualizacoes = criarAtualizacoes({ config, repo, fetchImpl: fetchFalso, log: {} });
+  const posts = criarPosts({ config, repo, meta, evento, fetchImpl: fetchFalso });
+  agendador = criarAgendador({ config, repo, posts, evento, log: {}, opcoesCatalogo: { fetchImpl: fetchFalso, pausaMs: 0 } });
+  const app = criarApp({ config, repo, meta, posts, agendador, atualizacoes, evento, fetchImpl: fetchFalso });
+  avisarApp = app.avisar;
   servidor = http.createServer((req, res) => app.lidar(req, res));
   await new Promise((ok) => servidor.listen(0, ok));
   base = `http://127.0.0.1:${servidor.address().port}`;
@@ -118,7 +136,7 @@ test('login por e-mail e senha, com token', async () => {
   assert.ok(!JSON.stringify(eu.dados).includes('tok-'), 'tokens da Meta nunca vão para a tela');
   const edna = await pedir('/api/eu', { quem: 'edna' });
   assert.deepEqual(edna.dados.agentes.map((a) => a.id), ['telles']);
-  assert.equal(edna.dados.agentes[0].marca.cor, '#1e6fd9');
+  assert.equal(edna.dados.agentes[0].numero, '5565996461328');
   assert.equal(eu.dados.usuario.dono, true);
 });
 
@@ -159,6 +177,8 @@ test('cliente escreve no Messenger: conversa nasce no agente certo', async () =>
   assert.equal(lista.dados[0].contato_nome, 'Maria Souza');
   assert.equal(lista.dados[0].agente_nome, 'Telles');
   assert.equal(lista.dados[0].pagina_nome, 'Keni');
+  assert.equal(lista.dados[0].cliente, 'Edna Telles Imóveis');
+  assert.equal(lista.dados[0].numero, '5565996461328', 'Página sem número usa o número do agente');
 });
 
 test('WhatsApp: outro agente, resposta pela Cloud API', async () => {
@@ -307,6 +327,57 @@ test('chamados: cliente abre, equipe é avisada e responde, cliente encerra e re
   const detalhe = await pedir(`/api/chamados/${id}`, { quem: 'edna' });
   assert.equal(detalhe.dados.chamado.status, 'aberto', 'mensagem do cliente reabre');
   assert.deepEqual(detalhe.dados.mensagens.map((m) => [m.lado, m.usuario_nome]), [['cliente', 'Edna'], ['nodus', 'Arthur'], ['cliente', 'Edna']]);
+});
+
+test('eventos: o que o agente fez aparece na aba, com custo só para a Nodus', async () => {
+  const r = await n8n('/api/n8n/evento', { pagina_id: '111', tipo: 'visita', texto: 'Visita agendada: Maria, sexta às 9h com a Edna.' });
+  assert.equal(r.status, 200);
+  const nodus = await pedir('/api/atividade?agente_id=telles', { quem: 'arthur' });
+  const tipos = nodus.dados.itens.map((e) => e.tipo);
+  for (const t of ['mensagem', 'resposta', 'equipe', 'silencio', 'pausa', 'visita', 'chamado']) assert.ok(tipos.includes(t), `falta evento ${t}`);
+  assert.ok(nodus.dados.itens.find((e) => e.tipo === 'resposta' && e.custo_usd > 0), 'Nodus vê o custo da resposta');
+  assert.equal(nodus.dados.ultimas24h.visita, 1);
+  const cliente = await pedir('/api/atividade', { quem: 'edna' });
+  assert.ok(cliente.dados.itens.every((e) => e.agente_id === 'telles' && e.custo_usd === null), 'cliente vê só o agente dele e sem custo');
+  const pagina = await pedir(`/api/atividade?antes=${nodus.dados.itens.at(-1).id}&agente_id=telles`, { quem: 'arthur' });
+  assert.ok(pagina.dados.itens.every((e) => e.id < nodus.dados.itens.at(-1).id), 'paginação por id');
+});
+
+test('postagens reais da Página, marcando as feitas pelo painel', async () => {
+  const r = await pedir('/api/posts/pagina?agente_id=telles&pagina_id=111', { quem: 'edna' });
+  assert.equal(r.status, 200);
+  assert.equal(r.dados.length, 2);
+  const [a, b] = r.dados;
+  assert.equal(a.reacoes, 12);
+  assert.equal(a.comentarios, 3);
+  assert.equal(a.compartilhamentos, 2);
+  assert.equal(b.reacoes, 0);
+  const chamada = chamadas.filter((c) => c.url.includes('/111/published_posts')).pop();
+  assert.equal(chamada.auth, 'Bearer tok-keni');
+  if (a.do_painel !== undefined) assert.equal(typeof a.do_painel, 'boolean');
+  assert.equal((await pedir('/api/posts/pagina?agente_id=telles&pagina_id=999', { quem: 'arthur' })).status, 400);
+});
+
+test('custos com dólar do dia e valor real cobrado pela Anthropic', async () => {
+  await atualizacoes.atualizarDolar();
+  await atualizacoes.atualizarCustoReal(Date.UTC(2026, 11, 17, 15));
+  const todos = await pedir('/api/custos?mes=2026-12', { quem: 'arthur' });
+  assert.equal(todos.dados.cambio.dolar, 5.71);
+  assert.match(todos.dados.cambio.fonte, /AwesomeAPI/);
+  assert.equal(todos.dados.real.usd, 12.5);
+  assert.ok(Math.abs(todos.dados.real.reais - 12.5 * 5.71 * 1.035) < 1e-9);
+  assert.equal(todos.dados.ia.fonteDaProjecao, 'real');
+  // 16 dias completos até ontem: projeção = 12,5 / 16 * 31
+  assert.ok(Math.abs(todos.dados.real.projecao - (12.5 / 16) * 31 * 5.71 * 1.035) < 1e-6);
+  assert.equal(todos.dados.porAgente.length, 2);
+  const delivery = await pedir('/api/custos?mes=2026-12&agente_id=delivery', { quem: 'arthur' });
+  assert.equal(delivery.dados.real.usd, 2.5, 'workspace do cliente');
+  const telles = await pedir('/api/custos?mes=2026-12&agente_id=telles', { quem: 'arthur' });
+  assert.equal(telles.dados.real, null, 'sem workspace próprio, o real por cliente não existe');
+  assert.equal(telles.dados.ia.fonteDaProjecao, 'estimado');
+  const chamada = chamadas.filter((c) => c.url.includes('cost_report')).pop();
+  assert.match(chamada.url, /starting_at=2026-12-01T00%3A00%3A00\.000Z/);
+  assert.match(chamada.url, /ending_at=2026-12-17T00%3A00%3A00\.000Z/);
 });
 
 test('sair encerra a sessão', async () => {

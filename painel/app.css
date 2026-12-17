@@ -135,7 +135,7 @@ textarea.campo { resize: vertical; line-height: 1.5; }
 .item-hora { color: var(--mudo); font-size: 12px; }
 .item-previa { grid-column: 1; color: var(--mudo); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-conversa.nao-lida .item-previa { color: var(--texto); }
-.item-lado { grid-column: 2; grid-row: 2; display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.item-lado { grid-column: 2; display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .ponto { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .ponto-telles { background: var(--sinal); }
 .ponto-voce { background: var(--violeta); }
@@ -322,8 +322,11 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* ---------- Marca do cliente ---------- */
-.trilho-marca img { width: 44px; height: 44px; object-fit: contain; border-radius: 10px; background: #fff; padding: 4px; }
+/* ---------- Identificação: número da API e empresa ---------- */
+.ident { display: block; font-size: 12px; color: var(--mudo); letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
+.ident b { color: var(--texto); font-weight: 600; }
+.item-conversa .ident { grid-column: 1 / -1; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversa-topo .ident { margin-bottom: 6px; font-size: 13px; }
 .faixa-demo-acoes { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 
 /* ---------- Chamados ---------- */
@@ -338,3 +341,44 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .chamado-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .chamado-status select.campo { width: auto; padding-top: 6px; padding-bottom: 6px; }
 .msg-equipe-nodus .msg-autor { color: var(--violeta); }
+
+/* ---------- Eventos ---------- */
+.resumo-24h { display: flex; gap: 10px; flex-wrap: wrap; margin: -6px 0 16px; }
+.numero-24h { display: grid; gap: 2px; min-width: 120px; padding: 12px 14px; border-radius: 12px; background: var(--painel); border: 1px solid var(--linha); }
+.numero-24h b { font: 600 22px/1.1 var(--disp); font-variant-numeric: tabular-nums; }
+.numero-24h span { color: var(--mudo); font-size: 12px; }
+#filtro-eventos { margin-bottom: 14px; }
+.linha-do-tempo { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 0; max-width: 980px; }
+.evento { display: grid; grid-template-columns: 64px 14px 1fr; gap: 0 12px; padding: 10px 0; border-bottom: 1px solid var(--linha); }
+.evento-hora { color: var(--mudo); font-size: 13px; font-variant-numeric: tabular-nums; padding-top: 1px; text-align: right; }
+.evento-ponto { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--mudo); }
+.evento-corpo { display: grid; gap: 3px; min-width: 0; }
+.evento-texto { overflow-wrap: anywhere; }
+.evento-rodape { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--mudo); }
+.evento-rodape a { color: var(--mudo); }
+.evento-dia { padding: 18px 0 6px 76px; color: var(--mudo); font-size: 12px; border-bottom: 1px solid var(--linha); }
+.ev-mensagem .evento-ponto { background: var(--texto); }
+.ev-resposta .evento-ponto { background: var(--sinal); }
+.ev-equipe .evento-ponto, .ev-pausa .evento-ponto { background: var(--violeta); }
+.ev-silencio .evento-ponto { background: transparent; border: 2px solid var(--violeta); }
+.ev-visita .evento-ponto, .ev-post .evento-ponto, .ev-catalogo .evento-ponto { background: var(--ok); }
+.ev-chamado .evento-ponto { background: var(--alerta); }
+.ev-erro .evento-ponto { background: var(--erro); }
+.nivel-erro .evento-texto { color: var(--erro); }
+.nivel-aviso .evento-texto { color: var(--alerta); }
+
+/* ---------- Postagens da Página ---------- */
+.posts-grade.so-pagina { grid-template-columns: minmax(0, 760px); }
+.postagem { display: grid; grid-template-columns: 84px 1fr; gap: 12px; padding: 10px; border-radius: 12px; background: var(--painel2); }
+.postagem-foto { width: 84px; height: 84px; border-radius: 8px; object-fit: cover; background: var(--painel3); }
+.postagem-corpo { min-width: 0; display: grid; gap: 4px; align-content: start; }
+.postagem-texto { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; }
+.postagem-numeros { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--mudo); }
+.selo-painel { background: color-mix(in srgb, var(--sinal) 16%, transparent); color: var(--sinal); }
+
+/* ---------- Custos: cotação e clientes ---------- */
+.cotacao { display: flex; gap: 10px 18px; align-items: center; flex-wrap: wrap; margin: -6px 0 16px; padding: 10px 14px; border-radius: 12px; background: var(--painel); border: 1px solid var(--linha); font-size: 14px; }
+.cotacao b { font-variant-numeric: tabular-nums; }
+.cotacao .botao { margin-left: auto; }
+.custos-clientes { margin-top: 16px; }
+.real-badge { font-size: 12px; color: var(--ok); }
