@@ -38,7 +38,9 @@ O instalador:
 4. sobe o painel com Docker;
 5. pergunta o e-mail do Arthur e do Keni e cria as duas contas de dono, mostrando a senha provisória de cada um.
 
-Rodar de novo atualiza o código e mantém tudo o que já existe. No fim ele mostra o que falta: pôr os tokens no `agentes.json`, trocar `api: ''` pelo endereço do painel em `painel/config.js` no GitHub e encaixar os ganchos no n8n.
+Rodar de novo atualiza o código e mantém tudo o que já existe. Se o n8n roda na mesma VPS, o painel entra na rede Docker dele: o n8n chama `http://painel-nodus:3001/api/n8n/...` sem chave, e essa porta não aparece na internet.
+
+**Na VPS da Nodus (Hostinger):** o painel está em `https://n8n-osff.srv2209279.hstgr.cloud/painel/`, e o GitHub Pages já aponta para ele em `painel/config.js`.
 
 Se a VPS não tiver Traefik, o painel fica em `127.0.0.1:3210` (a 3000 é do WAHA) e dá para abrir com o Caddy: `apt install caddy` e, no `/etc/caddy/Caddyfile`, `painel.seudominio.com.br { reverse_proxy 127.0.0.1:3210 }`.
 
@@ -72,7 +74,7 @@ Em **Acessos**, **Novo acesso** gera uma senha provisória, que aparece uma vez 
 - `numero`: o número da API do cliente, com 55 e DDD. Aparece como `+55 65 99646-1328 — Edna Telles Imóveis` em todo o painel. Um canal de WhatsApp pode ter o `numero` dele.
 - `workspace` (opcional): o id do workspace do cliente na Anthropic. Com um workspace por cliente, a aba Custos mostra o valor real de cada um; sem isso, mostra o real só no total da Nodus.
 - `id` do canal: o id da Página (Messenger) ou o id do número no WhatsApp Cloud API. É por ele que o painel sabe de qual agente é cada mensagem que o n8n manda.
-- `token`: de preferência de um **usuário do sistema** do Meta Business, que não expira.
+- `token` (opcional): de preferência de um **usuário do sistema** do Meta Business, que não expira. Sem token no arquivo, um dono pode colar o token da Página na aba **Posts** (botão **Ligar Página**): o painel confere se o token é mesmo daquela Página, guarda no banco da VPS e nunca mostra de volta. Sem token nenhum, a Página aparece mesmo assim: conversas para acompanhar e os posts que o agente fez.
 - `posts` só para agentes de imobiliária com site Tecimob. `semSabado: true` não posta no sábado nem na sexta depois das 17h.
 - Depois de editar: `docker compose restart`.
 
@@ -86,12 +88,20 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 | `AVISO_CHAMADOS_URL` | Webhook do n8n que recebe um aviso quando o cliente abre ou responde um chamado (assunto, cliente, urgente, link). Com ele, o n8n manda no WhatsApp de vocês. |
 | `ORIGENS_PERMITIDAS` | Endereços que podem abrir o painel. Já vem com o GitHub Pages. |
 | `ANTHROPIC_API_KEY` | Para as legendas dos posts. |
-| `ANTHROPIC_ADMIN_KEY` | Chave de administrador da Anthropic (`sk-ant-admin01-...`). Com ela, a aba Custos busca a cada 3 horas o valor real cobrado no mês (até o fim de ontem, que é o que a Anthropic libera). |
-| `IOF`, `TAXA_COBRANCA`, `VPS_MENSAL` | Números da aba Custos. O dólar se atualiza sozinho a cada 3 horas; `DOLAR` só vale se a atualização falhar. A VPS é dividida entre os agentes. |
+| `ANTHROPIC_ADMIN_KEY` | Chave de administrador da Anthropic (`sk-ant-admin01-...`). Com ela, a aba Custos busca a cada 3 horas o valor real cobrado no mês (até o fim de ontem, que é o que a Anthropic libera). Também dá para um dono colar a chave na própria aba **Custos**, sem mexer no `.env`. |
+| `IOF`, `TAXA_COBRANCA`, `VPS_MENSAL` | Números da aba Custos. O dólar se atualiza sozinho a cada 3 horas (AwesomeAPI e, se ela recusar por limite de uso, ExchangeRate-API); `DOLAR` só vale se as duas falharem. A VPS é dividida entre os agentes. |
+| `PORTA_INTERNA` | Porta só para o n8n na rede Docker (padrão 3001; `0` desliga). |
 
 ## 5. Ligar no n8n
 
-**Agente que já funciona (o Telles):** não troque o fluxo. Importe `n8n/ganchos-para-fluxo-que-ja-funciona.json` e copie os três nós para dentro dele:
+**O Telles já está ligado (dezembro de 2026).** Os fluxos da VPS ganharam nós que começam com "Painel:", sempre com "continuar se der erro": se o painel cair, o agente e os posts seguem normais.
+
+- **Agente Messenger**: `Painel: mensagem recebida` e `Painel: pode responder?` entre "Filtrar mensagem" e o agente (se alguém clicar em **Eu respondo** no painel, o Telles fica quieto naquela conversa); `Painel: resposta enviada` depois de "Enviar balões"; `Painel: passou ao corretor` depois de "Pausar e resumir" (vira evento de visita ou resumo); `Painel: resposta não entregue` depois de "Checar bloqueio".
+- **Postar imóveis na Página do Keni / do Eliel**: `Painel: post feito` depois de "Marcar como postado" chama `POST /api/n8n/post` com `pagina_id`, `ref`, `fb_post_id`, `erro`, `texto` e `foto`.
+
+Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`) porque quem posta é o n8n. O custo de cada conversa não chega pelo nó AI Agent, então o valor da Claude vem da Admin key da Anthropic.
+
+**Outro agente que já funciona:** importe `n8n/ganchos-para-fluxo-que-ja-funciona.json` e copie os três nós para dentro dele:
 
 1. **Painel: mensagem recebida** logo depois do webhook.
 2. **Agente deve responder?** antes do nó do Claude (se alguém da equipe assumiu a conversa, o agente fica quieto).
@@ -99,7 +109,7 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 
 **Agente novo:** importe `n8n/fluxo-completo-agente-novo.json`. Nele, quem envia a resposta é o painel, com o token certo de cada canal.
 
-| Chamada (cabeçalho `x-api-key`) | Manda | Recebe |
+| Chamada (pela porta interna, ou com o cabeçalho `x-api-key` de fora) | Manda | Recebe |
 | --- | --- | --- |
 | `POST /api/n8n/mensagem-recebida` | `pagina_id`, `contato_id`, `texto`, `mid` | `conversa_id`, `agente_id`, `agente_deve_responder`, `historico` |
 | `POST /api/n8n/resposta-enviada` | `conversa_id`, `texto`, `mid`, `modelo`, `uso` | só registra |
@@ -107,6 +117,7 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 | `POST /api/n8n/eco` | `pagina_id`, `contato_id`, `texto`, `mid` | resposta dada pelo app da Meta aparece no painel e o agente pausa |
 | `POST /api/n8n/uso` | `agente_id` ou `conversa_id`, `modelo`, `uso` | só o custo |
 | `POST /api/n8n/evento` | `pagina_id` ou `conversa_id`, `tipo` (`visita`, `resumo`, `erro`, `outro`), `texto` | aparece na aba Eventos. Ex.: "Visita agendada: Maria, sexta às 9h". |
+| `POST /api/n8n/post` | `pagina_id`, `ref`, `fb_post_id` ou `erro`, `texto`, `foto` | aparece em Posts e em Eventos |
 
 Se o fluxo usa o nó AI Agent do n8n, ele não devolve os tokens. Para o custo aparecer, a chamada do Claude precisa ser por HTTP Request.
 
@@ -121,7 +132,7 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 39 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, login, donos, chamados, Messenger, WhatsApp, n8n e agenda
+npm test           # 44 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, login, donos, chamados, Messenger, WhatsApp e agenda
 ```
 
 Sem dependências: Node 22 puro, banco SQLite num arquivo só.
