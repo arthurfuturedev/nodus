@@ -426,13 +426,17 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
   const estavaNoFim = !lista || lista.scrollHeight - lista.scrollTop - lista.clientHeight < 80;
   const nomeAgente = c.agente_nome;
 
-  const nota = c.agente_ativo
+  const ligada = canalTemToken(c.agente_id, c.pagina_id);
+  const nota = !ligada
+    ? c.agente_ativo
+      ? `Vai responder pela caixa de entrada da Página? Clique em Eu respondo e ${nomeAgente} fica quieto nesta conversa.`
+      : `${nomeAgente} está quieto nesta conversa. Clique em ${nomeAgente} responde para ele voltar.`
+    : c.agente_ativo
     ? `Se alguém da equipe responder por aqui, ${nomeAgente} pausa nesta conversa.`
     : pausaHoras > 0
       ? `${nomeAgente} volta sozinho se o cliente escrever depois de ${pausaHoras} h sem resposta da equipe.`
       : `${nomeAgente} só volta quando alguém devolver a conversa.`;
 
-  const ligada = canalTemToken(c.agente_id, c.pagina_id);
   const compor = !ligada
     ? `<p class="compor-bloqueado compor-info">Esta Página ainda não está ligada ao painel. Acompanhe por aqui e responda pela caixa de entrada da Página (Meta Business Suite). ${
         estado.usuario.dono ? 'Para responder por aqui, ligue a Página na aba Posts.' : 'Um dono da Nodus liga a Página para responder por aqui.'
