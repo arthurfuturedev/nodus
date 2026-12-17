@@ -1,26 +1,42 @@
 // Informações que o painel mantém atualizadas sozinho:
-// - dólar comercial (AwesomeAPI, sem chave), para converter o custo do Claude em reais;
+// - dólar comercial (AwesomeAPI ou ExchangeRate-API, sem chave), para converter o custo do Claude em reais;
 // - custo real cobrado pela Anthropic no mês (Usage & Cost Admin API), quando há ANTHROPIC_ADMIN_KEY.
 
 const HORA = 3600 * 1000;
 
 export function criarAtualizacoes({ config, repo, fetchImpl = fetch, log = console }) {
-  async function atualizarDolar() {
-    try {
-      const r = await fetchImpl('https://economia.awesomeapi.com.br/json/last/USD-BRL', {
-        headers: { 'user-agent': 'PainelNodus/1.0' },
-        signal: AbortSignal.timeout(10_000),
-      });
-      const j = await r.json();
+  // Duas fontes sem chave: a AwesomeAPI (ao longo do dia) e, se ela recusar (limite de uso), a ExchangeRate-API (1 vez por dia).
+  const FONTES_DO_DOLAR = [
+    {
+      nome: 'dólar comercial, AwesomeAPI',
+      url: 'https://economia.awesomeapi.com.br/json/last/USD-BRL',
       // ask = venda: o preço de comprar o dólar, que é o que a fatura do cartão usa como base.
-      const dolar = Number(j?.USDBRL?.ask || j?.USDBRL?.bid);
-      if (!(dolar > 2 && dolar < 20)) throw new Error('cotação fora do esperado');
-      repo.salvarAjuste('cambio', { dolar, fonte: 'dólar comercial, AwesomeAPI', em: Date.now() });
-      return dolar;
-    } catch (e) {
-      log.error?.(`[dólar] não atualizou: ${e.message}`);
-      return null;
+      ler: (j) => Number(j?.USDBRL?.ask || j?.USDBRL?.bid),
+    },
+    {
+      nome: 'dólar do dia, ExchangeRate-API',
+      url: 'https://open.er-api.com/v6/latest/USD',
+      ler: (j) => (j?.result === 'success' ? Number(j?.rates?.BRL) : NaN),
+    },
+  ];
+
+  async function atualizarDolar() {
+    const falhas = [];
+    for (const fonte of FONTES_DO_DOLAR) {
+      try {
+        const r = await fetchImpl(fonte.url, { headers: { 'user-agent': 'PainelNodus/1.0' }, signal: AbortSignal.timeout(10_000) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j?.message || `erro ${r.status}`);
+        const dolar = fonte.ler(j);
+        if (!(dolar > 2 && dolar < 20)) throw new Error('cotação fora do esperado');
+        repo.salvarAjuste('cambio', { dolar, fonte: fonte.nome, em: Date.now() });
+        return dolar;
+      } catch (e) {
+        falhas.push(`${fonte.nome}: ${e.message}`);
+      }
     }
+    log.error?.(`[dólar] não atualizou (${falhas.join('; ')})`);
+    return null;
   }
 
   function cambio() {

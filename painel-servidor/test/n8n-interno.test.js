@@ -158,3 +158,16 @@ test('só dono liga o custo real com uma Admin key que a Anthropic aceita', asyn
   assert.equal(custos.realLigado, true);
   assert.ok(!JSON.stringify(custos).includes('sk-ant-admin01-boa'));
 });
+
+test('dólar: se a AwesomeAPI recusar por limite de uso, usa a ExchangeRate-API', async () => {
+  const repoDolar = abrirBanco(':memory:');
+  const falso = async (url) => {
+    const u = String(url);
+    if (u.includes('awesomeapi')) return new Response(JSON.stringify({ status: 429, code: 'QuotaExceeded', message: 'Quota exceeded' }), { status: 429 });
+    if (u.includes('open.er-api.com')) return new Response(JSON.stringify({ result: 'success', rates: { BRL: 5.765826 } }));
+    return new Response('{}', { status: 500 });
+  };
+  const at = criarAtualizacoes({ config, repo: repoDolar, fetchImpl: falso, log: {} });
+  assert.equal(await at.atualizarDolar(), 5.765826);
+  assert.equal(at.cambio().fonte, 'dólar do dia, ExchangeRate-API');
+});
