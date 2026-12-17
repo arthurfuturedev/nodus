@@ -3,6 +3,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/arthurfuturedev/nodus/main/painel-servidor/instalar.sh | bash
 # Rodar de novo atualiza o código e mantém .env, agentes.json, contas e conversas.
 set -euo pipefail
+# Tudo dentro de { } para o bash ler o script inteiro antes de rodar: no "curl | bash",
+# um comando que lê a entrada (como docker compose exec) comeria o resto do script.
+{
 
 PASTA=${PASTA:-/opt/painel-nodus}
 REPO=${REPO:-https://github.com/arthurfuturedev/nodus.git}
@@ -86,20 +89,20 @@ if [ -n "$URL" ] && ! grep -q '^PAINEL_URL=' .env; then echo "PAINEL_URL=https:/
 passo "4/5 Subindo o painel"
 docker compose up -d --build
 for _ in $(seq 1 30); do
-  docker compose exec -T painel-nodus wget -qO- http://127.0.0.1:3000/saude >/dev/null 2>&1 && break
+  docker compose exec -T painel-nodus wget -qO- http://127.0.0.1:3000/saude </dev/null >/dev/null 2>&1 && break
   sleep 2
 done
-docker compose exec -T painel-nodus wget -qO- http://127.0.0.1:3000/saude >/dev/null 2>&1 || falha "O painel não respondeu. Veja: docker compose logs painel-nodus"
+docker compose exec -T painel-nodus wget -qO- http://127.0.0.1:3000/saude </dev/null >/dev/null 2>&1 || falha "O painel não respondeu. Veja: docker compose logs painel-nodus"
 
 passo "5/5 Contas dos donos"
-CONTAS=$(docker compose exec -T painel-nodus node --disable-warning=ExperimentalWarning scripts/conta.js listar || true)
+CONTAS=$(docker compose exec -T painel-nodus node --disable-warning=ExperimentalWarning scripts/conta.js listar </dev/null || true)
 if [ -z "$CONTAS" ]; then
   for NOME in Arthur Keni; do
     VAR="EMAIL_${NOME^^}"   # dá para passar direto: EMAIL_ARTHUR=... EMAIL_KENI=... bash instalar.sh
     EMAIL=${!VAR:-}
     [ -n "$EMAIL" ] || EMAIL=$(perguntar "E-mail de login do ${NOME} (Enter para pular): ")
     if [ -n "$EMAIL" ]; then
-      docker compose exec -T painel-nodus node --disable-warning=ExperimentalWarning scripts/conta.js dono "$NOME" "$EMAIL"
+      docker compose exec -T painel-nodus node --disable-warning=ExperimentalWarning scripts/conta.js dono "$NOME" "$EMAIL" </dev/null
     fi
   done
   [ -t 0 ] || [ -r /dev/tty ] || echo 'Sem terminal para perguntar. Crie depois: docker compose exec painel-nodus node scripts/conta.js dono "Arthur" seu@email.com'
@@ -120,3 +123,4 @@ Falta:
 
 Para atualizar depois, rode o mesmo comando de instalação.
 FIM
+}
