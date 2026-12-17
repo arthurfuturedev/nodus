@@ -66,9 +66,15 @@ export function normalizarAgentes(lista) {
 
 export function lerAgentes(arquivo) {
   if (!fs.existsSync(arquivo)) return [];
+  let texto;
+  try {
+    texto = fs.readFileSync(arquivo, 'utf8');
+  } catch (e) {
+    throw new Error(`Não consegui ler ${arquivo} (${e.code || e.message}). Na VPS, rode: chown 1000:1000 agentes.json`);
+  }
   let dados;
   try {
-    dados = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
+    dados = JSON.parse(texto);
   } catch (e) {
     throw new Error(`${arquivo} não é um JSON válido (${e.message}).`);
   }

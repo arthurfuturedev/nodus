@@ -37,9 +37,11 @@ fi
 if [ ! -f agentes.json ]; then
   # Começa com os posts desligados: só ligam depois que os tokens de verdade estiverem no arquivo.
   sed 's/"ativo": true/"ativo": false/' agentes.exemplo.json > agentes.json
-  chmod 600 agentes.json
   echo "Criei o agentes.json a partir do exemplo. Falta pôr os ids e tokens de verdade."
 fi
+
+# O painel roda como o usuário node (uid 1000) dentro do contêiner: só ele e o root leem os tokens.
+chown 1000:1000 agentes.json && chmod 600 agentes.json
 
 passo "3/5 Procurando o Traefik do n8n para usar o mesmo HTTPS"
 URL=""
