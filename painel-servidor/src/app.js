@@ -1,5 +1,6 @@
 // Rotas HTTP do painel e da integração com o n8n. Sem framework: node:http puro.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +26,26 @@ const TIPOS = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-const CSP = ["default-src 'self'", "img-src 'self' https: data:", "style-src 'self'", "font-src 'self'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'"].join('; ');
+const CSP = ["default-src 'self'", "img-src 'self' https: data: blob:", "style-src 'self'", "font-src 'self'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'"].join('; ');
+
+const MB = 1024 * 1024;
+const TIPOS_DE_DOCUMENTO = { cnpj: 'Cartão CNPJ', contrato: 'Contrato social', outro: 'Documento' };
+
+/** Tipo do arquivo pelos primeiros bytes (o nome e o content-type do navegador não contam). */
+function tipoDoArquivo(b) {
+  if (b.length >= 5 && b.subarray(0, 5).toString('latin1') === '%PDF-') return { mime: 'application/pdf', ext: 'pdf' };
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: 'png' };
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (b.length >= 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return { mime: 'image/webp', ext: 'webp' };
+  return null;
+}
+
+/** Resposta que é um arquivo do disco (logo, documento), não JSON. */
+class RespostaArquivo {
+  constructor({ caminho, mime, nome, baixar }) {
+    Object.assign(this, { caminho, mime, nome, baixar });
+  }
+}
 
 export class ErroHttp extends Error {
   constructor(status, mensagem) {
@@ -376,6 +396,85 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       if (e instanceof ErroHttp) throw e;
       throw new ErroHttp(400, e.message);
     }
+  }
+
+  function pastaDaEmpresa(id) {
+    if (!config.arquivosDir) throw new ErroHttp(503, 'Pasta de arquivos não configurada neste servidor.');
+    const pasta = path.join(config.arquivosDir, id);
+    fs.mkdirSync(pasta, { recursive: true });
+    return pasta;
+  }
+  const nomeNovo = (prefixo, ext) => `${prefixo}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  const apagarArquivo = (pasta, nome) => fs.rmSync(path.join(pasta, path.basename(nome)), { force: true });
+
+  // Rotas que recebem o arquivo cru no corpo (não JSON), com limite próprio.
+  const rotasDeArquivo = {
+    'POST /api/empresas/:id/logo': {
+      limite: 2 * MB,
+      fn: async ({ usuario, params, bytes }) => {
+        exigirDono(usuario);
+        const e = exigirEmpresa(params.id);
+        const tipo = tipoDoArquivo(bytes);
+        if (!tipo || tipo.mime === 'application/pdf') throw new ErroHttp(400, 'A logo precisa ser uma imagem PNG, JPG ou WebP.');
+        const pasta = pastaDaEmpresa(e.id);
+        const nome = nomeNovo('logo', tipo.ext);
+        fs.writeFileSync(path.join(pasta, nome), bytes);
+        if (e.logo) apagarArquivo(pasta, e.logo);
+        repo.atualizarEmpresa(e.id, { logo: nome });
+        return fichaDaEmpresa(repo.empresa(e.id));
+      },
+    },
+    'POST /api/empresas/:id/documentos': {
+      limite: 15 * MB,
+      fn: async ({ usuario, params, bytes, url }) => {
+        exigirDono(usuario);
+        const e = exigirEmpresa(params.id);
+        const tipoArq = tipoDoArquivo(bytes);
+        if (!tipoArq || tipoArq.mime === 'image/webp') throw new ErroHttp(400, 'O documento precisa ser PDF, JPG ou PNG.');
+        const tipo = Object.hasOwn(TIPOS_DE_DOCUMENTO, url.searchParams.get('tipo')) ? url.searchParams.get('tipo') : 'outro';
+        const nome = String(url.searchParams.get('nome') || TIPOS_DE_DOCUMENTO[tipo]).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 120) || TIPOS_DE_DOCUMENTO[tipo];
+        const arquivo = nomeNovo('doc', tipoArq.ext);
+        fs.writeFileSync(path.join(pastaDaEmpresa(e.id), arquivo), bytes);
+        const id = repo.criarDocumento({ empresa_id: e.id, nome, tipo, mime: tipoArq.mime, tamanho: bytes.length, arquivo, usuario_id: usuario.id });
+        evento({ tipo: 'sistema', texto: `${usuario.nome} guardou "${nome}" na empresa ${e.nome}.` });
+        return { documento: repo.documentos(e.id).find((d) => d.id === id) };
+      },
+    },
+  };
+
+  function exigirDocumento(empresa, id) {
+    const d = repo.documento(id);
+    if (!d || d.empresa_id !== empresa.id) throw new ErroHttp(404, 'Documento não encontrado.');
+    return d;
+  }
+
+  async function lerBytes(req, limite) {
+    const partes = [];
+    let tamanho = 0;
+    for await (const parte of req) {
+      tamanho += parte.length;
+      if (tamanho > limite) throw new ErroHttp(413, `Arquivo grande demais: o limite é ${Math.round(limite / MB)} MB.`);
+      partes.push(parte);
+    }
+    if (!tamanho) throw new ErroHttp(400, 'Arquivo vazio.');
+    return Buffer.concat(partes);
+  }
+
+  function enviarArquivo(req, res, r) {
+    let tamanho;
+    try {
+      tamanho = fs.statSync(r.caminho).size;
+    } catch {
+      return json(res, 404, { erro: 'O arquivo não está mais no servidor.' });
+    }
+    res.writeHead(200, {
+      'content-type': r.mime,
+      'content-length': tamanho,
+      'content-disposition': `${r.baixar ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(r.nome)}`,
+      'cache-control': 'private, no-store',
+    });
+    if (req.method === 'HEAD') return res.end();
+    fs.createReadStream(r.caminho).pipe(res);
   }
 
   // Contas de dono (Arthur e Keni): ninguém mexe pelo painel, nem outro dono. Só a própria pessoa troca a senha.
@@ -1179,6 +1278,33 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       return { agente: agenteDaFicha(agente) };
     },
 
+    'GET /api/empresas/:id/logo': async ({ usuario, params }) => {
+      exigirDono(usuario);
+      const e = exigirEmpresa(params.id);
+      if (!e.logo) throw new ErroHttp(404, 'Esta empresa ainda não tem logo.');
+      const tipo = tipoDoArquivo(fs.readFileSync(path.join(pastaDaEmpresa(e.id), path.basename(e.logo))).subarray(0, 16));
+      return new RespostaArquivo({ caminho: path.join(pastaDaEmpresa(e.id), path.basename(e.logo)), mime: tipo?.mime || 'application/octet-stream', nome: `logo-${e.id}.${tipo?.ext || 'img'}` });
+    },
+
+    'GET /api/empresas/:id/documentos/:doc': async ({ usuario, params }) => {
+      exigirDono(usuario);
+      const e = exigirEmpresa(params.id);
+      const d = exigirDocumento(e, params.doc);
+      const ext = d.arquivo.split('.').pop();
+      const nome = d.nome.toLowerCase().endsWith(`.${ext}`) ? d.nome : `${d.nome}.${ext}`;
+      return new RespostaArquivo({ caminho: path.join(pastaDaEmpresa(e.id), path.basename(d.arquivo)), mime: d.mime, nome, baixar: true });
+    },
+
+    'POST /api/empresas/:id/documentos/:doc/apagar': async ({ usuario, params }) => {
+      exigirDono(usuario);
+      const e = exigirEmpresa(params.id);
+      const d = exigirDocumento(e, params.doc);
+      repo.apagarDocumento(d.id);
+      apagarArquivo(pastaDaEmpresa(e.id), d.arquivo);
+      evento({ tipo: 'sistema', texto: `${usuario.nome} apagou o documento "${d.nome}" da empresa ${e.nome}.` });
+      return { ok: true };
+    },
+
     'GET /api/cnpj/:cnpj': async ({ usuario, params }) => {
       exigirDono(usuario);
       try {
@@ -1387,9 +1513,23 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
           return;
         }
 
+        const deArquivo = casar(rotasDeArquivo, req.method, caminho);
+        if (deArquivo) {
+          try {
+            exigirDono(usuario);
+            const bytes = await lerBytes(req, deArquivo.fn.limite);
+            return json(res, 200, await deArquivo.fn.fn({ usuario, bytes, url, params: deArquivo.params }));
+          } catch (e) {
+            // O corpo pode não ter sido lido até o fim: fecha a conexão para o resto do arquivo não virar o próximo pedido.
+            res.setHeader('connection', 'close');
+            throw e;
+          }
+        }
         const rota = casar(painel, req.method, caminho);
         if (!rota) throw new ErroHttp(404, 'Rota não encontrada.');
-        return json(res, 200, await rota.fn({ usuario, corpo: await lerCorpo(req), url, params: rota.params }));
+        const resposta = await rota.fn({ usuario, corpo: await lerCorpo(req), url, params: rota.params });
+        if (resposta instanceof RespostaArquivo) return enviarArquivo(req, res, resposta);
+        return json(res, 200, resposta);
       }
 
       if (req.method === 'GET' || req.method === 'HEAD') return servirTela(req, res, caminho);

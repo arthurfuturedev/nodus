@@ -1,5 +1,6 @@
 // Configuração do painel: o .env (segredos e números gerais) e o agentes.json (um bloco por agente vendido).
 import fs from 'node:fs';
+import path from 'node:path';
 
 const env = process.env;
 
@@ -122,6 +123,8 @@ export function carregarConfig() {
       vps: numero(env.VPS_MENSAL, 42.99),
     },
     dbArquivo: env.DB_ARQUIVO || './dados/painel.db',
+    // Logos e documentos das empresas: junto do banco, para entrar no mesmo backup.
+    arquivosDir: env.ARQUIVOS_DIR || path.join(path.dirname(env.DB_ARQUIVO || './dados/painel.db'), 'arquivos'),
   };
 }
 

@@ -1,5 +1,8 @@
 // Área Empresas: cadastro de empresas, agentes no banco, acessos, documentos e logo. Só os donos da Nodus.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import http from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { criarApp } from '../src/app.js';
@@ -191,6 +194,7 @@ describe('rotas de empresas', () => {
     origens: [],
     custos: { dolar: 5.75, iof: 0.035, taxaCobranca: 0.0499, vps: 42.99 },
     agentes: [],
+    arquivosDir: fs.mkdtempSync(path.join(os.tmpdir(), 'nodus-arquivos-')),
   };
   const RECEITA = { razao_social: 'MADEIREIRA PINHEIRO LTDA', nome_fantasia: 'MADEIREIRA PINHEIRO', cnae_fiscal: 4744001, municipio: 'TANGARA DA SERRA', uf: 'MT' };
   const fetchFalso = async (url) =>
@@ -211,6 +215,13 @@ describe('rotas de empresas', () => {
     tokens[quem] = r.dados?.token;
     return r;
   };
+  async function subir(caminho, bytes, quem, tipo = 'application/octet-stream') {
+    const r = await fetch(B + caminho, { method: 'POST', headers: { authorization: `Bearer ${tokens[quem]}`, 'content-type': tipo }, body: bytes });
+    return { status: r.status, dados: await r.json().catch(() => null) };
+  }
+  const baixar = (caminho, quem) => fetch(B + caminho, { headers: { authorization: `Bearer ${tokens[quem]}` } });
+  const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('resto-do-png')]);
   const mensagem = (pagina_id, contato_id) => pedir(I, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: { pagina_id, contato_id, texto: 'Oi' } });
 
   before(async () => {
@@ -334,5 +345,58 @@ describe('rotas de empresas', () => {
     assert.equal(u.empresa_id, 'edna-telles-imoveis');
     assert.deepEqual(repo.agentesDoUsuario(u.id).sort(), ['eliel', 'telles']);
     assert.equal((await pedir(B, '/api/usuarios', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'X', email: 'x@x.com', empresa_id: 'nao-existe' } })).status, 404);
+  });
+
+  test('documentos: sobe PDF, lista, baixa igual e apaga', async () => {
+    const r = await subir('/api/empresas/edna-telles-imoveis/documentos?nome=Cart%C3%A3o%20CNPJ&tipo=cnpj', PDF, 'arthur', 'application/pdf');
+    assert.equal(r.status, 200);
+    assert.equal(r.dados.documento.nome, 'Cartão CNPJ');
+    assert.equal(r.dados.documento.tipo, 'cnpj');
+    assert.equal(r.dados.documento.mime, 'application/pdf');
+    assert.equal(r.dados.documento.tamanho, PDF.length);
+    const id = r.dados.documento.id;
+    assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'arthur' })).dados.documentos.length, 1);
+    const b = await baixar(`/api/empresas/edna-telles-imoveis/documentos/${id}`, 'arthur');
+    assert.equal(b.status, 200);
+    assert.equal(b.headers.get('content-type'), 'application/pdf');
+    assert.match(b.headers.get('content-disposition'), /Cart%C3%A3o%20CNPJ\.pdf/);
+    assert.ok(Buffer.from(await b.arrayBuffer()).equals(PDF));
+    assert.equal((await pedir(B, `/api/empresas/edna-telles-imoveis/documentos/${id}/apagar`, { metodo: 'POST', quem: 'arthur' })).status, 200);
+    assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'arthur' })).dados.documentos.length, 0);
+    assert.deepEqual(fs.readdirSync(path.join(config.arquivosDir, 'edna-telles-imoveis')).filter((n) => n.endsWith('.pdf')), []);
+  });
+
+  test('documentos: recusa conteúdo que não é PDF, JPG ou PNG, e arquivo grande demais', async () => {
+    const exe = Buffer.from('MZ\x90\x00 isto é um programa');
+    const r = await subir('/api/empresas/edna-telles-imoveis/documentos?nome=contrato.pdf', exe, 'arthur', 'application/pdf');
+    assert.equal(r.status, 400);
+    assert.match(r.dados.erro, /PDF, JPG ou PNG/);
+    const grande = Buffer.concat([PDF, Buffer.alloc(16 * 1024 * 1024)]);
+    assert.equal((await subir('/api/empresas/edna-telles-imoveis/documentos?nome=grande', grande, 'arthur', 'application/pdf')).status, 413);
+    assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'arthur' })).dados.documentos.length, 0);
+  });
+
+  test('documentos: só donos sobem e baixam', async () => {
+    const r = await subir('/api/empresas/edna-telles-imoveis/documentos?nome=Contrato%20social&tipo=contrato', PDF, 'arthur', 'application/pdf');
+    const id = r.dados.documento.id;
+    assert.equal((await baixar(`/api/empresas/edna-telles-imoveis/documentos/${id}`, 'rafael')).status, 403);
+    assert.equal((await baixar(`/api/empresas/edna-telles-imoveis/documentos/${id}`, 'bia')).status, 403);
+    assert.equal((await subir('/api/empresas/edna-telles-imoveis/documentos?nome=x', PDF, 'rafael', 'application/pdf')).status, 403);
+    assert.equal((await baixar('/api/empresas/madeireira-pinheiro/documentos/' + id, 'arthur')).status, 404, 'documento de outra empresa não abre pelo endereço errado');
+  });
+
+  test('logo: sobe PNG e devolve com o tipo certo', async () => {
+    assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'arthur')).status, 404);
+    assert.equal((await subir('/api/empresas/edna-telles-imoveis/logo', PDF, 'arthur', 'image/png')).status, 400);
+    const r = await subir('/api/empresas/edna-telles-imoveis/logo', PNG, 'arthur', 'image/png');
+    assert.equal(r.status, 200);
+    assert.equal(r.dados.empresa.tem_logo, true);
+    const b = await baixar('/api/empresas/edna-telles-imoveis/logo', 'arthur');
+    assert.equal(b.status, 200);
+    assert.equal(b.headers.get('content-type'), 'image/png');
+    assert.ok(Buffer.from(await b.arrayBuffer()).equals(PNG));
+    await subir('/api/empresas/edna-telles-imoveis/logo', PNG, 'arthur', 'image/png');
+    assert.equal(fs.readdirSync(path.join(config.arquivosDir, 'edna-telles-imoveis')).filter((n) => n.startsWith('logo')).length, 1, 'a logo antiga é apagada');
+    assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'rafael')).status, 403);
   });
 });
