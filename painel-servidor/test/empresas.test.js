@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hashSenha } from '../src/auth.js';
 import { abrirBanco } from '../src/db.js';
+import { buscarCnpj, cnpjValido, formatarCnpj, limparCnpj, segmentoDoCnae, SEGMENTOS } from '../src/cnpj.js';
 import { criarMeta } from '../src/meta.js';
 import { criarRegistro } from '../src/registro.js';
 
@@ -112,4 +113,67 @@ test('registro: agente salvo vale na hora, inclusive para o meta, e o token anti
   assert.equal(registro.get('telles').canais[0].token, 'EAAtokendapagina');
   assert.equal(registro.get('telles').canais[0].nome, 'Página do Keni');
   assert.equal(registro.get('telles').assinatura, 500, 'o que a tela não mandou continua igual');
+});
+
+// ---------- CNPJ ----------
+test('cnpj: dígitos verificadores', () => {
+  assert.equal(limparCnpj('57.484.350/0001-98'), '57484350000198');
+  assert.equal(cnpjValido('57.484.350/0001-98'), true);
+  assert.equal(cnpjValido('57.484.350/0001-99'), false);
+  assert.equal(cnpjValido('11111111111111'), false);
+  assert.equal(cnpjValido('123'), false);
+  assert.equal(formatarCnpj('57484350000198'), '57.484.350/0001-98');
+});
+
+test('cnpj: segmento pelo CNAE', () => {
+  assert.equal(segmentoDoCnae(6822600), 'imobiliaria');
+  assert.equal(segmentoDoCnae('5611-2/01'), 'alimentacao');
+  assert.equal(segmentoDoCnae('4744001'), 'madeireira');
+  assert.equal(segmentoDoCnae('1610203'), 'madeireira');
+  assert.equal(segmentoDoCnae('9999999'), 'outro');
+  assert.ok(SEGMENTOS.imobiliaria && SEGMENTOS.alimentacao && SEGMENTOS.madeireira && SEGMENTOS.outro);
+});
+
+test('cnpj: busca na BrasilAPI e sugere segmento', async () => {
+  let pedido;
+  const fetchFalso = async (url) => {
+    pedido = String(url);
+    return new Response(
+      JSON.stringify({
+        cnpj: '57484350000198',
+        razao_social: 'EDNA TELLES IMOBILIARIA LTDA',
+        nome_fantasia: 'EDNA TELLES IMOBILIARIA',
+        cnae_fiscal: 6822600,
+        cnae_fiscal_descricao: 'Gestão e administração da propriedade imobiliária',
+        descricao_tipo_de_logradouro: 'AVENIDA',
+        logradouro: 'ISMAEL JOSE DO NASCIMENTO',
+        numero: '968',
+        complemento: 'SETOR W SALA 04',
+        bairro: 'JARDIM SANTA LUCIA',
+        cep: '78304018',
+        uf: 'MT',
+        municipio: 'TANGARA DA SERRA',
+        ddd_telefone_1: '6599545451',
+        email: 'contatoednatelles@gmail.com',
+        descricao_situacao_cadastral: 'ATIVA',
+        data_inicio_atividade: '2024-09-30',
+      }),
+      { status: 200 },
+    );
+  };
+  const d = await buscarCnpj('57.484.350/0001-98', fetchFalso);
+  assert.match(pedido, /brasilapi\.com\.br\/api\/cnpj\/v1\/57484350000198$/);
+  assert.equal(d.cnpj, '57484350000198');
+  assert.equal(d.razao_social, 'EDNA TELLES IMOBILIARIA LTDA');
+  assert.equal(d.nome, 'Edna Telles Imobiliaria');
+  assert.equal(d.segmento, 'imobiliaria');
+  assert.equal(d.endereco, 'Avenida Ismael Jose do Nascimento, 968, Setor W Sala 04, Jardim Santa Lucia');
+  assert.equal(d.cidade, 'Tangara da Serra');
+  assert.equal(d.uf, 'MT');
+  assert.equal(d.cep, '78304-018');
+  assert.equal(d.telefone, '(65) 9954-5451');
+  assert.equal(d.email, 'contatoednatelles@gmail.com');
+  assert.equal(d.situacao, 'ATIVA');
+  await assert.rejects(buscarCnpj('57484350000199', fetchFalso), /inválido/);
+  await assert.rejects(buscarCnpj('57484350000198', async () => new Response('{}', { status: 404 })), /não achei/i);
 });
