@@ -21,6 +21,7 @@
       ],
       temPosts: true,
       temPaginas: true,
+      conhecimento: true,
       posts: { horario: '11:00', dias: [0, 1, 2, 3, 4, 5], fuso: 'America/Sao_Paulo', semSabado: true },
     },
     {
@@ -32,6 +33,7 @@
       canais: [{ id: 'w1', nome: 'WhatsApp do delivery', tipo: 'whatsapp', numero: '5519900000002' }],
       temPosts: false,
       temPaginas: false,
+      conhecimento: true,
       posts: null,
     },
   ];
@@ -42,8 +44,12 @@
 
   let proximoId = 1;
   const conversas = [];
-  function conversa(agente_id, pagina_id, canal, contato_nome, msgs, { agenteAtivo = true, naoLidas = 0, passadoEm = null } = {}) {
-    const c = { id: proximoId++, agente_id, pagina_id, canal, contato_id: `c${proximoId}`, contato_nome, agente_ativo: agenteAtivo, nao_lidas: naoLidas, humano_em: passadoEm, mensagens: [] };
+  function conversa(agente_id, pagina_id, canal, contato_nome, msgs, { agenteAtivo = true, naoLidas = 0, passadoEm = null, telefone = null, resumo = null, notas = [], pessoas = [] } = {}) {
+    const c = {
+      id: proximoId++, agente_id, pagina_id, canal, contato_id: `c${proximoId}`, contato_nome, agente_ativo: agenteAtivo, nao_lidas: naoLidas, humano_em: passadoEm,
+      telefone, resumo, resumo_por: resumo ? 'agente' : null, resumo_em: resumo ? passadoEm || agora - hora : null, pessoas, mensagens: [],
+      notas: notas.map(([texto, quando, usuario_nome, usuario_id]) => ({ id: proximoId++, texto, criado_em: agora + quando, usuario_nome, usuario_id })),
+    };
     for (const [autor, texto, quando, usuario_nome] of msgs) c.mensagens.push({ id: proximoId++, autor, texto, criado_em: agora + quando, usuario_nome: usuario_nome || null });
     conversas.push(c);
   }
@@ -61,13 +67,21 @@
     ['agente', 'Oi, Diego! Vou confirmar com o corretor e já te retorno.', -3 * hora + min],
     ['equipe', 'Oi Diego, aqui é o Rafael. O proprietário avalia sim, depende do carro. Qual modelo e ano?', -2 * hora, 'Rafael'],
     ['cliente', 'Hilux 2019, 98 mil km', -25 * min],
-  ], { agenteAtivo: false, naoLidas: 1 });
+  ], {
+    agenteAtivo: false, naoLidas: 1, telefone: '(11) 98123-4567', resumo: 'Apartamento do Centro, quer dar uma Hilux 2019 como parte do pagamento.',
+    notas: [['Proprietário aceita carro até R$ 150 mil. Pedir fotos da Hilux.', -100 * min, 'Rafael', 2]],
+    pessoas: [{ id: 2, nome: 'Rafael', digitando: true }],
+  });
   conversa('bia', 'p2', 'messenger', 'Carla Souza', [
     ['cliente', 'Gostei do sobrado com área gourmet. Dá pra ver na sexta?', -75 * min],
     ['agente', 'Dá sim, Carla! Sexta às 9h ou às 15h, qual fica melhor pra você?', -74 * min],
     ['cliente', 'Às 9h', -70 * min],
     ['agente', 'Fechado: sexta às 9h no sobrado do Parque das Árvores. Passei pro corretor, ele te chama aqui pra confirmar.', -69 * min],
-  ], { passadoEm: agora - 69 * min });
+  ], {
+    passadoEm: agora - 69 * min,
+    resumo: 'Visita marcada: sexta às 9h no sobrado do Parque das Árvores (R$ 590 mil). Renda familiar ainda não informada.',
+    notas: [['Liguei às 10h, caixa postal. Tentar de novo à tarde.', -40 * min, 'Você (demonstração)', 1]],
+  });
   conversa('bia', 'p2', 'messenger', 'Patrícia Nunes', [
     ['cliente', 'Oi, tem terreno em condomínio fechado?', -26 * hora],
     ['agente', 'Oi, Patrícia! Tenho opções sim. Você procura em qual região da cidade?', -26 * hora + min],
@@ -78,11 +92,41 @@
     ['cliente', 'Quero 2 x-tudo e uma coca 2 litros', -9 * min],
     ['agente', 'Anotado: 2 x-tudo e 1 Coca-Cola 2 L, total R$ 64,00. Retira ou entrega?', -9 * min],
     ['cliente', 'Entrega. Rua das Palmeiras, 120', -2 * min],
-  ], { naoLidas: 2 });
+  ], { naoLidas: 2, telefone: '+55 19 99876-5432' });
   conversa('ana', 'w1', 'whatsapp', 'Luciana', [
     ['cliente', 'Vocês têm opção sem glúten?', -5 * hora],
     ['agente', 'Oi, Luciana! Temos o bowl de frango e a salada da casa, os dois sem glúten.', -5 * hora + min],
   ]);
+
+  // Respostas rápidas e dados da empresa (aba Empresa).
+  let respostas = [
+    { id: proximoId++, agente_id: 'bia', atalho: 'endereco', texto: 'Oi {nome}! A Imobiliária Horizonte fica na Av. Paulista, 1000, sala 12. Atendemos de segunda a sexta, das 9h às 18h.' },
+    { id: proximoId++, agente_id: 'bia', atalho: 'agendar', texto: '{nome}, posso agendar sua visita. Qual dia e horário ficam melhores pra você? Atendemos de segunda a sexta (na sexta, até as 17h).' },
+    { id: proximoId++, agente_id: 'bia', atalho: 'tabela', texto: 'Segue a tabela de imóveis disponíveis: horizonte.exemplo/tabela. Qualquer dúvida, é só chamar. {atendente}' },
+    { id: proximoId++, agente_id: 'ana', atalho: 'cardapio', texto: 'O cardápio completo está aqui: saborda.serra/cardapio' },
+  ];
+  const CAMPOS = [
+    { id: 'sobre', rotulo: 'Sobre a empresa', dica: 'O que vocês fazem, desde quando, o que os diferencia.', max: 1200 },
+    { id: 'horario', rotulo: 'Horário de atendimento', dica: 'Ex.: segunda a sexta, das 8h às 18h. Sábado fechado.', max: 400 },
+    { id: 'endereco', rotulo: 'Endereço', dica: 'Rua, número, bairro e cidade. Um ponto de referência ajuda.', max: 400 },
+    { id: 'pagamentos', rotulo: 'Formas de pagamento', dica: 'Pix, cartão, boleto, financiamento, entrada mínima.', max: 600 },
+    { id: 'links', rotulo: 'Links úteis', dica: 'Site, catálogo, cardápio, Instagram. Um por linha.', max: 600 },
+    { id: 'regras', rotulo: 'Regras do atendimento', dica: 'O que o agente nunca deve prometer, prazos, taxa de entrega, política de troca.', max: 1500 },
+    { id: 'outras', rotulo: 'Perguntas frequentes e outras informações', dica: 'Uma pergunta e a resposta por linha.', max: 2000 },
+  ];
+  const conhecimento = {
+    bia: {
+      valores: {
+        sobre: 'Imobiliária em São Paulo desde 2009. Casas e apartamentos para venda, com foco em Minha Casa Minha Vida.',
+        horario: 'Segunda a sexta, das 9h às 18h. Sexta, visitas só até as 17h. Sábado fechado.',
+        endereco: 'Av. Paulista, 1000, sala 12, Bela Vista, São Paulo.',
+        pagamentos: 'Financiamento Caixa (MCMV, SBPE, Pró-Cotista), FGTS na entrada, à vista com desconto a combinar.',
+        regras: 'Nunca prometer aprovação de crédito. Não passar o endereço exato do imóvel antes da visita agendada.',
+      },
+      atualizado_em: agora - 3 * dia,
+      atualizado_por: 'Rafael',
+    },
+  };
 
   // Imóveis com "foto" desenhada aqui mesmo, para não depender de sites de fora.
   function foto(cor1, cor2) {
@@ -171,7 +215,11 @@
     const ultima = c.mensagens.at(-1);
     const a = agentes.find((x) => x.id === c.agente_id);
     const precisa_humano = !c.agente_ativo || Boolean(c.humano_em);
-    return { precisa_humano, esperando: precisa_humano && ultima?.autor === 'cliente', humano_em: c.humano_em, id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
+    const { telefone, resumo: interesse, resumo_por, resumo_em, pessoas } = c;
+    return {
+      precisa_humano, esperando: Boolean(c.humano_em) || (!c.agente_ativo && ultima?.autor === 'cliente'), humano_em: c.humano_em,
+      telefone, resumo: interesse, resumo_por, resumo_em, pessoas, notas: c.notas.length, criado_em: c.mensagens[0]?.criado_em,
+      id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
   }
   function custos(agente_id) {
     const lista = agente_id ? agentes.filter((a) => a.id === agente_id) : agentes;
@@ -233,13 +281,30 @@
         .map(resumo)
         .sort((a, b) => b.ultima_em - a.ultima_em);
     }
-    const mConversa = /^\/api\/conversas\/(\d+)(\/responder|\/agente)?$/.exec(p);
+    const mConversa = /^\/api\/conversas\/(\d+)(\/responder|\/agente|\/notas|\/notas\/\d+\/apagar|\/contato|\/presenca)?$/.exec(p);
     if (mConversa) {
       const c = conversas.find((x) => x.id === Number(mConversa[1]));
       if (!c || !vejo(c.agente_id)) throw erro(404, 'Conversa não encontrada.');
+      const eu = papel === 'nodus' ? { id: 1, nome: 'Você (demonstração)' } : { id: 2, nome: 'Rafael' };
       if (!mConversa[2]) {
         c.nao_lidas = 0;
-        return { conversa: resumo(c), mensagens: c.mensagens, humanAgentAprovado: false, pausaHoras: 12 };
+        return { conversa: resumo(c), mensagens: c.mensagens, tem_mais: false, notas: c.notas, humanAgentAprovado: false, pausaHoras: 12 };
+      }
+      if (mConversa[2] === '/presenca') return { pessoas: c.pessoas };
+      if (mConversa[2] === '/notas') {
+        c.notas.push({ id: proximoId++, texto: String(corpo.texto).trim(), criado_em: Date.now(), usuario_nome: eu.nome, usuario_id: eu.id });
+        return { notas: c.notas };
+      }
+      if (mConversa[2].endsWith('/apagar')) {
+        const id = Number(mConversa[2].split('/')[2]);
+        c.notas = c.notas.filter((n) => n.id !== id);
+        return { notas: c.notas };
+      }
+      if (mConversa[2] === '/contato') {
+        c.contato_nome = corpo.contato_nome || c.contato_nome;
+        c.telefone = corpo.telefone || null;
+        if ((corpo.resumo || null) !== c.resumo) Object.assign(c, { resumo: corpo.resumo || null, resumo_por: 'equipe', resumo_em: Date.now() });
+        return { conversa: resumo(c) };
       }
       if (mConversa[2] === '/responder') {
         if (!janela(c).aberta) throw erro(409, 'Passaram mais de 24 horas da última mensagem do cliente.');
@@ -251,6 +316,39 @@
       c.agente_ativo = corpo.ativo === true;
       c.humano_em = null;
       return { conversa: resumo(c) };
+    }
+
+    if (rota === 'GET /api/respostas') return respostas.filter((r) => vejo(r.agente_id) && (!q('agente_id') || r.agente_id === q('agente_id'))).sort((a, b) => a.atalho.localeCompare(b.atalho));
+    if (rota === 'POST /api/respostas') {
+      if (!vejo(corpo.agente_id)) throw erro(404, 'Agente não encontrado.');
+      const atalho = String(corpo.atalho || '').trim().replace(/^\/+/, '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '').slice(0, 30);
+      if (!atalho) throw erro(400, 'Escreva o atalho, por exemplo endereco (sem espaço).');
+      if (!String(corpo.texto || '').trim()) throw erro(400, 'Falta o campo texto.');
+      const mesma = respostas.find((r) => r.agente_id === corpo.agente_id && r.atalho === atalho);
+      if (mesma && mesma.id !== corpo.id) throw erro(409, `Já existe a resposta /${atalho}.`);
+      const r = respostas.find((x) => x.id === corpo.id) || respostas[respostas.push({ id: proximoId++, agente_id: corpo.agente_id }) - 1];
+      Object.assign(r, { atalho, texto: String(corpo.texto).trim() });
+      return r;
+    }
+    const mResposta = /^\/api\/respostas\/(\d+)\/apagar$/.exec(p);
+    if (mResposta) {
+      respostas = respostas.filter((r) => r.id !== Number(mResposta[1]));
+      return { ok: true };
+    }
+    if (p === '/api/conhecimento') {
+      const id = metodo === 'GET' ? q('agente_id') : corpo.agente_id;
+      if (!vejo(id)) throw erro(404, 'Agente não encontrado.');
+      const k = conhecimento[id] || (conhecimento[id] = { valores: {}, atualizado_em: null, atualizado_por: null });
+      let alterados = [];
+      if (metodo === 'POST') {
+        const novos = Object.fromEntries(CAMPOS.map((c) => [c.id, String(corpo.valores?.[c.id] || '').trim().slice(0, c.max)]));
+        alterados = CAMPOS.filter((c) => (k.valores[c.id] || '') !== novos[c.id]).map((c) => c.rotulo);
+        if (alterados.length) Object.assign(k, { valores: novos, atualizado_em: Date.now(), atualizado_por: papel === 'nodus' ? 'Você (demonstração)' : 'Rafael' });
+      }
+      const a = agentes.find((x) => x.id === id);
+      const partes = CAMPOS.filter((c) => k.valores[c.id]).map((c) => `${c.rotulo}:\n${k.valores[c.id]}`);
+      const texto = partes.length ? `Dados da empresa ${a.cliente}, mantidos pelo próprio cliente no painel. Use estes dados como verdade. Se o cliente perguntar algo que não está aqui, não invente: diga que vai confirmar com a equipe.\n\n${partes.join('\n\n')}` : '';
+      return { campos: CAMPOS, ...k, texto, ligado: true, tokens: Math.ceil(texto.length / 3.5), alterados };
     }
 
     if (rota === 'GET /api/ajustes') return { posts_ativos: postsAtivos, ...agentes[0].posts };

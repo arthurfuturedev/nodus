@@ -401,3 +401,99 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 }
 .reconectando[hidden] { display: none; }
 .avisos-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+
+/* ---------- Três colunas: lista, conversa e dados do cliente ---------- */
+.aba-conversas { position: relative; }
+.lado { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; background: var(--painel); border-left: 1px solid var(--linha); }
+.lado[hidden] { display: none; }
+@media (min-width: 1280px) {
+  .aba-conversas.lado-aberto[data-detalhe='sim'] { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr) 320px; }
+}
+@media (max-width: 1279px) {
+  .lado { position: absolute; top: 0; right: 0; bottom: 0; width: min(360px, 100%); z-index: 20; box-shadow: -18px 0 40px rgba(0, 0, 0, 0.45); }
+  .aba-conversas:not(.lado-aberto) .lado { display: none; }
+}
+.aba-conversas:not(.lado-aberto) .lado, .aba-conversas[data-detalhe='nao'] .lado { display: none; }
+.lado-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 18px 10px; position: sticky; top: 0; background: var(--painel); z-index: 1; }
+.lado-topo h2 { font: 600 16px/1.2 var(--disp); }
+.lado-bloco { display: grid; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--linha); }
+.lado-bloco h3 { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mudo); }
+.lado-bloco label { font-size: 12px; color: var(--mudo); }
+.lado-bloco .campo { padding: 8px 10px; font-size: 14px; }
+.lado-bloco textarea.campo { resize: vertical; min-height: 72px; }
+.lado-fato { display: grid; grid-template-columns: 92px 1fr; gap: 4px 10px; font-size: 13px; }
+.lado-fato dt { color: var(--mudo); }
+.lado-fato dd { margin: 0; overflow-wrap: anywhere; }
+.lado-salvar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.lado-origem { font-size: 12px; color: var(--mudo); }
+.alternar-lado { white-space: nowrap; }
+.alternar-lado b { margin-left: 6px; color: var(--alerta); }
+
+/* Notas internas: amarelas, só a equipe vê */
+.notas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.nota { padding: 9px 11px; border-radius: 10px; background: rgba(242, 182, 90, 0.1); border: 1px solid rgba(242, 182, 90, 0.32); display: grid; gap: 4px; }
+.nota-texto { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.nota-rodape { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--alerta); }
+.nota-apagar { border: 0; background: none; color: var(--mudo); font-size: 12px; cursor: pointer; padding: 0; }
+.nota-apagar:hover { color: var(--erro); }
+.form-nota { display: grid; gap: 8px; }
+.form-nota textarea { background: rgba(242, 182, 90, 0.06); border-color: rgba(242, 182, 90, 0.3); }
+.notas-vazio { font-size: 13px; color: var(--mudo); }
+
+/* Presença: quem mais está na conversa */
+.presenca { padding: 8px 28px 0; font-size: 13px; color: var(--violeta); }
+.presenca.digitando { color: var(--alerta); }
+.presenca[hidden] { display: none; }
+.item-quem { color: var(--violeta); }
+.conversa-topo .presenca-topo { font-size: 12px; color: var(--violeta); margin-top: 6px; }
+
+/* Mensagens antigas */
+.mais-antigas { align-self: center; margin: 4px 0 10px; }
+
+/* Respostas rápidas com / */
+.compor { position: relative; }
+.rapidas {
+  position: absolute; left: 28px; right: 28px; bottom: calc(100% - 6px); z-index: 30; list-style: none; margin: 0; padding: 6px;
+  max-height: 280px; overflow-y: auto; border-radius: 12px; background: var(--painel2); border: 1px solid var(--linha-forte); box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.4);
+}
+.rapidas[hidden] { display: none; }
+.rapidas li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.rapidas li b { color: var(--sinal-texto); font-weight: 600; }
+.rapidas li span { color: var(--mudo); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rapidas li[aria-selected='true'] { background: var(--painel3); }
+.rapidas .rapidas-vazio { display: block; color: var(--mudo); font-size: 13px; cursor: default; }
+
+/* Aba Empresa */
+.bloco-empresa { max-width: 860px; display: grid; gap: 10px; margin-bottom: 34px; }
+.subtitulo-aba { font: 600 19px/1.2 var(--disp); }
+.form-conhecimento { display: grid; gap: 16px; }
+.campo-conhecimento { display: grid; gap: 6px; }
+.campo-conhecimento label { font-weight: 600; font-size: 14px; }
+.campo-conhecimento .dica { font-size: 12px; color: var(--mudo); }
+.campo-conhecimento textarea { resize: vertical; }
+.contagem { font-size: 12px; color: var(--mudo); justify-self: end; font-variant-numeric: tabular-nums; }
+.contagem.perto { color: var(--alerta); }
+.conhecimento-rodape { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.aviso-bloco { padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(242, 182, 90, 0.35); background: rgba(242, 182, 90, 0.08); color: var(--texto); font-size: 14px; }
+.previa-prompt summary { cursor: pointer; color: var(--mudo); font-size: 13px; }
+.previa-prompt pre { white-space: pre-wrap; font: 13px/1.5 'Geist', system-ui, sans-serif; color: var(--mudo); background: var(--painel); border: 1px solid var(--linha); border-radius: 10px; padding: 12px; margin-top: 8px; }
+.form-resposta { display: grid; gap: 6px; padding: 16px; border-radius: 12px; background: var(--painel); border: 1px solid var(--linha); }
+.campo-atalho { display: flex; align-items: center; gap: 6px; }
+.campo-atalho span { color: var(--sinal-texto); font-weight: 600; font-size: 18px; }
+.campo-atalho .campo { max-width: 280px; }
+.form-resposta-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.lista-respostas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.resposta-item { display: grid; grid-template-columns: minmax(110px, 180px) 1fr auto; gap: 12px; align-items: start; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--linha); }
+.resposta-item b { color: var(--sinal-texto); }
+.resposta-item p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; color: var(--mudo); }
+.resposta-acoes { display: flex; gap: 4px; }
+kbd { font: 600 12px/1 'Geist', system-ui, sans-serif; padding: 2px 6px; border-radius: 5px; border: 1px solid var(--linha-forte); background: var(--painel2); color: var(--texto); }
+code { font-size: 13px; color: var(--sinal-texto); }
+.atalhos { display: grid; gap: 6px; padding-left: 18px; }
+.entrar-dica { margin-top: -4px; }
+
+@media (max-width: 860px) {
+  .presenca { padding-left: 16px; padding-right: 16px; }
+  .rapidas { left: 16px; right: 16px; }
+  .resposta-item { grid-template-columns: 1fr; }
+}

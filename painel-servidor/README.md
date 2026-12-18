@@ -3,7 +3,9 @@
 Painel dos agentes de IA da Nodus. Cada agente vendido (o Telles da Edna Telles Imóveis, um agente de delivery no WhatsApp, o próximo cliente) aparece no mesmo painel:
 
 - **Conversas** do Messenger e do WhatsApp, em tempo real. A equipe responde por aqui e o agente pausa naquela conversa até ser devolvida a ele (ou volta sozinho depois de `PAUSA_HORAS` sem resposta da equipe). Filtros **Todas**, **Com a IA** e **Precisa de humano** (a equipe assumiu, ou o agente passou o cliente para a equipe com uma visita ou um resumo), com a etiqueta "Esperando resposta" quando a última mensagem é do cliente.
-- **Avisos**: contador no título da aba (ex.: `(2) Painel Nodus`, mensagens não lidas mais chamados novos), som e notificação do navegador quando um cliente é passado para a equipe e, para a equipe Nodus, quando um cliente abre ou responde um chamado urgente. Cada pessoa liga ou desliga em **Conta**. Se a conexão cai, aparece "Reconectando ao painel…" e, quando volta, o painel busca o que chegou nesse meio-tempo.
+- **Atendimento em tela grande**: três colunas (lista, conversa e o painel do cliente com nome, telefone, resumo do interesse e **notas internas** amarelas, que só a equipe vê e nunca vão para o cliente nem para o agente). Abaixo de 1280 px o painel do cliente vira gaveta. Mensagens carregadas de 50 em 50 ao rolar para cima. **Respostas rápidas**: `/` no campo de resposta (ex.: `/endereco`), com `{nome}` e `{atendente}`. **Presença**: "Rafael também está com esta conversa aberta" e "Rafael está digitando", para duas pessoas não responderem o mesmo cliente. Atalhos: `Ctrl+K` busca, `Alt+↓/↑` troca de conversa, `Esc` fecha a gaveta.
+- **Empresa**: o cliente edita os dados que o agente usa (horário, endereço, pagamentos, links, regras, perguntas frequentes) e as respostas rápidas da equipe. Cada mudança vira evento com o nome de quem mudou.
+- **Avisos**: contador no título da aba com as conversas aguardando resposta humana (ex.: `(2) Painel Nodus`), som e notificação do navegador quando um cliente é passado para a equipe e, para a equipe Nodus, quando um cliente abre ou responde um chamado urgente. Cada pessoa liga ou desliga em **Conta**. Se a conexão cai, aparece "Reconectando ao painel…" e, quando volta, o painel busca o que chegou nesse meio-tempo.
 - **Eventos**: tudo o que cada agente fez, em tempo real: quem escreveu, o que o agente respondeu (e quanto custou), quando a equipe assumiu, visitas agendadas, posts, chamados e erros.
 - **Chamados**: o cliente abre um chamado quando o agente erra ou quando quer mudar alguma coisa. A equipe Nodus recebe na hora (no painel e, se quiser, no WhatsApp pelo n8n), responde e muda o status.
 - **Posts**: as postagens que estão nas Páginas do Facebook de cada cliente (com reações, comentários e compartilhamentos) e, para imobiliárias, os posts automáticos: lê o catálogo do site, escolhe os imóveis com mais chance de venda e publica um por dia em cada Página, com fotos, legenda do Claude, link e CRECI.
@@ -76,6 +78,7 @@ Em **Acessos**, **Novo acesso** gera uma senha provisória, que aparece uma vez 
 - `workspace` (opcional): o id do workspace do cliente na Anthropic. Com um workspace por cliente, a aba Custos mostra o valor real de cada um; sem isso, mostra o real só no total da Nodus.
 - `id` do canal: o id da Página (Messenger) ou o id do número no WhatsApp Cloud API. É por ele que o painel sabe de qual agente é cada mensagem que o n8n manda.
 - `token` (opcional): de preferência de um **usuário do sistema** do Meta Business, que não expira. Sem token no arquivo, um dono pode colar o token da Página na aba **Posts** (botão **Ligar Página**): o painel confere se o token é mesmo daquela Página, guarda no banco da VPS e nunca mostra de volta. Sem token nenhum, a Página aparece mesmo assim: conversas para acompanhar e os posts que o agente fez.
+- `conhecimento` (opcional): `true` quando o fluxo do n8n já põe os dados da empresa no prompt do agente (veja a seção 5). Só então o cliente vê "Dados da empresa" na aba Empresa; a equipe Nodus vê sempre, com um aviso enquanto não estiver ligado.
 - `posts` só para agentes de imobiliária com site Tecimob. `semSabado: true` não posta no sábado nem na sexta depois das 17h.
 - Depois de editar: `docker compose restart`.
 
@@ -112,13 +115,17 @@ Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`)
 
 | Chamada (pela porta interna, ou com o cabeçalho `x-api-key` de fora) | Manda | Recebe |
 | --- | --- | --- |
-| `POST /api/n8n/mensagem-recebida` | `pagina_id`, `contato_id`, `texto`, `mid` | `conversa_id`, `agente_id`, `agente_deve_responder`, `historico` |
+| `POST /api/n8n/mensagem-recebida` | `pagina_id`, `contato_id`, `texto`, `mid` | `conversa_id`, `agente_id`, `agente_deve_responder`, `historico` e `conhecimento` (os dados da empresa editados pelo cliente, prontos para o prompt; vazio se nada foi preenchido) |
 | `POST /api/n8n/resposta-enviada` | `conversa_id`, `texto`, `mid`, `modelo`, `uso` | só registra |
 | `POST /api/n8n/responder` | `conversa_id`, `texto`, `modelo`, `uso` | o painel envia (até 3 balões) e registra |
 | `POST /api/n8n/eco` | `pagina_id`, `contato_id`, `texto`, `mid` | resposta dada pelo app da Meta aparece no painel e o agente pausa |
 | `POST /api/n8n/uso` | `agente_id` ou `conversa_id`, `modelo`, `uso` | só o custo |
 | `POST /api/n8n/evento` | `pagina_id` ou `conversa_id`, `tipo` (`visita`, `resumo`, `erro`, `outro`), `texto`, e `contato_id` (o psid no Messenger) | aparece na aba Eventos. Ex.: "Visita agendada: Maria, sexta às 9h". Com `contato_id` ou `conversa_id`, `visita` e `resumo` põem a conversa na fila "Precisa de humano" e avisam a equipe (o painel não cala o agente: isso continua com o fluxo). |
+| `POST /api/n8n/contato` | `pagina_id` e `contato_id` (ou `conversa_id`), e `nome`, `telefone`, `resumo` | preenche o painel do cliente. Não passa por cima do que a equipe escreveu à mão |
+| `GET /api/n8n/conhecimento` | `?agente_id=` ou `?pagina_id=` | `texto`, `valores` e `atualizado_em` dos dados da empresa |
 | `POST /api/n8n/post` | `pagina_id`, `ref`, `fb_post_id` ou `erro`, `texto`, `foto` | aparece em Posts e em Eventos |
+
+**Dados da empresa no prompt:** no nó do agente, acrescente ao prompt de sistema `{{ $('Painel: mensagem recebida').item.json.conhecimento }}` e tire do prompt fixo o que o cliente passou a editar (horário, endereço), para não haver duas versões. Depois marque `"conhecimento": true` no agentes.json e rode `docker compose restart`. Cada 1.000 caracteres preenchidos somam uns 290 tokens ao prompt de cada resposta (a aba Empresa mostra a conta para a equipe Nodus).
 
 Se o fluxo usa o nó AI Agent do n8n, ele não devolve os tokens. Para o custo aparecer, a chamada do Claude precisa ser por HTTP Request.
 
@@ -133,7 +140,7 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 46 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, login, donos, chamados, Messenger, WhatsApp e agenda
+npm test           # 53 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
 ```
 
 Sem dependências: Node 22 puro, banco SQLite num arquivo só.

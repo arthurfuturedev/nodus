@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS conversas (
   ultima_entrada_em INTEGER,
   pausado_em INTEGER,
   humano_em INTEGER,
+  telefone TEXT,
+  resumo TEXT,
+  resumo_por TEXT,
+  resumo_em INTEGER,
   criado_em INTEGER NOT NULL,
   UNIQUE (canal, pagina_id, contato_id)
 );
@@ -162,6 +166,26 @@ CREATE TABLE IF NOT EXISTS ajustes (
   chave TEXT PRIMARY KEY,
   valor TEXT NOT NULL
 );
+
+-- Notas internas: só a equipe vê. Não vão para o cliente nem para o agente.
+CREATE TABLE IF NOT EXISTS notas (
+  id INTEGER PRIMARY KEY,
+  conversa_id INTEGER NOT NULL REFERENCES conversas(id) ON DELETE CASCADE,
+  usuario_id INTEGER,
+  texto TEXT NOT NULL,
+  criado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS notas_conversa ON notas (conversa_id, criado_em);
+
+-- Respostas rápidas de cada agente (empresa): /endereco, /tabela, /agendar.
+CREATE TABLE IF NOT EXISTS respostas_rapidas (
+  id INTEGER PRIMARY KEY,
+  agente_id TEXT NOT NULL,
+  atalho TEXT NOT NULL,
+  texto TEXT NOT NULL,
+  atualizado_em INTEGER NOT NULL,
+  UNIQUE (agente_id, atalho)
+);
 `;
 
 // node:sqlite não aceita undefined nem boolean: converte antes de gravar.
@@ -178,7 +202,10 @@ export function abrirBanco(arquivo) {
   // Colunas novas em bancos antigos.
   const colunas = (tabela) => new Set(db.prepare(`PRAGMA table_info(${tabela})`).all().map((c) => c.name));
   if (!colunas('posts').has('foto')) db.exec('ALTER TABLE posts ADD COLUMN foto TEXT');
-  if (!colunas('conversas').has('humano_em')) db.exec('ALTER TABLE conversas ADD COLUMN humano_em INTEGER');
+  const colunasConversa = colunas('conversas');
+  for (const [nome, tipo] of [['humano_em', 'INTEGER'], ['telefone', 'TEXT'], ['resumo', 'TEXT'], ['resumo_por', 'TEXT'], ['resumo_em', 'INTEGER']]) {
+    if (!colunasConversa.has(nome)) db.exec(`ALTER TABLE conversas ADD COLUMN ${nome} ${tipo}`);
+  }
   return criarRepositorio(db);
 }
 
@@ -344,6 +371,89 @@ function criarRepositorio(db) {
 
     mensagens(conversa_id, limite = 200) {
       return sql.mensagens.all(Number(conversa_id), limite);
+    },
+
+    /** As últimas `limite` mensagens antes da mensagem `antes` (id), para carregar ao rolar. Traz uma a mais para saber se há mais. */
+    mensagensAntes(conversa_id, antes, limite = 50) {
+      const ref = antes ? db.prepare('SELECT criado_em, id FROM mensagens WHERE id = ? AND conversa_id = ?').get(Number(antes), Number(conversa_id)) : null;
+      const linhas = ref
+        ? db
+            .prepare(`SELECT m.*, u.nome AS usuario_nome FROM (
+                SELECT * FROM mensagens WHERE conversa_id = ? AND (criado_em < ? OR (criado_em = ? AND id < ?))
+                ORDER BY criado_em DESC, id DESC LIMIT ?
+              ) m LEFT JOIN usuarios u ON u.id = m.usuario_id ORDER BY m.criado_em, m.id`)
+            .all(Number(conversa_id), ref.criado_em, ref.criado_em, ref.id, limite + 1)
+        : sql.mensagens.all(Number(conversa_id), limite + 1);
+      const tem_mais = linhas.length > limite;
+      return { mensagens: tem_mais ? linhas.slice(1) : linhas, tem_mais };
+    },
+
+    // ---------- Dados do contato (painel lateral) ----------
+    atualizarContato(id, { contato_nome, telefone, resumo }, agora = Date.now()) {
+      const atual = sql.conversaPorId.get(Number(id));
+      if (!atual) return null;
+      db.prepare('UPDATE conversas SET contato_nome = ?, telefone = ? WHERE id = ?').run(
+        contato_nome === undefined ? atual.contato_nome : v(contato_nome),
+        telefone === undefined ? atual.telefone : v(telefone),
+        Number(id),
+      );
+      if (resumo !== undefined && resumo !== (atual.resumo || null)) {
+        db.prepare("UPDATE conversas SET resumo = ?, resumo_por = 'equipe', resumo_em = ? WHERE id = ?").run(v(resumo), agora, Number(id));
+      }
+      return lerConversa(sql.conversaPorId.get(Number(id)));
+    },
+
+    /** O fluxo (n8n) manda dados que descobriu. Não sobrescreve o que a equipe escreveu à mão. */
+    dadosDoFluxo(id, { contato_nome, telefone, resumo }, agora = Date.now()) {
+      const atual = sql.conversaPorId.get(Number(id));
+      if (!atual) return null;
+      if (contato_nome && !atual.contato_nome) sql.nomearConversa.run(contato_nome, Number(id));
+      if (telefone && !atual.telefone) db.prepare('UPDATE conversas SET telefone = ? WHERE id = ?').run(telefone, Number(id));
+      if (resumo && atual.resumo_por !== 'equipe') db.prepare("UPDATE conversas SET resumo = ?, resumo_por = 'agente', resumo_em = ? WHERE id = ?").run(resumo, agora, Number(id));
+      return lerConversa(sql.conversaPorId.get(Number(id)));
+    },
+
+    // ---------- Notas internas ----------
+    notas(conversa_id) {
+      return db
+        .prepare('SELECT n.id, n.conversa_id, n.usuario_id, n.texto, n.criado_em, u.nome AS usuario_nome FROM notas n LEFT JOIN usuarios u ON u.id = n.usuario_id WHERE n.conversa_id = ? ORDER BY n.criado_em, n.id')
+        .all(Number(conversa_id));
+    },
+    contarNotas(conversa_ids) {
+      if (!conversa_ids.length) return new Map();
+      const linhas = db.prepare(`SELECT conversa_id, COUNT(*) AS n FROM notas WHERE conversa_id IN (${conversa_ids.map(() => '?').join(',')}) GROUP BY conversa_id`).all(...conversa_ids.map(Number));
+      return new Map(linhas.map((l) => [l.conversa_id, l.n]));
+    },
+    criarNota({ conversa_id, usuario_id, texto }, agora = Date.now()) {
+      return Number(db.prepare('INSERT INTO notas (conversa_id, usuario_id, texto, criado_em) VALUES (?, ?, ?, ?)').run(Number(conversa_id), v(usuario_id), texto, agora).lastInsertRowid);
+    },
+    nota(id) {
+      return db.prepare('SELECT * FROM notas WHERE id = ?').get(Number(id)) || null;
+    },
+    apagarNota(id) {
+      db.prepare('DELETE FROM notas WHERE id = ?').run(Number(id));
+    },
+
+    // ---------- Respostas rápidas ----------
+    respostasRapidas(agentes) {
+      if (!agentes.length) return [];
+      return db.prepare(`SELECT * FROM respostas_rapidas WHERE agente_id IN (${agentes.map(() => '?').join(',')}) ORDER BY atalho`).all(...agentes);
+    },
+    respostaRapida(id) {
+      return db.prepare('SELECT * FROM respostas_rapidas WHERE id = ?').get(Number(id)) || null;
+    },
+    respostaPorAtalho(agente_id, atalho) {
+      return db.prepare('SELECT * FROM respostas_rapidas WHERE agente_id = ? AND atalho = ?').get(agente_id, atalho) || null;
+    },
+    salvarRespostaRapida({ id, agente_id, atalho, texto }, agora = Date.now()) {
+      if (id) {
+        db.prepare('UPDATE respostas_rapidas SET atalho = ?, texto = ?, atualizado_em = ? WHERE id = ?').run(atalho, texto, agora, Number(id));
+        return Number(id);
+      }
+      return Number(db.prepare('INSERT INTO respostas_rapidas (agente_id, atalho, texto, atualizado_em) VALUES (?, ?, ?, ?)').run(agente_id, atalho, texto, agora).lastInsertRowid);
+    },
+    apagarRespostaRapida(id) {
+      db.prepare('DELETE FROM respostas_rapidas WHERE id = ?').run(Number(id));
     },
 
     registrarUso({ agente_id, tipo, conversa_id = null, modelo = null, entrada = 0, saida = 0, cache_escrita = 0, cache_leitura = 0, custo_usd = null }, agora = Date.now()) {

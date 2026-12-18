@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chaveConfere, criarLimitador, DURACAO_CURTA, DURACAO_LONGA, hashSenha, hashToken, lerBearer, novoToken, senhaConfere, senhaProvisoria } from './auth.js';
 import { custoUsd, lerUso } from './claude.js';
+import { CAMPOS_CONHECIMENTO, camposAlterados, limparAtalho, limparConhecimento, textoDoConhecimento, tokensEstimados } from './conhecimento.js';
 import { resumoDoMes } from './custos.js';
 import { REGRAS } from './ranking.js';
 import { DIA } from './tempo.js';
@@ -88,12 +89,19 @@ const agentePublico = (a, temToken = () => false) => ({
   canais: a.canais.map(({ id, nome, tipo, numero }) => ({ id, nome, tipo, numero, temToken: temToken(id) })),
   temPosts: a.posts.ativo,
   temPaginas: a.canais.some((c) => c.tipo === 'messenger'),
+  conhecimento: Boolean(a.conhecimento),
   posts: a.posts.ativo ? { horario: a.posts.horario, dias: a.posts.dias, fuso: a.posts.fuso, semSabado: a.posts.semSabado } : null,
 });
 
 const trecho = (t, n = 90) => {
   const limpo = String(t || '').replace(/\s+/g, ' ').trim();
   return limpo.length > n ? `${limpo.slice(0, n - 1)}…` : limpo;
+};
+
+// Telefone vindo do fluxo: só se parecer telefone.
+const telefoneDoFluxo = (t) => {
+  const s = String(t ?? '').trim().slice(0, 30);
+  return /^[\d\s()+.-]{8,30}$/.test(s) ? s : null;
 };
 
 const usuarioPublico = (u) => ({ id: u.id, nome: u.nome, email: u.email, papel: u.papel, dono: !!u.dono });
@@ -109,6 +117,51 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
   const nomeDoAgente = (id) => agentes.get(id)?.nome || 'O agente';
   const limitador = criarLimitador();
   const ouvintes = new Set();
+
+  // ---------- Presença: quem está vendo ou digitando em cada conversa (só na memória) ----------
+  const VENDO_MS = 45_000;
+  const DIGITANDO_MS = 8_000;
+  const presencas = new Map(); // conversa_id -> { agente_id, pessoas: Map(usuario_id -> { nome, ate, digitandoAte }), enviado }
+  function pessoasNaConversa(id, agora = Date.now()) {
+    const p = presencas.get(Number(id));
+    if (!p) return [];
+    return [...p.pessoas.entries()]
+      .filter(([, x]) => x.ate > agora)
+      .map(([uid, x]) => ({ id: uid, nome: x.nome, digitando: x.digitandoAte > agora }));
+  }
+  function anunciarPresenca(id, agora = Date.now()) {
+    const p = presencas.get(id);
+    if (!p) return;
+    const pessoas = pessoasNaConversa(id, agora);
+    const json = JSON.stringify(pessoas);
+    if (json !== p.enviado) {
+      p.enviado = json;
+      avisar('presenca', { agente_id: p.agente_id, conversa_id: id, pessoas });
+    }
+    if (!pessoas.length) presencas.delete(id);
+  }
+  function marcarPresenca(conversa, usuario, { vendo, digitando }) {
+    const agora = Date.now();
+    let p = presencas.get(conversa.id);
+    if (vendo) {
+      if (!p) presencas.set(conversa.id, (p = { agente_id: conversa.agente_id, pessoas: new Map(), enviado: '[]' }));
+      p.pessoas.set(usuario.id, { nome: usuario.nome, ate: agora + VENDO_MS, digitandoAte: digitando ? agora + DIGITANDO_MS : 0 });
+    } else {
+      p?.pessoas.delete(usuario.id);
+    }
+    anunciarPresenca(conversa.id, agora);
+  }
+  const presencaTimer = setInterval(() => {
+    const agora = Date.now();
+    for (const id of [...presencas.keys()]) anunciarPresenca(id, agora);
+  }, 3_000);
+  presencaTimer.unref?.();
+
+  function conhecimentoDe(agente) {
+    const salvo = repo.ajuste(`conhecimento:${agente.id}`, null);
+    const valores = limparConhecimento(salvo?.valores || {});
+    return { valores, atualizado_em: salvo?.atualizado_em || null, atualizado_por: salvo?.atualizado_por || null, texto: textoDoConhecimento(agente.cliente, valores) };
+  }
 
   function avisar(evento, dados = {}) {
     const linha = `event: ${evento}\ndata: ${JSON.stringify(dados)}\n\n`;
@@ -207,10 +260,13 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       cliente: a?.cliente || '',
       numero: canal?.numero || a?.numero || '',
       janela: janelaDaConversa(c, agora),
+      // No WhatsApp o id do contato é o telefone.
+      telefone: c.telefone || (c.canal === 'whatsapp' ? c.contato_id : null),
       // Fila "Precisa de humano": a equipe assumiu ("Eu respondo") ou o fluxo passou o cliente ao corretor.
       precisa_humano: !c.agente_ativo || Boolean(c.humano_em),
-      // A última mensagem é do cliente e ninguém da equipe respondeu ainda.
-      esperando: (!c.agente_ativo || Boolean(c.humano_em)) && Boolean(c.ultima_entrada_em) && c.ultima_entrada_em >= (c.ultima_em || 0),
+      // Aguardando resposta humana: passado para a equipe e ninguém respondeu, ou a equipe assumiu e o cliente escreveu por último.
+      esperando: Boolean(c.humano_em) || (!c.agente_ativo && Boolean(c.ultima_entrada_em) && c.ultima_entrada_em >= (c.ultima_em || 0)),
+      pessoas: pessoasNaConversa(c.id, agora),
     };
   }
 
@@ -272,7 +328,15 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
         evento({ agente_id: conversa.agente_id, tipo: 'silencio', conversa_id: conversa.id, texto: `${nomeDoAgente(conversa.agente_id)} não respondeu ${nomeDoContato(conversa)}: a equipe está atendendo.` });
       }
       nomearSePreciso(conversa);
-      return { conversa_id: conversa.id, agente_id: conversa.agente_id, duplicada: false, agente_deve_responder: conversa.agente_ativo, historico: historicoParaClaude(repo.mensagens(conversa.id, 40)) };
+      return {
+        conversa_id: conversa.id,
+        agente_id: conversa.agente_id,
+        duplicada: false,
+        agente_deve_responder: conversa.agente_ativo,
+        historico: historicoParaClaude(repo.mensagens(conversa.id, 40)),
+        // Dados da empresa editados pelo cliente no painel: o fluxo põe isto no prompt do agente.
+        conhecimento: conhecimentoDe(agentes.get(conversa.agente_id)).texto,
+      };
     },
 
     // O painel envia a resposta do agente pela Meta e grava tudo. Se a equipe assumiu enquanto o Claude pensava, não envia.
@@ -339,10 +403,35 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       const mensagem = texto(corpo.texto, 'texto', { max: 600 });
       if (conversa && (tipo === 'visita' || tipo === 'resumo')) {
         repo.marcarHumano(conversa.id);
+        repo.dadosDoFluxo(conversa.id, { resumo: mensagem, telefone: telefoneDoFluxo(corpo.telefone) });
         avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
       }
       evento({ agente_id, tipo, nivel: tipo === 'erro' ? 'erro' : 'info', conversa_id: conversa?.id || null, texto: mensagem });
       return { ok: true, conversa_id: conversa?.id || null };
+    },
+
+    // O fluxo descobriu dados do cliente (nome, telefone, resumo do interesse): vão para o painel lateral.
+    'POST /api/n8n/contato': async ({ corpo }) => {
+      const canal = corpo.pagina_id ? meta.dadosDoCanal(String(corpo.pagina_id)) : null;
+      let conversa = corpo.conversa_id ? repo.conversaPorId(corpo.conversa_id) : null;
+      if (!conversa && canal && corpo.contato_id) conversa = repo.acharConversa({ canal: canal.tipo, pagina_id: corpo.pagina_id, contato_id: String(corpo.contato_id).slice(0, 128) });
+      if (!conversa) throw new ErroHttp(404, 'Conversa não encontrada (mande conversa_id, ou pagina_id e contato_id).');
+      repo.dadosDoFluxo(conversa.id, {
+        contato_nome: texto(corpo.nome, 'nome', { max: 120, obrigatorio: false }),
+        telefone: telefoneDoFluxo(corpo.telefone),
+        resumo: texto(corpo.resumo, 'resumo', { max: 1500, obrigatorio: false }),
+      });
+      avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      return { ok: true, conversa_id: conversa.id };
+    },
+
+    // Para fluxos que preferem buscar os dados da empresa à parte (?agente_id= ou ?pagina_id=).
+    'GET /api/n8n/conhecimento': async ({ url }) => {
+      const id = url.searchParams.get('agente_id') || meta.agenteDoCanal(url.searchParams.get('pagina_id'));
+      const agente = agentes.get(id || '');
+      if (!agente) throw new ErroHttp(404, 'Agente não encontrado (mande agente_id ou pagina_id).');
+      const k = conhecimentoDe(agente);
+      return { agente_id: agente.id, texto: k.texto, valores: k.valores, atualizado_em: k.atualizado_em };
     },
 
     // O fluxo de posts do n8n conta o que publicou (ou o erro). Aparece em Posts e em Eventos.
@@ -399,13 +488,115 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
         busca: (url.searchParams.get('busca') || '').trim().slice(0, 80) || undefined,
       });
       const agora = Date.now();
-      return lista.map((c) => conversaCompleta(c, agora));
+      const notas = repo.contarNotas(lista.map((c) => c.id));
+      return lista.map((c) => ({ ...conversaCompleta(c, agora), notas: notas.get(c.id) || 0 }));
     },
 
-    'GET /api/conversas/:id': async ({ usuario, params }) => {
+    // ?limite=50 (até 500) traz as últimas; ?antes=<id da mensagem> traz as anteriores, para carregar ao rolar.
+    'GET /api/conversas/:id': async ({ usuario, params, url }) => {
       const c = exigirConversa(usuario, params.id);
+      const limite = Math.min(Math.max(Number(url.searchParams.get('limite')) || 50, 1), 500);
+      const antes = url.searchParams.get('antes');
+      if (antes) return repo.mensagensAntes(c.id, antes, limite);
       repo.marcarLida(c.id);
-      return { conversa: conversaCompleta({ ...c, nao_lidas: 0 }), mensagens: repo.mensagens(c.id, 300), humanAgentAprovado: config.humanAgentAprovado, pausaHoras: config.pausaHoras };
+      const { mensagens, tem_mais } = repo.mensagensAntes(c.id, null, limite);
+      return {
+        conversa: conversaCompleta({ ...c, nao_lidas: 0 }),
+        mensagens,
+        tem_mais,
+        notas: repo.notas(c.id),
+        humanAgentAprovado: config.humanAgentAprovado,
+        pausaHoras: config.pausaHoras,
+      };
+    },
+
+    // Notas internas: só a equipe (Nodus e do cliente) vê. Nunca vão para o cliente final nem para o agente.
+    'POST /api/conversas/:id/notas': async ({ usuario, params, corpo }) => {
+      const c = exigirConversa(usuario, params.id);
+      repo.criarNota({ conversa_id: c.id, usuario_id: usuario.id, texto: texto(corpo.texto, 'nota', { max: 2000 }) });
+      avisar('conversa', { agente_id: c.agente_id, id: c.id });
+      return { notas: repo.notas(c.id) };
+    },
+
+    'POST /api/conversas/:id/notas/:nota/apagar': async ({ usuario, params }) => {
+      const c = exigirConversa(usuario, params.id);
+      const n = repo.nota(params.nota);
+      if (!n || n.conversa_id !== c.id) throw new ErroHttp(404, 'Nota não encontrada.');
+      if (n.usuario_id !== usuario.id && usuario.papel !== 'nodus') throw new ErroHttp(403, 'Só quem escreveu apaga a nota.');
+      repo.apagarNota(n.id);
+      avisar('conversa', { agente_id: c.agente_id, id: c.id });
+      return { notas: repo.notas(c.id) };
+    },
+
+    // Dados do cliente no painel lateral: nome, telefone e resumo do interesse.
+    'POST /api/conversas/:id/contato': async ({ usuario, params, corpo }) => {
+      const c = exigirConversa(usuario, params.id);
+      const campo = (k, max) => (corpo[k] === undefined ? undefined : texto(corpo[k], k, { max, obrigatorio: false }));
+      const telefone = campo('telefone', 30);
+      if (telefone && !/^[\d\s()+.-]{8,30}$/.test(telefone)) throw new ErroHttp(400, 'Telefone com caracteres estranhos. Use só números, espaço, parênteses, + e -.');
+      const atualizada = repo.atualizarContato(c.id, { contato_nome: campo('contato_nome', 120), telefone, resumo: campo('resumo', 1500) });
+      avisar('conversa', { agente_id: c.agente_id, id: c.id });
+      return { conversa: conversaCompleta(atualizada) };
+    },
+
+    // Batimento de quem está com a conversa aberta (a cada 20 s) e de quem está digitando.
+    'POST /api/conversas/:id/presenca': async ({ usuario, params, corpo }) => {
+      const c = exigirConversa(usuario, params.id);
+      marcarPresenca(c, usuario, { vendo: corpo.vendo !== false, digitando: corpo.digitando === true });
+      return { pessoas: pessoasNaConversa(c.id) };
+    },
+
+    // ---------- Respostas rápidas (/endereco, /tabela) ----------
+    'GET /api/respostas': async ({ usuario, url }) => {
+      const agente_id = url.searchParams.get('agente_id');
+      return repo.respostasRapidas(agente_id ? [exigirAgente(usuario, agente_id).id] : usuario.agentes);
+    },
+
+    'POST /api/respostas': async ({ usuario, corpo }) => {
+      const agente = exigirAgente(usuario, corpo.agente_id);
+      const atalho = limparAtalho(corpo.atalho);
+      if (!atalho) throw new ErroHttp(400, 'Escreva o atalho, por exemplo endereco (sem espaço).');
+      const conteudo = texto(corpo.texto, 'texto', { max: 2000 });
+      let id = corpo.id ? Number(corpo.id) : null;
+      if (id) {
+        const atual = repo.respostaRapida(id);
+        if (!atual || atual.agente_id !== agente.id) throw new ErroHttp(404, 'Resposta rápida não encontrada.');
+      }
+      const mesma = repo.respostaPorAtalho(agente.id, atalho);
+      if (mesma && mesma.id !== id) throw new ErroHttp(409, `Já existe a resposta /${atalho}.`);
+      if (!id && repo.respostasRapidas([agente.id]).length >= 100) throw new ErroHttp(409, 'Limite de 100 respostas rápidas por agente.');
+      id = repo.salvarRespostaRapida({ id, agente_id: agente.id, atalho, texto: conteudo });
+      avisar('respostas', { agente_id: agente.id });
+      return repo.respostaRapida(id);
+    },
+
+    'POST /api/respostas/:id/apagar': async ({ usuario, params }) => {
+      const r = repo.respostaRapida(params.id);
+      if (!r || !usuario.agentes.includes(r.agente_id)) throw new ErroHttp(404, 'Resposta rápida não encontrada.');
+      repo.apagarRespostaRapida(r.id);
+      avisar('respostas', { agente_id: r.agente_id });
+      return { ok: true };
+    },
+
+    // ---------- Base de conhecimento (aba Empresa) ----------
+    'GET /api/conhecimento': async ({ usuario, url }) => {
+      const agente = exigirAgente(usuario, url.searchParams.get('agente_id'));
+      const k = conhecimentoDe(agente);
+      return { campos: CAMPOS_CONHECIMENTO, ...k, ligado: Boolean(agente.conhecimento), tokens: tokensEstimados(k.texto) };
+    },
+
+    'POST /api/conhecimento': async ({ usuario, corpo }) => {
+      const agente = exigirAgente(usuario, corpo.agente_id);
+      const antes = conhecimentoDe(agente).valores;
+      const valores = limparConhecimento(corpo.valores || {});
+      const mudou = camposAlterados(antes, valores);
+      if (mudou.length) {
+        repo.salvarAjuste(`conhecimento:${agente.id}`, { valores, atualizado_em: Date.now(), atualizado_por: usuario.nome });
+        evento({ agente_id: agente.id, tipo: 'conhecimento', texto: `${usuario.nome} atualizou os dados da empresa: ${mudou.join(', ')}.` });
+        avisar('conhecimento', { agente_id: agente.id });
+      }
+      const k = conhecimentoDe(agente);
+      return { campos: CAMPOS_CONHECIMENTO, ...k, ligado: Boolean(agente.conhecimento), tokens: tokensEstimados(k.texto), alterados: mudou };
     },
 
     'POST /api/conversas/:id/responder': async ({ usuario, params, corpo }) => {
@@ -879,5 +1070,13 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
     return lidar(req, res, { interno: true });
   }
 
-  return { lidar, lidarInterno, avisar, fechar: () => clearInterval(pingTimer) };
+  return {
+    lidar,
+    lidarInterno,
+    avisar,
+    fechar: () => {
+      clearInterval(pingTimer);
+      clearInterval(presencaTimer);
+    },
+  };
 }

@@ -27,6 +27,7 @@
     <symbol id="i-acessos" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5M16 5.5a3.5 3.5 0 0 1 0 6.5M18 14.8c1.7.7 2.7 2.4 3 4.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-chamados" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5V10a2 2 0 0 0 0 4v2.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5V14a2 2 0 0 0 0-4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14.5 5v14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2 2.2"/></symbol>
     <symbol id="i-eventos" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-empresa" viewBox="0 0 24 24"><path d="M4.5 20V6.5A1.5 1.5 0 0 1 6 5h6.5A1.5 1.5 0 0 1 14 6.5V20M14 10h4a1.5 1.5 0 0 1 1.5 1.5V20M3 20h18M7.5 9h3.5M7.5 12.5h3.5M7.5 16h3.5M16.5 14h.5M16.5 17h.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-conta" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 20c.8-3.7 3.8-6 7.5-6s6.7 2.3 7.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-ondas" viewBox="0 0 16 16"><circle cx="4" cy="8" r="2" fill="currentColor"/><path class="onda1" d="M8 4.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="onda2" d="M11 2a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
   </svg>
@@ -42,6 +43,7 @@
         <label for="senha">Senha</label>
         <input id="senha" name="senha" type="password" class="campo" autocomplete="current-password" required>
         <label class="marcar"><input type="checkbox" id="manter" checked> Manter conectado neste aparelho</label>
+        <p class="pequeno mudo entrar-dica">Computador da recepção ou usado por mais gente? Desmarque: a sessão acaba ao fechar o navegador.</p>
         <button type="submit" class="botao botao-principal">Entrar</button>
         <p class="erro" id="erro-entrar" role="alert"></p>
       </form>
@@ -65,6 +67,7 @@
         <span class="trilho-icone"><svg aria-hidden="true"><use href="#i-chamados"/></svg><b class="contador" id="contador-chamados" hidden></b></span>
         <span>Chamados</span>
       </a>
+      <a class="trilho-item" href="#empresa" data-aba="empresa"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresa"/></svg></span><span>Empresa</span></a>
       <a class="trilho-item" href="#posts" data-aba="posts"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-posts"/></svg></span><span>Posts</span></a>
       <a class="trilho-item" href="#custos" data-aba="custos" data-so-nodus><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-custos"/></svg></span><span>Custos</span></a>
       <a class="trilho-item" href="#acessos" data-aba="acessos" data-so-nodus><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-acessos"/></svg></span><span>Acessos</span></a>
@@ -103,6 +106,40 @@
           <p class="mudo">Quando alguém da equipe responde, o agente para de responder naquela conversa até ser devolvida a ele.</p>
         </div>
       </article>
+      <aside class="lado" id="lado" aria-label="Dados do cliente e notas internas" hidden></aside>
+    </section>
+
+    <section id="aba-empresa" class="aba aba-larga" hidden>
+      <header class="aba-topo">
+        <div>
+          <h1 class="titulo-aba">Empresa</h1>
+          <p class="mudo">O que o agente sabe sobre a empresa e as respostas prontas da equipe. Mudou o horário, o endereço ou uma regra? Edite aqui, sem precisar pedir à Nodus.</p>
+        </div>
+        <div class="aba-topo-acoes">
+          <select id="empresa-agente" class="campo campo-curto" aria-label="Agente"></select>
+        </div>
+      </header>
+      <section class="bloco-empresa" id="bloco-conhecimento" aria-labelledby="titulo-conhecimento">
+        <h2 class="subtitulo-aba" id="titulo-conhecimento">Dados da empresa</h2>
+        <p class="mudo pequeno" id="conhecimento-intro"></p>
+        <div class="aviso-bloco" id="conhecimento-desligado" hidden></div>
+        <form id="form-conhecimento" class="form-conhecimento"></form>
+      </section>
+      <section class="bloco-empresa" aria-labelledby="titulo-respostas">
+        <h2 class="subtitulo-aba" id="titulo-respostas">Respostas rápidas</h2>
+        <p class="mudo pequeno">No campo de resposta de uma conversa, digite <kbd>/</kbd> e o atalho (ex.: <kbd>/endereco</kbd>) para colar a mensagem pronta. Use <code>{nome}</code> para o primeiro nome do cliente e <code>{atendente}</code> para o seu.</p>
+        <form id="form-resposta" class="form-resposta">
+          <label class="pequeno mudo" for="resposta-atalho">Atalho</label>
+          <div class="campo-atalho"><span aria-hidden="true">/</span><input id="resposta-atalho" class="campo" maxlength="30" placeholder="endereco" autocomplete="off" required></div>
+          <label class="pequeno mudo" for="resposta-texto">Mensagem</label>
+          <textarea id="resposta-texto" class="campo" rows="3" maxlength="2000" placeholder="Oi {nome}! Nosso endereço é…" required></textarea>
+          <div class="form-resposta-acoes">
+            <button type="button" class="botao botao-fantasma" id="resposta-cancelar" hidden>Cancelar edição</button>
+            <button type="submit" class="botao botao-principal" id="resposta-salvar">Adicionar resposta</button>
+          </div>
+        </form>
+        <ul class="lista-respostas" id="lista-respostas"></ul>
+      </section>
     </section>
 
     <section id="aba-eventos" class="aba aba-larga" hidden>
@@ -318,6 +355,14 @@
         <button type="button" class="botao botao-pequeno" id="avisos-permitir" hidden>Permitir notificações</button>
         <button type="button" class="botao botao-pequeno botao-fantasma" id="avisos-testar">Testar aviso</button>
       </div>
+      <h3 class="subtitulo">Atalhos de teclado</h3>
+      <ul class="atalhos pequeno mudo">
+        <li><kbd>/</kbd> no campo de resposta: respostas rápidas</li>
+        <li><kbd>Enter</kbd> envia, <kbd>Shift</kbd> + <kbd>Enter</kbd> quebra a linha</li>
+        <li><kbd>Ctrl</kbd> + <kbd>K</kbd>: buscar conversa</li>
+        <li><kbd>Alt</kbd> + <kbd>↓</kbd> / <kbd>↑</kbd>: próxima ou anterior conversa</li>
+        <li><kbd>Esc</kbd>: fecha o painel do cliente ou a lista de respostas</li>
+      </ul>
       <h3 class="subtitulo">Trocar senha</h3>
       <label for="senha-atual" class="pequeno mudo">Senha atual</label>
       <input id="senha-atual" type="password" class="campo" autocomplete="current-password" required>

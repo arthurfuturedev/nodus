@@ -60,6 +60,8 @@ export function normalizarAgentes(lista) {
       workspace: a.workspace ? String(a.workspace) : '',
       canais: canaisDoAgente,
       posts,
+      // true quando o fluxo do n8n já lê a base de conhecimento do painel (só então o cliente vê a aba Dados da empresa).
+      conhecimento: a.conhecimento === true,
     };
   });
 }

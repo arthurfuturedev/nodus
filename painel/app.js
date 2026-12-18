@@ -19,8 +19,18 @@ const estado = {
   filtroFila: '',
   busca: '',
   totalNaoLidas: 0,
+  totalEsperando: 0,
   chamadosNovos: 0,
   reconectando: false,
+  visiveis: [],
+  presenca: new Map(), // conversa_id -> [{ id, nome, digitando }]
+  respostas: new Map(), // agente_id -> respostas rápidas
+  ladoAberto: window.innerWidth >= 1280 && lerLocal('nodus_painel_lado') !== '0',
+  ladoSujo: false,
+  carregandoAntigas: false,
+  empresaAgente: '',
+  conhecimentoSujo: false,
+  editandoResposta: null,
   conversas: [],
   atual: null,
   detalhe: null,
@@ -168,7 +178,9 @@ function mostrarEntrar() {
   pararEventos();
   estado.usuario = null;
   estado.totalNaoLidas = 0;
+  estado.totalEsperando = 0;
   estado.chamadosNovos = 0;
+  sairDaConversa();
   atualizarTitulo();
   mostrarReconectando(false);
   $('#app').hidden = true;
@@ -223,6 +235,184 @@ $('#abrir-conta').addEventListener('click', () => {
   $('#form-senha').reset();
   desenharAvisosConta();
   $('#dialogo-conta').showModal();
+});
+
+// ---------- Empresa: base de conhecimento e respostas rápidas ----------
+async function carregarEmpresa() {
+  const sel = $('#empresa-agente');
+  const valor = agente(estado.empresaAgente) ? estado.empresaAgente : estado.agentes[0]?.id || '';
+  opcoesDeAgente(sel, estado.agentes, { valor });
+  sel.hidden = estado.agentes.length < 2;
+  estado.empresaAgente = valor;
+  const a = agente(valor);
+  if (!a) return;
+  const comConhecimento = nodus() || a.conhecimento;
+  $('#bloco-conhecimento').hidden = !comConhecimento;
+  try {
+    const [k] = await Promise.all([
+      comConhecimento ? api(`/api/conhecimento?agente_id=${encodeURIComponent(valor)}`) : null,
+      carregarRespostas(valor, { forcar: true }),
+    ]);
+    if (estado.empresaAgente !== valor) return;
+    if (k) desenharConhecimento(k, a);
+    desenharRespostas();
+  } catch (e) {
+    aviso(e.message, { erro: true });
+  }
+}
+
+$('#empresa-agente').addEventListener('change', (e) => {
+  if (estado.conhecimentoSujo && !confirm('Há mudanças não salvas nos dados da empresa. Trocar de agente mesmo assim?')) {
+    e.target.value = estado.empresaAgente;
+    return;
+  }
+  estado.empresaAgente = e.target.value;
+  cancelarEdicaoResposta();
+  carregarEmpresa();
+});
+
+function desenharConhecimento(k, a) {
+  estado.conhecimentoSujo = false;
+  estado.camposConhecimento = k.campos;
+  $('#conhecimento-intro').textContent = `${a.nome} usa estes dados para responder os clientes. Depois de salvar, vale a partir da próxima mensagem. Deixe em branco o que não se aplica.`;
+  const desligado = $('#conhecimento-desligado');
+  desligado.hidden = k.ligado;
+  desligado.textContent = `Só a equipe Nodus vê este aviso: o fluxo de ${a.nome} no n8n ainda não lê estes dados, e o cliente ainda não vê esta parte. Para ligar, ponha o campo "conhecimento" da resposta do nó "Painel: mensagem recebida" no prompt do agente e marque "conhecimento": true no agentes.json.`;
+  const linhas = (max) => (max > 1000 ? 5 : max > 500 ? 3 : 2);
+  $('#form-conhecimento').innerHTML = `${k.campos
+    .map(
+      (c) => `<div class="campo-conhecimento">
+        <label for="k-${c.id}">${esc(c.rotulo)}</label>
+        <span class="dica" id="k-${c.id}-dica">${esc(c.dica)}</span>
+        <textarea id="k-${c.id}" class="campo" data-campo="${c.id}" maxlength="${c.max}" rows="${linhas(c.max)}" aria-describedby="k-${c.id}-dica">${esc(k.valores[c.id] || '')}</textarea>
+        <span class="contagem" data-contagem="${c.id}"></span>
+      </div>`,
+    )
+    .join('')}
+    <details class="previa-prompt"><summary>Ver o texto que vai para ${esc(a.nome)}</summary><pre id="previa-conhecimento">${esc(k.texto || 'Nada preenchido ainda.')}</pre></details>
+    <div class="conhecimento-rodape">
+      <span class="pequeno mudo">${k.atualizado_em ? `Atualizado por ${esc(k.atualizado_por || 'alguém')} em ${esc(dataHora(k.atualizado_em))}.` : 'Ainda não preenchido.'}${
+        nodus() && k.tokens ? ` Cerca de ${inteiro(k.tokens)} tokens a mais no prompt de cada resposta.` : ''
+      }</span>
+      <button type="submit" class="botao botao-principal" id="salvar-conhecimento" disabled>Salvar dados da empresa</button>
+    </div>`;
+  atualizarContagens();
+}
+
+function atualizarContagens() {
+  for (const c of estado.camposConhecimento || []) {
+    const t = $(`#k-${c.id}`);
+    const el = $(`[data-contagem="${c.id}"]`);
+    if (!t || !el) continue;
+    el.textContent = `${t.value.length}/${c.max}`;
+    el.classList.toggle('perto', t.value.length > c.max * 0.9);
+  }
+}
+
+$('#form-conhecimento').addEventListener('input', () => {
+  estado.conhecimentoSujo = true;
+  $('#salvar-conhecimento').disabled = false;
+  atualizarContagens();
+});
+$('#form-conhecimento').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const valores = Object.fromEntries([...document.querySelectorAll('#form-conhecimento [data-campo]')].map((t) => [t.dataset.campo, t.value]));
+  const agente_id = estado.empresaAgente;
+  await comBotao($('#salvar-conhecimento'), async () => {
+    const r = await api('/api/conhecimento', { metodo: 'POST', corpo: { agente_id, valores } });
+    if (estado.empresaAgente !== agente_id) return;
+    desenharConhecimento(r, agente(agente_id));
+    aviso(r.alterados.length ? 'Dados da empresa salvos. Valem a partir da próxima mensagem.' : 'Nada mudou.');
+  });
+});
+window.addEventListener('beforeunload', (e) => {
+  if (estado.conhecimentoSujo || estado.ladoSujo) e.preventDefault();
+});
+
+function desenharRespostas() {
+  const lista = estado.respostas.get(estado.empresaAgente) || [];
+  $('#lista-respostas').innerHTML = lista.length
+    ? lista
+        .map(
+          (r) => `<li class="resposta-item">
+          <b>/${esc(r.atalho)}</b>
+          <p>${esc(r.texto)}</p>
+          <span class="resposta-acoes">
+            <button type="button" class="botao botao-pequeno botao-fantasma" data-editar="${r.id}">Editar</button>
+            <button type="button" class="botao botao-pequeno botao-fantasma" data-apagar="${r.id}">Apagar</button>
+          </span>
+        </li>`,
+        )
+        .join('')
+    : '<li class="vazio-bloco">Nenhuma resposta rápida ainda. Comece pelas mais pedidas: endereço, horário e formas de pagamento.</li>';
+}
+
+function cancelarEdicaoResposta() {
+  estado.editandoResposta = null;
+  $('#form-resposta').reset();
+  $('#resposta-salvar').textContent = 'Adicionar resposta';
+  $('#resposta-cancelar').hidden = true;
+}
+$('#resposta-cancelar').addEventListener('click', cancelarEdicaoResposta);
+
+$('#form-resposta').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const agente_id = estado.empresaAgente;
+  await comBotao($('#resposta-salvar'), async () => {
+    const r = await api('/api/respostas', {
+      metodo: 'POST',
+      corpo: { id: estado.editandoResposta, agente_id, atalho: $('#resposta-atalho').value, texto: $('#resposta-texto').value },
+    });
+    aviso(`Resposta /${r.atalho} salva.`);
+    cancelarEdicaoResposta();
+    await carregarRespostas(agente_id, { forcar: true });
+    desenharRespostas();
+  });
+});
+
+$('#lista-respostas').addEventListener('click', async (e) => {
+  const editar = e.target.closest('[data-editar]');
+  const apagar = e.target.closest('[data-apagar]');
+  const lista = estado.respostas.get(estado.empresaAgente) || [];
+  if (editar) {
+    const r = lista.find((x) => x.id === Number(editar.dataset.editar));
+    if (!r) return;
+    estado.editandoResposta = r.id;
+    $('#resposta-atalho').value = r.atalho;
+    $('#resposta-texto').value = r.texto;
+    $('#resposta-salvar').textContent = 'Salvar alteração';
+    $('#resposta-cancelar').hidden = false;
+    $('#resposta-atalho').focus();
+  }
+  if (apagar) {
+    const r = lista.find((x) => x.id === Number(apagar.dataset.apagar));
+    if (!r || !confirm(`Apagar a resposta /${r.atalho}?`)) return;
+    await comBotao(apagar, async () => {
+      await api(`/api/respostas/${r.id}/apagar`, { metodo: 'POST' });
+      if (estado.editandoResposta === r.id) cancelarEdicaoResposta();
+      await carregarRespostas(estado.empresaAgente, { forcar: true });
+      desenharRespostas();
+    });
+  }
+});
+
+// ---------- Atalhos de teclado ----------
+document.addEventListener('keydown', (e) => {
+  if (!estado.usuario || document.querySelector('dialog[open]')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (estado.aba !== 'conversas') location.hash = '#conversas';
+    setTimeout(() => $('#busca').focus(), 0);
+    return;
+  }
+  if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && estado.aba === 'conversas' && estado.visiveis.length) {
+    e.preventDefault();
+    const i = estado.visiveis.findIndex((c) => c.id === estado.atual);
+    const proxima = estado.visiveis[Math.min(Math.max(i + (e.key === 'ArrowDown' ? 1 : -1), 0), estado.visiveis.length - 1)];
+    if (proxima && proxima.id !== estado.atual) location.hash = `#conversas/${proxima.id}`;
+    return;
+  }
+  if (e.key === 'Escape' && estado.ladoAberto && window.innerWidth < 1280 && estado.aba === 'conversas') alternarLado(false);
 });
 
 // ---------- Avisos: som e notificação do navegador ----------
@@ -376,9 +566,10 @@ $('#sair').addEventListener('click', async () => {
 // ---------- Navegação ----------
 function irPara(hash) {
   const [aba, id] = (hash || '#conversas').slice(1).split('/');
-  const permitidas = ['conversas', 'eventos', 'chamados', ...(estado.agentes.some((a) => a.temPaginas) ? ['posts'] : []), ...(nodus() ? ['custos', 'acessos'] : [])];
+  const permitidas = ['conversas', 'eventos', 'chamados', ...(estado.agentes.length ? ['empresa'] : []), ...(estado.agentes.some((a) => a.temPaginas) ? ['posts'] : []), ...(nodus() ? ['custos', 'acessos'] : [])];
   estado.aba = permitidas.includes(aba) ? aba : 'conversas';
-  for (const nome of ['conversas', 'eventos', 'chamados', 'posts', 'custos', 'acessos']) $(`#aba-${nome}`).hidden = nome !== estado.aba;
+  for (const nome of ['conversas', 'eventos', 'chamados', 'empresa', 'posts', 'custos', 'acessos']) $(`#aba-${nome}`).hidden = nome !== estado.aba;
+  if (estado.aba !== 'conversas') sairDaConversa();
   document.querySelectorAll('.trilho-item[data-aba]').forEach((a) => {
     a.hidden = !permitidas.includes(a.dataset.aba);
     if (a.dataset.aba === estado.aba) a.setAttribute('aria-current', 'page');
@@ -394,6 +585,7 @@ function irPara(hash) {
     if (id) abrirChamado(Number(id));
     else $('#aba-chamados').dataset.detalhe = 'nao';
   }
+  if (estado.aba === 'empresa') carregarEmpresa();
   if (estado.aba === 'posts') carregarPosts();
   if (estado.aba === 'custos') carregarCustos();
   if (estado.aba === 'acessos') carregarAcessos();
@@ -448,6 +640,7 @@ async function carregarConversas({ silencioso = false } = {}) {
     if (silencioso && e.rede) return;
     return aviso(e.message, { erro: true });
   }
+  for (const c of estado.conversas) if (c.pessoas) estado.presenca.set(c.id, c.pessoas);
   desenharLista();
 }
 
@@ -455,9 +648,20 @@ async function carregarConversas({ silencioso = false } = {}) {
 const precisaHumano = (c) => c.precisa_humano ?? !c.agente_ativo;
 
 function tagDaFila(c) {
+  if (c.humano_em) return '<span class="tag-fila tag-esperando tag-passado">Passado para a equipe</span>';
   if (c.esperando) return '<span class="tag-fila tag-esperando">Esperando resposta</span>';
-  if (c.agente_ativo && precisaHumano(c)) return '<span class="tag-fila tag-humano">Passado para a equipe</span>';
   return '';
+}
+
+// Presença: quem mais (fora eu) está com a conversa aberta.
+const pessoasDe = (id) => (estado.presenca.get(id) || []).filter((p) => p.id !== estado.usuario?.id);
+const juntarNomes = (nomes) => (nomes.length < 2 ? nomes[0] || '' : `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}`);
+const primeiroNome = (s) => String(s || '').trim().split(/\s+/)[0] || '';
+function quemNaLista(c) {
+  const outros = pessoasDe(c.id);
+  if (!outros.length) return '';
+  const digitando = outros.some((p) => p.digitando);
+  return ` <span class="item-quem">· ${esc(juntarNomes(outros.map((p) => primeiroNome(p.nome))))} ${digitando ? 'digitando' : 'vendo'}</span>`;
 }
 
 function desenharLista() {
@@ -488,21 +692,23 @@ function desenharLista() {
           <span class="item-hora">${esc(horaCurta(c.ultima_em))}</span>
           <span class="item-previa">${esc(c.ultima_msg || '')}</span>
           <span class="item-lado">${c.nao_lidas ? `<span class="badge" aria-label="${c.nao_lidas} não lidas">${c.nao_lidas}</span>` : ''}</span>
-          <span class="item-pagina">${tagDaFila(c)}${esc(onde)}</span>
+          <span class="item-pagina">${tagDaFila(c)}${esc(onde)}${quemNaLista(c)}</span>
         </button></li>`;
       })
       .join('');
   }
+  estado.visiveis = visiveis;
   const total = estado.conversas.reduce((s, c) => s + (c.id === estado.atual ? 0 : c.nao_lidas), 0);
   $('#contador').hidden = !total;
   $('#contador').textContent = total > 99 ? '99+' : String(total);
   estado.totalNaoLidas = total;
+  estado.totalEsperando = estado.conversas.filter((c) => c.esperando).length;
   atualizarTitulo();
 }
 
-// Contador no título da aba: mensagens não lidas e chamados novos. Ex.: "(2) Painel Nodus".
+// Título da aba: conversas aguardando resposta humana. Ex.: "(2) Painel Nodus".
 function atualizarTitulo() {
-  const n = estado.totalNaoLidas + estado.chamadosNovos;
+  const n = estado.totalEsperando;
   document.title = n ? `(${n > 99 ? '99+' : n}) Painel Nodus` : 'Painel Nodus';
 }
 
@@ -519,12 +725,16 @@ $('#lista-conversas').addEventListener('click', (e) => {
   if (b) location.hash = `#conversas/${b.dataset.id}`;
 });
 
+// Abre com as últimas 50 mensagens; numa atualização, mantém as antigas que já foram carregadas.
 async function abrirConversa(id, { manterRolagem = false } = {}) {
   estado.atual = id;
   $('#aba-conversas').dataset.detalhe = 'sim';
+  // Folga de 25 para as mensagens que chegaram desde a última vez, sem perder as antigas já carregadas.
+  const carregadas = estado.detalhe?.conversa.id === id ? estado.detalhe.mensagens.length + 25 : 0;
+  const limite = Math.min(Math.max(50, carregadas), 500);
   let dados;
   try {
-    dados = await api(`/api/conversas/${id}`);
+    dados = await api(`/api/conversas/${id}?limite=${limite}`);
   } catch (e) {
     if (manterRolagem && e.rede) return;
     return aviso(e.message, { erro: true });
@@ -532,11 +742,39 @@ async function abrirConversa(id, { manterRolagem = false } = {}) {
   if (estado.atual !== id) return;
   const mesma = estado.detalhe?.conversa.id === id;
   estado.detalhe = dados;
+  if (dados.conversa.pessoas) estado.presenca.set(id, dados.conversa.pessoas);
   desenharConversa({ mesma, manterRolagem });
+  if (estado.aba === 'conversas') entrarNaConversa(id);
+  carregarRespostas(dados.conversa.agente_id);
   const item = estado.conversas.find((c) => c.id === id);
   if (item) item.nao_lidas = 0;
   desenharLista();
 }
+
+async function carregarAntigas() {
+  const d = estado.detalhe;
+  if (!d?.tem_mais || estado.carregandoAntigas || !d.mensagens.length) return;
+  estado.carregandoAntigas = true;
+  const id = d.conversa.id;
+  try {
+    const r = await api(`/api/conversas/${id}?antes=${d.mensagens[0].id}&limite=50`);
+    if (estado.detalhe?.conversa.id !== id) return;
+    estado.detalhe.mensagens = [...r.mensagens, ...estado.detalhe.mensagens];
+    estado.detalhe.tem_mais = r.tem_mais;
+    const lista = $('#conversa .mensagens');
+    const altura = lista.scrollHeight;
+    const topo = lista.scrollTop;
+    lista.innerHTML = htmlLista(estado.detalhe);
+    lista.scrollTop = lista.scrollHeight - altura + topo;
+  } catch (e) {
+    if (!e.rede) aviso(e.message, { erro: true });
+  } finally {
+    estado.carregandoAntigas = false;
+  }
+}
+
+const htmlLista = (d) =>
+  `${d.tem_mais ? '<li class="mais-antigas"><button type="button" class="botao botao-pequeno botao-fantasma" id="mais-antigas">Ver mensagens anteriores</button></li>' : ''}${htmlMensagens(d.mensagens, d.conversa.agente_nome)}`;
 
 function etiquetaJanela(c, humanAgentAprovado) {
   const j = c.janela;
@@ -597,6 +835,8 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
   const rascunho = mesma ? $('#compor-texto')?.value || '' : '';
   const lista = $('.mensagens', area);
   const estavaNoFim = !lista || lista.scrollHeight - lista.scrollTop - lista.clientHeight < 80;
+  const topoAntes = lista?.scrollTop || 0;
+  const nNotas = estado.detalhe.notas?.length || 0;
   const nomeAgente = c.agente_nome;
 
   const ligada = canalTemToken(c.agente_id, c.pagina_id);
@@ -616,9 +856,10 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
       }</p>`
     : podeResponder(c, humanAgentAprovado)
     ? `<form class="compor" id="compor">
-        <textarea id="compor-texto" class="campo" rows="1" placeholder="Escreva sua resposta" aria-label="Sua resposta" maxlength="2000"></textarea>
+        <ul class="rapidas" id="rapidas" role="listbox" aria-label="Respostas rápidas" hidden></ul>
+        <textarea id="compor-texto" class="campo" rows="1" placeholder="Escreva sua resposta ou / para as respostas rápidas" aria-label="Sua resposta" aria-controls="rapidas" aria-autocomplete="list" maxlength="2000"></textarea>
         <button type="submit" class="botao botao-principal">Enviar</button>
-        <p class="compor-dica">Enter envia. Shift + Enter quebra a linha.</p>
+        <p class="compor-dica">Enter envia. Shift + Enter quebra a linha. / abre as respostas rápidas.</p>
       </form>`
     : `<p class="compor-bloqueado">${
         c.janela.ate
@@ -636,6 +877,7 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
           ${estado.agentes.length > 1 ? `<span class="etiqueta">${esc(nomeAgente)}</span>` : ''}
           <span class="etiqueta">${esc(c.pagina_nome)}${c.canal === 'whatsapp' && !/whatsapp/i.test(c.pagina_nome) ? ' (WhatsApp)' : ''}</span>
           ${etiquetaJanela(c, humanAgentAprovado)}
+          <button type="button" class="botao botao-pequeno botao-fantasma alternar-lado" id="alternar-lado" aria-controls="lado" aria-expanded="${estado.ladoAberto}">Dados do cliente${nNotas ? `<b>${nNotas} ${nNotas === 1 ? 'nota' : 'notas'}</b>` : ''}</button>
         </div>
       </div>
       <div class="quem" role="radiogroup" aria-label="Quem responde esta conversa">
@@ -644,26 +886,354 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
       </div>
       <p class="quem-nota">${esc(nota)}</p>
     </header>
-    <ol class="mensagens">${htmlMensagens(mensagens, nomeAgente)}</ol>
+    <ol class="mensagens">${htmlLista(estado.detalhe)}</ol>
+    <p class="presenca" id="presenca" role="status" hidden></p>
     ${compor}`;
 
   const novaLista = $('.mensagens', area);
   if (!manterRolagem || estavaNoFim) novaLista.scrollTop = novaLista.scrollHeight;
+  else novaLista.scrollTop = topoAntes;
+  novaLista.addEventListener('scroll', () => novaLista.scrollTop < 60 && carregarAntigas(), { passive: true });
+  desenharPresenca();
 
   const campo = $('#compor-texto');
   if (campo) {
     campo.value = rascunho;
     ajustarAltura(campo);
-    campo.addEventListener('input', () => ajustarAltura(campo));
+    campo.addEventListener('input', () => {
+      ajustarAltura(campo);
+      atualizarRapidas();
+      avisarDigitando();
+    });
     campo.addEventListener('keydown', (e) => {
+      if (rapidas.aberto && rapidas.itens.length && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+        e.preventDefault();
+        moverRapida(e.key === 'ArrowDown' ? 1 : -1);
+        return;
+      }
+      if (rapidas.aberto && rapidas.itens.length && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+        e.preventDefault();
+        escolherRapida(rapidas.ativo);
+        return;
+      }
+      if (rapidas.aberto && e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        fecharRapidas();
+        return;
+      }
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
+        fecharRapidas();
         $('#compor').requestSubmit();
       }
+    });
+    campo.addEventListener('blur', () => setTimeout(fecharRapidas, 120));
+    $('#rapidas').addEventListener('mousedown', (e) => {
+      const li = e.target.closest('li[data-i]');
+      if (!li) return;
+      e.preventDefault();
+      escolherRapida(Number(li.dataset.i));
     });
     $('#compor').addEventListener('submit', enviarResposta);
     if (!mesma) campo.focus({ preventScroll: true });
   }
+  desenharLado();
+}
+
+// ---------- Respostas rápidas: / no campo de resposta ----------
+const rapidas = { aberto: false, itens: [], ativo: 0, inicio: 0 };
+const curto = (t, n = 80) => {
+  const limpo = String(t || '').replace(/\s+/g, ' ').trim();
+  return limpo.length > n ? `${limpo.slice(0, n - 1)}…` : limpo;
+};
+
+async function carregarRespostas(agente_id, { forcar = false } = {}) {
+  if (!agente_id || (estado.respostas.has(agente_id) && !forcar)) return estado.respostas.get(agente_id) || [];
+  try {
+    estado.respostas.set(agente_id, await api(`/api/respostas?agente_id=${encodeURIComponent(agente_id)}`));
+  } catch {
+    /* sem respostas rápidas agora; tenta de novo na próxima conversa */
+  }
+  return estado.respostas.get(agente_id) || [];
+}
+
+function atualizarRapidas() {
+  const campo = $('#compor-texto');
+  const caixa = $('#rapidas');
+  if (!campo || !caixa || !estado.detalhe) return;
+  const antes = campo.value.slice(0, campo.selectionStart);
+  const m = /(^|\s)\/([\w-]*)$/.exec(antes);
+  if (!m) return fecharRapidas();
+  const busca = m[2].toLowerCase();
+  const lista = estado.respostas.get(estado.detalhe.conversa.agente_id) || [];
+  const comecam = lista.filter((r) => r.atalho.startsWith(busca));
+  const contem = lista.filter((r) => !r.atalho.startsWith(busca) && (r.atalho.includes(busca) || r.texto.toLowerCase().includes(busca)));
+  rapidas.itens = [...comecam, ...contem].slice(0, 8);
+  rapidas.inicio = antes.length - busca.length - 1;
+  rapidas.ativo = 0;
+  rapidas.aberto = true;
+  caixa.hidden = false;
+  caixa.innerHTML = rapidas.itens.length
+    ? rapidas.itens.map((r, i) => `<li role="option" id="rapida-${i}" data-i="${i}" aria-selected="${i === 0}"><b>/${esc(r.atalho)}</b><span>${esc(curto(r.texto))}</span></li>`).join('')
+    : `<li class="rapidas-vazio">Nenhuma resposta rápida${busca ? ` com /${esc(busca)}` : ''}. <a href="#empresa">Criar na aba Empresa</a></li>`;
+  campo.setAttribute('aria-activedescendant', rapidas.itens.length ? 'rapida-0' : '');
+}
+
+function moverRapida(passo) {
+  rapidas.ativo = (rapidas.ativo + passo + rapidas.itens.length) % rapidas.itens.length;
+  document.querySelectorAll('#rapidas li[data-i]').forEach((li) => li.setAttribute('aria-selected', String(Number(li.dataset.i) === rapidas.ativo)));
+  $(`#rapida-${rapidas.ativo}`)?.scrollIntoView({ block: 'nearest' });
+  $('#compor-texto')?.setAttribute('aria-activedescendant', `rapida-${rapidas.ativo}`);
+}
+
+// {nome}: primeiro nome do cliente (some se não souber). {atendente}: primeiro nome de quem está respondendo.
+function preencherModelo(t) {
+  const c = estado.detalhe.conversa;
+  return t
+    .replace(/\{nome\}/gi, c.contato_nome ? primeiroNome(c.contato_nome) : '')
+    .replace(/\{atendente\}/gi, primeiroNome(estado.usuario?.nome))
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ ([,.!?])/g, '$1');
+}
+
+function escolherRapida(i) {
+  const r = rapidas.itens[i];
+  const campo = $('#compor-texto');
+  if (!r || !campo) return;
+  const fim = campo.selectionStart;
+  const texto = preencherModelo(r.texto);
+  campo.value = campo.value.slice(0, rapidas.inicio) + texto + campo.value.slice(fim);
+  const pos = rapidas.inicio + texto.length;
+  campo.setSelectionRange(pos, pos);
+  fecharRapidas();
+  ajustarAltura(campo);
+  campo.focus();
+}
+
+function fecharRapidas() {
+  rapidas.aberto = false;
+  rapidas.itens = [];
+  const caixa = $('#rapidas');
+  if (caixa) caixa.hidden = true;
+  $('#compor-texto')?.removeAttribute('aria-activedescendant');
+}
+
+// ---------- Presença: quem está vendo ou digitando ----------
+const presenca = { conversa: null, timer: null, digitandoAte: 0, ultimoEnvio: 0 };
+
+function enviarPresenca(id, corpo, { keepalive = false } = {}) {
+  if (estado.demo || !id || !estado.token) return;
+  fetch(`${API}/api/conversas/${id}/presenca`, {
+    method: 'POST',
+    keepalive,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${estado.token}` },
+    body: JSON.stringify(corpo),
+  }).catch(() => {});
+}
+
+function entrarNaConversa(id) {
+  if (presenca.conversa === id) return;
+  sairDaConversa();
+  presenca.conversa = id;
+  presenca.digitandoAte = 0;
+  enviarPresenca(id, { vendo: true });
+  presenca.timer = setInterval(() => {
+    if (!document.hidden) enviarPresenca(presenca.conversa, { vendo: true, digitando: Date.now() < presenca.digitandoAte });
+  }, 20_000);
+}
+
+function sairDaConversa() {
+  if (!presenca.conversa) return;
+  clearInterval(presenca.timer);
+  enviarPresenca(presenca.conversa, { vendo: false }, { keepalive: true });
+  presenca.conversa = null;
+}
+
+function avisarDigitando() {
+  if (!presenca.conversa) return;
+  const agora = Date.now();
+  const jaAvisado = agora < presenca.digitandoAte && agora - presenca.ultimoEnvio < 5_000;
+  presenca.digitandoAte = agora + 6_000;
+  if (jaAvisado) return;
+  presenca.ultimoEnvio = agora;
+  enviarPresenca(presenca.conversa, { vendo: true, digitando: true });
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && presenca.conversa) enviarPresenca(presenca.conversa, { vendo: true });
+});
+window.addEventListener('pagehide', sairDaConversa);
+
+function desenharPresenca() {
+  const el = $('#presenca');
+  if (!el || !estado.detalhe) return;
+  const outros = pessoasDe(estado.detalhe.conversa.id);
+  const digitando = outros.filter((p) => p.digitando);
+  el.hidden = !outros.length;
+  el.classList.toggle('digitando', digitando.length > 0);
+  el.textContent = digitando.length
+    ? `${juntarNomes(digitando.map((p) => p.nome))} ${digitando.length > 1 ? 'estão' : 'está'} digitando uma resposta agora.`
+    : outros.length
+      ? `${juntarNomes(outros.map((p) => p.nome))} também ${outros.length > 1 ? 'estão' : 'está'} com esta conversa aberta.`
+      : '';
+}
+
+// ---------- Painel lateral: dados do cliente e notas internas ----------
+function rotuloSituacao(c) {
+  if (c.humano_em) return `${c.agente_nome} passou para a equipe em ${dataHora(c.humano_em)}`;
+  if (!c.agente_ativo) return 'Equipe atendendo';
+  return `${c.agente_nome} atendendo`;
+}
+
+const htmlNotas = (notas) =>
+  notas.length
+    ? notas
+        .map(
+          (n) => `<li class="nota">
+          <span class="nota-texto">${esc(n.texto)}</span>
+          <span class="nota-rodape"><span>${esc(n.usuario_nome || 'Equipe')}, ${esc(dataHora(n.criado_em))}</span>${
+            n.usuario_id === estado.usuario?.id || nodus() ? `<button type="button" class="nota-apagar" data-nota="${n.id}">Apagar</button>` : ''
+          }</span>
+        </li>`,
+        )
+        .join('')
+    : '<li class="notas-vazio">Nenhuma nota ainda.</li>';
+
+function desenharLado() {
+  const lado = $('#lado');
+  const d = estado.detalhe;
+  if (!d) {
+    lado.hidden = true;
+    return;
+  }
+  const c = d.conversa;
+  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.humano_em, d.notas]);
+  if (lado.dataset.chave === chave && !lado.hidden) return;
+  const mesma = lado.dataset.conversa === String(c.id);
+  const guardado = mesma
+    ? { nome: $('#lado-nome')?.value, telefone: $('#lado-telefone')?.value, resumo: $('#lado-resumo')?.value, nota: $('#nota-texto')?.value, foco: lado.contains(document.activeElement) ? document.activeElement.id : '' }
+    : null;
+  const sujo = mesma && estado.ladoSujo;
+  if (!mesma) estado.ladoSujo = false;
+  lado.hidden = false;
+  lado.dataset.conversa = c.id;
+  lado.dataset.chave = chave;
+  const quando = c.resumo_em ? ` em ${dataHora(c.resumo_em)}` : '';
+  const origem = c.resumo
+    ? c.resumo_por === 'equipe'
+      ? `Escrito pela equipe${quando}.`
+      : `Escrito por ${c.agente_nome}${quando}.`
+    : `Preenchido por ${c.agente_nome} quando passa o cliente para a equipe. A equipe também pode escrever.`;
+  lado.innerHTML = `
+    <header class="lado-topo"><h2>Cliente</h2><button type="button" class="botao botao-pequeno botao-fantasma" id="fechar-lado">Fechar</button></header>
+    <form class="lado-bloco" id="form-contato">
+      <h3>Dados</h3>
+      <label for="lado-nome">Nome</label>
+      <input id="lado-nome" class="campo" maxlength="120" value="${esc(c.contato_nome || '')}" placeholder="${esc(nomeDe(c))}" autocomplete="off">
+      <label for="lado-telefone">Telefone</label>
+      <input id="lado-telefone" class="campo" type="tel" maxlength="30" value="${esc(c.telefone || '')}" placeholder="Ainda não informado" autocomplete="off">
+      <label for="lado-resumo">Resumo do interesse</label>
+      <textarea id="lado-resumo" class="campo" rows="4" maxlength="1500" placeholder="O que procura, orçamento, prazo">${esc(c.resumo || '')}</textarea>
+      <span class="lado-origem">${esc(origem)}</span>
+      <div class="lado-salvar"><span></span><button type="submit" class="botao botao-pequeno botao-principal" id="salvar-contato" disabled>Salvar dados</button></div>
+    </form>
+    <section class="lado-bloco" aria-label="Atendimento">
+      <h3>Atendimento</h3>
+      <dl class="lado-fato">
+        <dt>Situação</dt><dd>${esc(rotuloSituacao(c))}</dd>
+        <dt>Canal</dt><dd>${esc(c.pagina_nome)} (${c.canal === 'whatsapp' ? 'WhatsApp' : 'Messenger'})</dd>
+        <dt>Desde</dt><dd>${c.criado_em ? esc(dataHora(c.criado_em)) : '—'}</dd>
+      </dl>
+    </section>
+    <section class="lado-bloco" aria-labelledby="titulo-notas">
+      <h3 id="titulo-notas">Notas internas</h3>
+      <p class="lado-origem">Só a equipe vê. Não vão para o cliente nem para ${esc(c.agente_nome)}.</p>
+      <ol class="notas" id="notas">${htmlNotas(d.notas || [])}</ol>
+      <form class="form-nota" id="form-nota">
+        <textarea id="nota-texto" class="campo" rows="2" maxlength="2000" placeholder="Ex.: liguei, pediu retorno às 15h" aria-label="Nova nota interna"></textarea>
+        <button type="submit" class="botao botao-pequeno">Adicionar nota</button>
+      </form>
+    </section>`;
+  if (guardado) {
+    if (sujo) {
+      $('#lado-nome').value = guardado.nome;
+      $('#lado-telefone').value = guardado.telefone;
+      $('#lado-resumo').value = guardado.resumo;
+      $('#salvar-contato').disabled = false;
+    }
+    $('#nota-texto').value = guardado.nota || '';
+    if (guardado.foco) $(`#${guardado.foco}`)?.focus({ preventScroll: true });
+  }
+}
+
+function alternarLado(abrir = !estado.ladoAberto) {
+  estado.ladoAberto = abrir;
+  $('#aba-conversas').classList.toggle('lado-aberto', abrir);
+  $('#alternar-lado')?.setAttribute('aria-expanded', String(abrir));
+  if (window.innerWidth >= 1280) gravarLocal('nodus_painel_lado', abrir ? '1' : '0');
+}
+
+$('#lado').addEventListener('input', (e) => {
+  if (['lado-nome', 'lado-telefone', 'lado-resumo'].includes(e.target.id)) {
+    estado.ladoSujo = true;
+    $('#salvar-contato').disabled = false;
+  }
+});
+$('#lado').addEventListener('keydown', (e) => {
+  if (e.target.id === 'nota-texto' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    $('#form-nota').requestSubmit();
+  }
+});
+$('#lado').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = estado.detalhe?.conversa.id;
+  if (!id) return;
+  if (e.target.id === 'form-contato') {
+    await comBotao($('#salvar-contato'), async () => {
+      const r = await api(`/api/conversas/${id}/contato`, {
+        metodo: 'POST',
+        corpo: { contato_nome: $('#lado-nome').value, telefone: $('#lado-telefone').value, resumo: $('#lado-resumo').value },
+      });
+      estado.ladoSujo = false;
+      if (estado.detalhe?.conversa.id === id) estado.detalhe.conversa = { ...estado.detalhe.conversa, ...r.conversa };
+      $('#lado').dataset.chave = '';
+      desenharLado();
+      aviso('Dados do cliente salvos.');
+      carregarConversas({ silencioso: true });
+    });
+  }
+  if (e.target.id === 'form-nota') {
+    const campo = $('#nota-texto');
+    if (!campo.value.trim()) return campo.focus();
+    await comBotao($('#form-nota button'), async () => {
+      const r = await api(`/api/conversas/${id}/notas`, { metodo: 'POST', corpo: { texto: campo.value } });
+      campo.value = '';
+      if (estado.detalhe?.conversa.id === id) estado.detalhe.notas = r.notas;
+      desenharLado();
+      atualizarBotaoLado();
+    });
+  }
+});
+$('#lado').addEventListener('click', async (e) => {
+  if (e.target.id === 'fechar-lado') return alternarLado(false);
+  const b = e.target.closest('[data-nota]');
+  if (!b || !confirm('Apagar esta nota?')) return;
+  const id = estado.detalhe.conversa.id;
+  await comBotao(b, async () => {
+    const r = await api(`/api/conversas/${id}/notas/${b.dataset.nota}/apagar`, { metodo: 'POST' });
+    if (estado.detalhe?.conversa.id === id) estado.detalhe.notas = r.notas;
+    desenharLado();
+    atualizarBotaoLado();
+  });
+});
+
+function atualizarBotaoLado() {
+  const b = $('#alternar-lado');
+  if (!b || !estado.detalhe) return;
+  const n = estado.detalhe.notas?.length || 0;
+  b.innerHTML = `Dados do cliente${n ? `<b>${n} ${n === 1 ? 'nota' : 'notas'}</b>` : ''}`;
 }
 
 function ajustarAltura(t) {
@@ -677,15 +1247,19 @@ async function enviarResposta(e) {
   const conteudo = campo.value.trim();
   if (!conteudo) return;
   const id = estado.atual;
-  await comBotao($('#compor button'), async () => {
+  await comBotao($('#compor button[type=submit]'), async () => {
     await api(`/api/conversas/${id}/responder`, { metodo: 'POST', corpo: { texto: conteudo } });
     campo.value = '';
+    presenca.digitandoAte = 0;
+    enviarPresenca(id, { vendo: true, digitando: false });
     await abrirConversa(id);
     carregarConversas();
   });
 }
 
 $('#conversa').addEventListener('click', async (e) => {
+  if (e.target.id === 'mais-antigas') return carregarAntigas();
+  if (e.target.closest('#alternar-lado')) return alternarLado();
   const b = e.target.closest('.quem button');
   if (!b || b.getAttribute('aria-checked') === 'true') return;
   const ativo = b.dataset.ativo === 'true';
@@ -799,7 +1373,6 @@ async function atualizarContadorChamados() {
   $('#contador-chamados').hidden = !novos;
   $('#contador-chamados').textContent = String(novos);
   estado.chamadosNovos = novos;
-  atualizarTitulo();
 }
 
 function desenharListaChamados() {
@@ -1499,6 +2072,17 @@ function tratarEvento(bloco) {
       atualizarContadorChamados();
     }
   }
+  if (evento === 'presenca') {
+    estado.presenca.set(dados.conversa_id, dados.pessoas || []);
+    if (dados.conversa_id === estado.atual) desenharPresenca();
+    if (estado.aba === 'conversas') desenharLista();
+  }
+  if (evento === 'respostas') {
+    estado.respostas.delete(dados.agente_id);
+    if (estado.detalhe?.conversa.agente_id === dados.agente_id) carregarRespostas(dados.agente_id);
+    if (estado.aba === 'empresa' && estado.empresaAgente === dados.agente_id) carregarRespostas(dados.agente_id).then(desenharRespostas);
+  }
+  if (evento === 'conhecimento' && estado.aba === 'empresa' && estado.empresaAgente === dados.agente_id && !estado.conhecimentoSujo) carregarEmpresa();
   if (evento === 'post' && estado.aba === 'posts' && dados.agente_id === estado.postsAgente) carregarPosts();
   if (evento === 'catalogo' && estado.aba === 'posts' && dados.agente_id === estado.postsAgente) carregarCatalogo().catch(() => {});
 }
@@ -1588,6 +2172,7 @@ async function iniciarApp() {
   $('#faixa-demo').hidden = !estado.demo;
   if (estado.demo) $('#trocar-visao').textContent = nodus() ? 'Ver como o cliente vê' : 'Ver como a equipe Nodus vê';
   desenharFiltros();
+  $('#aba-conversas').classList.toggle('lado-aberto', estado.ladoAberto);
   await carregarConversas();
   atualizarContadorChamados();
   conectarEventos();
