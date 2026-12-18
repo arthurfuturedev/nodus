@@ -8,6 +8,7 @@ import { carregarConfig, validarConfig } from './src/config.js';
 import { abrirBanco } from './src/db.js';
 import { criarMeta } from './src/meta.js';
 import { criarPosts } from './src/posts.js';
+import { criarRegistro } from './src/registro.js';
 
 let config;
 try {
@@ -24,6 +25,16 @@ if (faltando.length) {
 
 const repo = abrirBanco(config.dbArquivo);
 
+// Agentes: ficam no banco. Na primeira vez, o agentes.json é copiado para lá (ele fica como cópia e não é mais lido).
+const registro = criarRegistro({ repo });
+try {
+  if (registro.importarArquivo(config.agentesArquivo)) console.log(`${config.agentesArquivo} copiado para o banco. Daqui em diante, agentes e empresas mudam pelo painel (aba Empresas).`);
+} catch (e) {
+  console.error(`Não dá para iniciar: ${e.message}`);
+  process.exit(1);
+}
+Object.defineProperty(config, 'agentes', { get: () => registro.lista(), enumerable: true });
+
 // Primeiro acesso: cria a conta da equipe Nodus com ADMIN_EMAIL e ADMIN_SENHA.
 if (repo.contarUsuarios() === 0) {
   if (config.adminEmail) {
@@ -36,6 +47,7 @@ if (repo.contarUsuarios() === 0) {
 
 // Token de Página colado por um dono no painel vale para canais sem token no agentes.json.
 const meta = criarMeta({ graphVersao: config.graphVersao, agentes: config.agentes, tokenExtra: (id) => repo.ajuste(`token:${id}`, null)?.token || null });
+registro.aoMudar((lista) => meta.recarregar(lista));
 
 // posts e agendador avisam o painel aberto (tempo real) através do app, criado logo abaixo.
 let avisarPainel = () => {};
@@ -45,7 +57,7 @@ const evento = criarRegistroDeEventos({ repo, avisar });
 const atualizacoes = criarAtualizacoes({ config, repo });
 const posts = criarPosts({ config, repo, meta, avisar, evento });
 const agendador = criarAgendador({ config, repo, posts, avisar, evento });
-const app = criarApp({ config, repo, meta, posts, agendador, atualizacoes, evento });
+const app = criarApp({ config, repo, meta, posts, agendador, atualizacoes, registro, evento });
 avisarPainel = app.avisar;
 repo.limparEventosAntigos(Date.now() - 180 * 24 * 3600 * 1000);
 
@@ -56,7 +68,7 @@ servidor.listen(config.porta, () => {
     const canais = a.canais.map((c) => `${c.nome} (${c.tipo})`).join(', ') || 'nenhum canal';
     console.log(`- ${a.nome} (${a.cliente}): ${canais}${a.posts.ativo ? `; posts às ${a.posts.horario}, ${a.posts.fuso}` : ''}`);
   }
-  if (!config.agentes.length) console.warn(`Nenhum agente. Crie ${config.agentesArquivo} a partir de agentes.exemplo.json.`);
+  if (!config.agentes.length) console.warn('Nenhum agente ainda. Cadastre na aba Empresas do painel.');
   console.log(`Telas liberadas para: ${config.origens.join(', ') || 'só este endereço'}`);
   agendador.iniciar();
   atualizacoes.iniciar();

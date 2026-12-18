@@ -21,6 +21,13 @@ const PADRAO_POSTS = {
   modelo: 'claude-haiku-5-5',
 };
 
+function linkDoFluxo(valor, id) {
+  const s = String(valor || '').trim();
+  if (!s) return '';
+  if (!/^https:\/\/[^\s"'<>]+$/i.test(s) || s.length > 300) throw new Error(`${id}: o "fluxo" precisa ser o link https do fluxo no n8n.`);
+  return s;
+}
+
 /** Valida e completa a lista de agentes. Lança erro com a explicação do que está errado. */
 export function normalizarAgentes(lista) {
   if (!Array.isArray(lista)) throw new Error('agentes.json precisa ser uma lista [ ... ].');
@@ -62,6 +69,9 @@ export function normalizarAgentes(lista) {
       posts,
       // true quando o fluxo do n8n já lê a base de conhecimento do painel (só então o cliente vê a aba Dados da empresa).
       conhecimento: a.conhecimento === true,
+      // Link do fluxo deste agente no n8n (só para a equipe abrir).
+      fluxo: linkDoFluxo(a.fluxo, a.id),
+      empresa_id: a.empresa_id ? String(a.empresa_id) : null,
     };
   });
 }
@@ -102,8 +112,9 @@ export function carregarConfig() {
       .filter(Boolean),
     avisoChamadosUrl: env.AVISO_CHAMADOS_URL || '',
     painelUrl: (env.PAINEL_URL || 'https://arthurfuturedev.github.io/nodus/painel/').trim(),
+    // Os agentes ficam no banco (src/registro.js). Este arquivo só é lido na primeira vez, para copiar.
     agentesArquivo,
-    agentes: lerAgentes(agentesArquivo),
+    agentes: [],
     custos: {
       dolar: numero(env.DOLAR, 5.75),
       iof: numero(env.IOF, 0.035),

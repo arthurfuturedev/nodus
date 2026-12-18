@@ -16,7 +16,11 @@ export class ErroMeta extends Error {
 export function criarMeta({ graphVersao, agentes, fetchImpl = fetch, tokenExtra = () => null }) {
   const base = `https://graph.facebook.com/${graphVersao}`;
   const canais = new Map();
-  for (const a of agentes) for (const c of a.canais) canais.set(c.id, { ...c, agente_id: a.id });
+  function montarCanais(lista) {
+    canais.clear();
+    for (const a of lista) for (const c of a.canais) canais.set(c.id, { ...c, agente_id: a.id });
+  }
+  montarCanais(agentes);
 
   const tokenDe = (c) => c.token || tokenExtra(c.id) || '';
 
@@ -52,6 +56,11 @@ export function criarMeta({ graphVersao, agentes, fetchImpl = fetch, tokenExtra 
   }
 
   return {
+    /** Agentes mudaram (cadastro pelo painel): canais novos valem na hora. */
+    recarregar(lista) {
+      montarCanais(lista);
+    },
+
     /** Agente dono do canal (Página do Messenger ou número do WhatsApp), ou null. */
     agenteDoCanal(id) {
       return canais.get(String(id))?.agente_id ?? null;

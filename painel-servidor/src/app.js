@@ -136,8 +136,9 @@ const usuarioPublico = (u) => ({ id: u.id, nome: u.nome, email: u.email, papel: 
 const CATEGORIAS = { problema: 'Problema no agente', alteracao: 'Pedido de alteração', duvida: 'Dúvida', financeiro: 'Financeiro' };
 const STATUS = ['aberto', 'andamento', 'resolvido'];
 
-export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, evento = () => {}, fetchImpl = fetch }) {
-  const agentes = new Map(config.agentes.map((a) => [a.id, a]));
+export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, registro = null, evento = () => {}, fetchImpl = fetch }) {
+  // Com registro (servidor de verdade), o Map é o do registro e muda na hora quando um dono cadastra um agente.
+  const agentes = registro ? registro.mapa : new Map(config.agentes.map((a) => [a.id, a]));
   const cachePostsDaPagina = new Map();
   const temToken = (id) => Boolean(meta.temToken?.(id));
   const nomeDoContato = (c) => c.contato_nome || (c.canal === 'whatsapp' ? `+${c.contato_id}` : 'um contato');
