@@ -228,3 +228,32 @@ test('base de conhecimento: o cliente edita, vira evento e chega ao n8n pronta p
   assert.ok(Object.values(enorme).join('').length <= LIMITE_TOTAL);
   assert.equal(textoDoConhecimento('X', {}), '');
 });
+
+test('imóveis mandados no carrossel do Messenger ficam na conversa, com foto e link', async () => {
+  const { conversa_id } = await novaConversa('c1', 'quero uma casa até 500k');
+  const elements = [
+    { title: 'Casa • R$500.000', subtitle: '3 quartos • 75 m² • Jardim Tarumã', image_url: 'https://imagens.tecimob.com.br/a.jpg', default_action: { type: 'web_url', url: 'https://ednatellesimoveis.com.br/imovel/407' }, buttons: [{ type: 'web_url', url: 'https://ednatellesimoveis.com.br/imovel/407', title: 'Ver fotos' }] },
+    { title: 'Casa • R$480.000', subtitle: '2 quartos', image_url: 'javascript:alert(1)', buttons: [{ type: 'web_url', url: 'http://inseguro.com/x', title: 'x' }] },
+  ];
+  const r = await pedir(I, '/api/n8n/resposta-enviada', { metodo: 'POST', corpo: { pagina_id: PAGINA, contato_id: 'c1', mid: 'm_cards_1', cards: elements } });
+  assert.equal(r.status, 200);
+  const d = (await pedir(B, `/api/conversas/${conversa_id}`, { quem: 'rafael' })).dados;
+  const m = d.mensagens.at(-1);
+  assert.equal(m.autor, 'agente');
+  assert.match(m.texto, /^Mandou 2 imóveis: Casa • R\$500\.000 — 3 quartos/);
+  assert.deepEqual(m.anexos.cards[0], { titulo: 'Casa • R$500.000', subtitulo: '3 quartos • 75 m² • Jardim Tarumã', link: 'https://ednatellesimoveis.com.br/imovel/407', foto: 'https://imagens.tecimob.com.br/a.jpg' });
+  assert.equal(m.anexos.cards[1].foto, null);
+  assert.equal(m.anexos.cards[1].link, null);
+  // Repetido (mesmo mid) não duplica.
+  await pedir(I, '/api/n8n/resposta-enviada', { metodo: 'POST', corpo: { pagina_id: PAGINA, contato_id: 'c1', mid: 'm_cards_1', cards: elements } });
+  assert.equal((await pedir(B, `/api/conversas/${conversa_id}`, { quem: 'rafael' })).dados.mensagens.filter((x) => x.anexos).length, 1);
+  // Falhou o envio: fica marcado como não enviado e vira evento de erro.
+  await pedir(I, '/api/n8n/resposta-enviada', { metodo: 'POST', corpo: { pagina_id: PAGINA, contato_id: 'c1', cards: elements, erro: { message: 'Token expirado' } } });
+  const ultima = (await pedir(B, `/api/conversas/${conversa_id}`, { quem: 'rafael' })).dados.mensagens.at(-1);
+  assert.equal(ultima.erro, 'Token expirado');
+  const ev = (await pedir(B, '/api/atividade?agente_id=telles', { quem: 'rafael' })).dados.itens;
+  assert.ok(ev.some((e) => e.tipo === 'resposta' && /Telles mandou 2 imóveis/.test(e.texto)));
+  assert.ok(ev.some((e) => e.tipo === 'erro' && /não conseguiu mandar os imóveis.*Token expirado/.test(e.texto)));
+  // Sem texto e sem cards continua sendo erro de pedido.
+  assert.equal((await pedir(I, '/api/n8n/resposta-enviada', { metodo: 'POST', corpo: { pagina_id: PAGINA, contato_id: 'c1' } })).status, 400);
+});

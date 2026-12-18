@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS mensagens (
   mid TEXT UNIQUE,
   usuario_id INTEGER,
   erro TEXT,
+  anexos TEXT,
   criado_em INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS mensagens_conversa ON mensagens (conversa_id, criado_em);
@@ -195,6 +196,16 @@ function v(valor) {
   return valor;
 }
 
+// anexos é guardado como JSON.
+function lerMensagem(m) {
+  if (!m || !m.anexos) return m;
+  try {
+    return { ...m, anexos: JSON.parse(m.anexos) };
+  } catch {
+    return { ...m, anexos: null };
+  }
+}
+
 export function abrirBanco(arquivo) {
   if (arquivo !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(arquivo)), { recursive: true });
   const db = new DatabaseSync(arquivo);
@@ -202,6 +213,7 @@ export function abrirBanco(arquivo) {
   // Colunas novas em bancos antigos.
   const colunas = (tabela) => new Set(db.prepare(`PRAGMA table_info(${tabela})`).all().map((c) => c.name));
   if (!colunas('posts').has('foto')) db.exec('ALTER TABLE posts ADD COLUMN foto TEXT');
+  if (!colunas('mensagens').has('anexos')) db.exec('ALTER TABLE mensagens ADD COLUMN anexos TEXT');
   const colunasConversa = colunas('conversas');
   for (const [nome, tipo] of [['humano_em', 'INTEGER'], ['telefone', 'TEXT'], ['resumo', 'TEXT'], ['resumo_por', 'TEXT'], ['resumo_em', 'INTEGER']]) {
     if (!colunasConversa.has(nome)) db.exec(`ALTER TABLE conversas ADD COLUMN ${nome} ${tipo}`);
@@ -226,7 +238,7 @@ function criarRepositorio(db) {
     conversaPorId: q('SELECT * FROM conversas WHERE id = ?'),
     criarConversa: q('INSERT INTO conversas (agente_id, canal, pagina_id, contato_id, contato_nome, criado_em) VALUES (?, ?, ?, ?, ?, ?)'),
     nomearConversa: q("UPDATE conversas SET contato_nome = ? WHERE id = ? AND (contato_nome IS NULL OR contato_nome = '')"),
-    inserirMensagem: q('INSERT OR IGNORE INTO mensagens (conversa_id, autor, texto, mid, usuario_id, erro, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+    inserirMensagem: q('INSERT OR IGNORE INTO mensagens (conversa_id, autor, texto, mid, usuario_id, erro, anexos, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
     aposCliente: q('UPDATE conversas SET ultima_msg = ?, ultima_em = ?, ultima_entrada_em = ?, nao_lidas = nao_lidas + 1 WHERE id = ?'),
     aposResposta: q('UPDATE conversas SET ultima_msg = ?, ultima_em = ? WHERE id = ?'),
     // Resposta da equipe ou "Eu respondo": a conversa fica com a equipe e sai o aviso de "passado ao corretor".
@@ -330,8 +342,9 @@ function criarRepositorio(db) {
     },
 
     /** Grava uma mensagem. Retorna o id, ou null se o mid já existia (reenvio do webhook). Mensagem da equipe pausa o agente. */
-    registrarMensagem({ conversa_id, autor, texto, mid = null, usuario_id = null, erro = null }, agora = Date.now()) {
-      const r = sql.inserirMensagem.run(conversa_id, autor, texto, v(mid), v(usuario_id), v(erro), agora);
+    // anexos: { cards: [{ titulo, subtitulo, link, foto }] } quando o agente mandou um carrossel de imóveis.
+    registrarMensagem({ conversa_id, autor, texto, mid = null, usuario_id = null, erro = null, anexos = null }, agora = Date.now()) {
+      const r = sql.inserirMensagem.run(conversa_id, autor, texto, v(mid), v(usuario_id), v(erro), anexos ? JSON.stringify(anexos) : null, agora);
       if (r.changes === 0) return null;
       if (!erro) {
         if (autor === 'cliente') sql.aposCliente.run(texto, agora, agora, conversa_id);
@@ -370,7 +383,7 @@ function criarRepositorio(db) {
     },
 
     mensagens(conversa_id, limite = 200) {
-      return sql.mensagens.all(Number(conversa_id), limite);
+      return sql.mensagens.all(Number(conversa_id), limite).map(lerMensagem);
     },
 
     /** As últimas `limite` mensagens antes da mensagem `antes` (id), para carregar ao rolar. Traz uma a mais para saber se há mais. */
@@ -385,7 +398,7 @@ function criarRepositorio(db) {
             .all(Number(conversa_id), ref.criado_em, ref.criado_em, ref.id, limite + 1)
         : sql.mensagens.all(Number(conversa_id), limite + 1);
       const tem_mais = linhas.length > limite;
-      return { mensagens: tem_mais ? linhas.slice(1) : linhas, tem_mais };
+      return { mensagens: (tem_mais ? linhas.slice(1) : linhas).map(lerMensagem), tem_mais };
     },
 
     // ---------- Dados do contato (painel lateral) ----------

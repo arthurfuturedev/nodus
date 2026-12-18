@@ -121,6 +121,7 @@ Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`)
 | `POST /api/n8n/eco` | `pagina_id`, `contato_id`, `texto`, `mid` | resposta dada pelo app da Meta aparece no painel e o agente pausa |
 | `POST /api/n8n/uso` | `agente_id` ou `conversa_id`, `modelo`, `uso` | só o custo |
 | `POST /api/n8n/evento` | `pagina_id` ou `conversa_id`, `tipo` (`visita`, `resumo`, `erro`, `outro`), `texto`, e `contato_id` (o psid no Messenger); opcionais `resumo` (o resumo completo mandado ao corretor) e `nome` | aparece na aba Eventos. Ex.: "Visita agendada: Maria, sexta às 9h". Com `contato_id` ou `conversa_id`, `visita` e `resumo` põem a conversa na fila "Precisa de humano" e avisam a equipe (o painel não cala o agente: isso continua com o fluxo). |
+| `POST /api/n8n/resposta-enviada` com `cards` | `pagina_id`, `contato_id`, `mid` e `cards` (os `elements` do carrossel que foi ao Messenger), ou `erro` se o envio falhou | os imóveis aparecem na conversa como cards com foto e link |
 | `POST /api/n8n/contato` | `pagina_id` e `contato_id` (ou `conversa_id`), e `nome`, `telefone`, `resumo` | preenche o painel do cliente. Não passa por cima do que a equipe escreveu à mão |
 | `GET /api/n8n/conhecimento` | `?agente_id=` ou `?pagina_id=` | `texto`, `valores` e `atualizado_em` dos dados da empresa |
 | `POST /api/n8n/post` | `pagina_id`, `ref`, `fb_post_id` ou `erro`, `texto`, `foto` | aparece em Posts e em Eventos |
@@ -140,7 +141,7 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 53 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
+npm test           # 54 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
 ```
 
 Sem dependências: Node 22 puro, banco SQLite num arquivo só.

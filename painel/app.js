@@ -802,6 +802,22 @@ function podeResponder(c, humanAgentAprovado) {
   return j.aberta || Boolean(humanAgentAprovado && j.humanAgentAte && Date.now() < j.humanAgentAte);
 }
 
+// Carrossel de imóveis que o agente mandou no Messenger: foto, título, detalhes e link para o site.
+const linkSeguro = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(u || '') ? u : '');
+const fotoSegura = (u) => (/^(https:\/\/[^\s"'<>]+|data:image\/[a-z+]+[;,][^"'<>]*)$/i.test(u || '') ? u : '');
+function htmlCards(cards) {
+  const itens = cards
+    .map((k) => {
+      const link = linkSeguro(k.link);
+      const foto = fotoSegura(k.foto);
+      const miolo = `${foto ? `<img src="${esc(foto)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="msg-card-sem-foto" aria-hidden="true"></span>'}
+        <b>${esc(k.titulo || 'Imóvel')}</b>${k.subtitulo ? `<span>${esc(k.subtitulo)}</span>` : ''}${link ? '<em>Ver no site</em>' : ''}`;
+      return link ? `<a class="msg-card" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${miolo}</a>` : `<div class="msg-card">${miolo}</div>`;
+    })
+    .join('');
+  return `<div class="msg-balao msg-balao-cards">Mandou ${cards.length === 1 ? '1 imóvel' : `${cards.length} imóveis`}</div><div class="msg-cards" role="list">${itens}</div>`;
+}
+
 function htmlMensagens(mensagens, nomeAgente) {
   let diaAnterior = '';
   let autorAnterior = '';
@@ -819,9 +835,10 @@ function htmlMensagens(mensagens, nomeAgente) {
       const mostrarAutor = m.autor !== 'cliente' && chave !== autorAnterior;
       autorAnterior = chave;
       const classe = m.autor === 'agente' ? 'msg-telles' : m.autor === 'equipe' ? 'msg-voce' : 'msg-cliente';
+      const cards = m.anexos?.cards || [];
       partes += `<li class="msg ${classe}${m.erro ? ' msg-erro' : ''}">
         ${mostrarAutor ? `<span class="msg-autor">${esc(quem)}</span>` : ''}
-        <div class="msg-balao">${esc(m.texto)}</div>
+        ${cards.length ? htmlCards(cards) : `<div class="msg-balao">${esc(m.texto)}</div>`}
         <span class="msg-hora">${esc(hhmm(m.criado_em))}${m.erro ? ` (não enviada: ${esc(m.erro)})` : ''}</span>
       </li>`;
       return partes;

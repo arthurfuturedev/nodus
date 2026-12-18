@@ -98,6 +98,26 @@ const trecho = (t, n = 90) => {
   return limpo.length > n ? `${limpo.slice(0, n - 1)}…` : limpo;
 };
 
+// Carrossel de imóveis: aceita os elements do Messenger (title, subtitle, image_url, default_action.url, buttons)
+// ou o formato do painel. Só links e fotos https; no máximo 10 (o limite do Messenger).
+const urlSegura = (u) => {
+  const s = String(u || '').trim();
+  return /^https:\/\/[^\s"'<>]+$/i.test(s) ? s.slice(0, 600) : null;
+};
+function normalizarCards(lista) {
+  if (!Array.isArray(lista)) return [];
+  return lista
+    .slice(0, 10)
+    .map((e) => ({
+      titulo: String(e?.titulo ?? e?.title ?? '').trim().slice(0, 120),
+      subtitulo: String(e?.subtitulo ?? e?.subtitle ?? '').trim().slice(0, 240),
+      link: urlSegura(e?.link ?? e?.default_action?.url ?? e?.buttons?.find?.((b) => b?.url)?.url),
+      foto: urlSegura(e?.foto ?? e?.image_url),
+    }))
+    .filter((c) => c.titulo || c.link);
+}
+const textoDosCards = (cards) => `Mandou ${cards.length === 1 ? '1 imóvel' : `${cards.length} imóveis`}: ${cards.map((c) => [c.titulo, c.subtitulo].filter(Boolean).join(' — ')).join('; ')}`.slice(0, 2000);
+
 // Telefone vindo do fluxo: só se parecer telefone.
 const telefoneDoFluxo = (t) => {
   const s = String(t ?? '').trim().slice(0, 30);
@@ -370,13 +390,29 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
     },
 
     // Para fluxos que já enviam a resposta sozinhos: só registra no painel.
+    // cards: o carrossel de imóveis que foi ao Messenger (elements do template generic, ou { titulo, subtitulo, link, foto }).
     'POST /api/n8n/resposta-enviada': async ({ corpo }) => {
       const conversa = conversaDoN8n(corpo);
-      const resposta = texto(corpo.texto, 'texto');
-      repo.registrarMensagem({ conversa_id: conversa.id, autor: 'agente', texto: resposta, mid: corpo.mid || null });
+      const cards = normalizarCards(corpo.cards);
+      const resposta = cards.length && !corpo.texto ? textoDosCards(cards) : texto(corpo.texto, 'texto');
+      const erro = corpo.erro ? String(typeof corpo.erro === 'string' ? corpo.erro : corpo.erro.message || JSON.stringify(corpo.erro)).slice(0, 300) : null;
+      repo.registrarMensagem({ conversa_id: conversa.id, autor: 'agente', texto: resposta, mid: corpo.mid || null, erro, anexos: cards.length ? { cards } : null });
       const custo = registrarUsoDaConversa(conversa, corpo.modelo, corpo.uso);
       avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
-      evento({ agente_id: conversa.agente_id, tipo: 'resposta', conversa_id: conversa.id, custo_usd: custo, texto: `${nomeDoAgente(conversa.agente_id)} respondeu ${nomeDoContato(conversa)}: "${trecho(resposta)}"` });
+      const quem = nomeDoAgente(conversa.agente_id);
+      const contato = nomeDoContato(conversa);
+      evento({
+        agente_id: conversa.agente_id,
+        tipo: erro ? 'erro' : 'resposta',
+        nivel: erro ? 'erro' : 'info',
+        conversa_id: conversa.id,
+        custo_usd: custo,
+        texto: erro
+          ? `${quem} não conseguiu mandar ${cards.length ? 'os imóveis' : 'a resposta'} para ${contato}: ${erro}`
+          : cards.length
+            ? `${quem} mandou ${cards.length === 1 ? '1 imóvel' : `${cards.length} imóveis`} para ${contato}: ${trecho(cards.map((c) => c.titulo).join('; '))}`
+            : `${quem} respondeu ${contato}: "${trecho(resposta)}"`,
+      });
       return { ok: true, conversa_id: conversa.id };
     },
 

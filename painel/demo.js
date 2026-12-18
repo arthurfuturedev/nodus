@@ -50,7 +50,7 @@
       telefone, resumo, resumo_por: resumo ? 'agente' : null, resumo_em: resumo ? passadoEm || agora - hora : null, pessoas, mensagens: [],
       notas: notas.map(([texto, quando, usuario_nome, usuario_id]) => ({ id: proximoId++, texto, criado_em: agora + quando, usuario_nome, usuario_id })),
     };
-    for (const [autor, texto, quando, usuario_nome] of msgs) c.mensagens.push({ id: proximoId++, autor, texto, criado_em: agora + quando, usuario_nome: usuario_nome || null });
+    for (const [autor, texto, quando, usuario_nome, anexos] of msgs) c.mensagens.push({ id: proximoId++, autor, texto, criado_em: agora + quando, usuario_nome: usuario_nome || null, anexos: anexos || null });
     conversas.push(c);
   }
 
@@ -58,7 +58,12 @@
     ['cliente', 'Boa tarde! Vi a casa de 2 quartos no Jardim das Flores. Ainda está disponível?', -52 * min],
     ['agente', 'Boa tarde, Mariana! Está sim. É a de 2 quartos com suíte, pronta para morar, por R$ 285 mil.', -51 * min],
     ['agente', 'Ela entra no Minha Casa Minha Vida. Quer que eu veja quanto ficaria a parcela pra você?', -51 * min],
-    ['cliente', 'Quero sim. Eu ganho uns 4 mil por mês, meu marido também trabalha', -40 * min],
+    ['cliente', 'Quero sim. Eu ganho uns 4 mil por mês, meu marido também trabalha. Tem outras nessa faixa?', -40 * min],
+    ['agente', 'Mandou 3 imóveis', -40 * min, null, { cards: [
+      { titulo: 'Casa • R$ 285.000', subtitulo: '2 quartos • 1 suíte • 78 m² • Jardim das Flores', link: 'https://exemplo.com/imovel/101', foto: foto('#62d6e3', '#a99cff') },
+      { titulo: 'Casa • R$ 299.000', subtitulo: '2 quartos • 70 m² • quintal • Vila Nova', link: 'https://exemplo.com/imovel/104', foto: foto('#4ade95', '#62d6e3') },
+      { titulo: 'Apartamento • R$ 265.000', subtitulo: '2 quartos • 58 m² • Centro', link: 'https://exemplo.com/imovel/107', foto: foto('#a99cff', '#f2b65a') },
+    ] }],
     ['agente', 'Somando a renda dos dois, vocês entram numa faixa boa, com taxa bem menor que a do financiamento comum. Pra simular certinho preciso só da idade de vocês e se algum tem FGTS.', -39 * min],
     ['cliente', 'Tenho 31 e ele 34. Os dois têm FGTS', -6 * min],
   ], { naoLidas: 1 });
