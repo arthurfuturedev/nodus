@@ -194,7 +194,55 @@ CREATE TABLE IF NOT EXISTS respostas_rapidas (
   atualizado_em INTEGER NOT NULL,
   UNIQUE (agente_id, atalho)
 );
+
+-- Empresas clientes da Nodus. Só os donos veem e mexem.
+CREATE TABLE IF NOT EXISTS empresas (
+  id TEXT PRIMARY KEY,
+  nome TEXT NOT NULL,
+  razao_social TEXT,
+  cnpj TEXT,
+  segmento TEXT NOT NULL DEFAULT 'outro',
+  status TEXT NOT NULL DEFAULT 'implantacao' CHECK (status IN ('implantacao', 'ativa', 'pausada', 'arquivada')),
+  responsavel TEXT,
+  telefone TEXT,
+  email TEXT,
+  endereco TEXT,
+  cidade TEXT,
+  uf TEXT,
+  cep TEXT,
+  vencimento INTEGER,
+  observacoes TEXT,
+  logo TEXT,
+  criado_em INTEGER NOT NULL,
+  atualizado_em INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS empresas_cnpj ON empresas (cnpj) WHERE cnpj IS NOT NULL;
+
+-- Agentes vendidos: o mesmo formato do antigo agentes.json, em JSON (com os tokens, que nunca saem pela API).
+CREATE TABLE IF NOT EXISTS agentes (
+  id TEXT PRIMARY KEY,
+  empresa_id TEXT,
+  dados TEXT NOT NULL,
+  criado_em INTEGER NOT NULL,
+  atualizado_em INTEGER NOT NULL
+);
+
+-- Documentos da empresa (cartão CNPJ, contrato social). O arquivo fica na pasta de dados.
+CREATE TABLE IF NOT EXISTS documentos (
+  id INTEGER PRIMARY KEY,
+  empresa_id TEXT NOT NULL,
+  nome TEXT NOT NULL,
+  tipo TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  tamanho INTEGER NOT NULL,
+  arquivo TEXT NOT NULL,
+  usuario_id INTEGER,
+  criado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS documentos_empresa ON documentos (empresa_id, criado_em);
 `;
+
+const COLUNAS_EMPRESA = new Set(['id', 'nome', 'razao_social', 'cnpj', 'segmento', 'status', 'responsavel', 'telefone', 'email', 'endereco', 'cidade', 'uf', 'cep', 'vencimento', 'observacoes', 'logo']);
 
 // node:sqlite não aceita undefined nem boolean: converte antes de gravar.
 function v(valor) {
@@ -221,6 +269,7 @@ export function abrirBanco(arquivo) {
   const colunas = (tabela) => new Set(db.prepare(`PRAGMA table_info(${tabela})`).all().map((c) => c.name));
   if (!colunas('posts').has('foto')) db.exec('ALTER TABLE posts ADD COLUMN foto TEXT');
   if (!colunas('mensagens').has('anexos')) db.exec('ALTER TABLE mensagens ADD COLUMN anexos TEXT');
+  if (!colunas('usuarios').has('empresa_id')) db.exec('ALTER TABLE usuarios ADD COLUMN empresa_id TEXT');
   const colunasConversa = colunas('conversas');
   for (const [nome, tipo] of [
     ['humano_em', 'INTEGER'], ['telefone', 'TEXT'], ['resumo', 'TEXT'], ['resumo_por', 'TEXT'], ['resumo_em', 'INTEGER'],
@@ -290,7 +339,7 @@ function criarRepositorio(db) {
     contarUsuarios: q('SELECT COUNT(*) AS n FROM usuarios'),
     usuarioPorEmail: q('SELECT * FROM usuarios WHERE email = ?'),
     usuarioPorId: q('SELECT * FROM usuarios WHERE id = ?'),
-    criarUsuario: q('INSERT INTO usuarios (nome, email, senha_hash, papel, dono, criado_em) VALUES (?, ?, ?, ?, ?, ?)'),
+    criarUsuario: q('INSERT INTO usuarios (nome, email, senha_hash, papel, dono, criado_em, empresa_id) VALUES (?, ?, ?, ?, ?, ?, ?)'),
     atualizarUsuario: q('UPDATE usuarios SET nome = ?, papel = ? WHERE id = ?'),
     trocarSenha: q('UPDATE usuarios SET senha_hash = ? WHERE id = ?'),
     apagarUsuario: q('DELETE FROM usuarios WHERE id = ?'),
@@ -298,7 +347,20 @@ function criarRepositorio(db) {
     agentesDoUsuario: q('SELECT agente_id FROM usuario_agentes WHERE usuario_id = ?'),
     limparAgentesDoUsuario: q('DELETE FROM usuario_agentes WHERE usuario_id = ?'),
     darAgente: q('INSERT OR IGNORE INTO usuario_agentes (usuario_id, agente_id) VALUES (?, ?)'),
-    listarUsuarios: q('SELECT id, nome, email, papel, dono, criado_em, ultimo_acesso FROM usuarios ORDER BY dono DESC, papel DESC, nome'),
+    listarUsuarios: q('SELECT id, nome, email, papel, dono, criado_em, ultimo_acesso, empresa_id FROM usuarios ORDER BY dono DESC, papel DESC, nome'),
+    empresa: q('SELECT * FROM empresas WHERE id = ?'),
+    empresaPorCnpj: q('SELECT * FROM empresas WHERE cnpj = ?'),
+    listarEmpresas: q("SELECT * FROM empresas ORDER BY status = 'arquivada', nome COLLATE NOCASE"),
+    listarAgentesSalvos: q('SELECT * FROM agentes ORDER BY criado_em, id'),
+    salvarAgente: q(`INSERT INTO agentes (id, empresa_id, dados, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET empresa_id = excluded.empresa_id, dados = excluded.dados, atualizado_em = excluded.atualizado_em`),
+    documentos: q('SELECT d.*, u.nome AS usuario_nome FROM documentos d LEFT JOIN usuarios u ON u.id = d.usuario_id WHERE d.empresa_id = ? ORDER BY d.criado_em DESC, d.id DESC'),
+    documento: q('SELECT * FROM documentos WHERE id = ?'),
+    criarDocumento: q('INSERT INTO documentos (empresa_id, nome, tipo, mime, tamanho, arquivo, usuario_id, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
+    apagarDocumento: q('DELETE FROM documentos WHERE id = ?'),
+    usuariosDaEmpresa: q('SELECT id, nome, email, papel, criado_em, ultimo_acesso, empresa_id FROM usuarios WHERE empresa_id = ? ORDER BY nome'),
+    definirEmpresaDoUsuario: q('UPDATE usuarios SET empresa_id = ? WHERE id = ?'),
+    apagarSessoesDaEmpresa: q('DELETE FROM sessoes WHERE usuario_id IN (SELECT id FROM usuarios WHERE empresa_id = ?)'),
     criarChamado: q(`INSERT INTO chamados (agente_id, usuario_id, assunto, categoria, urgente, status, novo_para_nodus, novo_para_cliente, criado_em, atualizado_em)
       VALUES (?, ?, ?, ?, ?, 'aberto', ?, ?, ?, ?)`),
     chamado: q(`SELECT c.*, u.nome AS autor_nome FROM chamados c LEFT JOIN usuarios u ON u.id = c.usuario_id WHERE c.id = ?`),
@@ -655,8 +717,8 @@ function criarRepositorio(db) {
       return sql.usuarioPorId.get(Number(id)) || null;
     },
 
-    criarUsuario({ nome, email, senha_hash, papel, dono = false, agentes = [] }, agora = Date.now()) {
-      const id = Number(sql.criarUsuario.run(nome, String(email).trim().toLowerCase(), senha_hash, papel, dono ? 1 : 0, agora).lastInsertRowid);
+    criarUsuario({ nome, email, senha_hash, papel, dono = false, agentes = [], empresa_id = null }, agora = Date.now()) {
+      const id = Number(sql.criarUsuario.run(nome, String(email).trim().toLowerCase(), senha_hash, papel, dono ? 1 : 0, agora, empresa_id).lastInsertRowid);
       for (const a of agentes) sql.darAgente.run(id, a);
       return id;
     },
@@ -748,6 +810,69 @@ function criarRepositorio(db) {
 
     apagarSessoesDoUsuario(usuario_id) {
       sql.apagarSessoesDoUsuario.run(Number(usuario_id));
+    },
+
+    // ---------- Empresas ----------
+    listarEmpresas() {
+      return sql.listarEmpresas.all();
+    },
+
+    empresa(id) {
+      return sql.empresa.get(String(id)) || null;
+    },
+
+    empresaPorCnpj(cnpj) {
+      return cnpj ? sql.empresaPorCnpj.get(String(cnpj)) || null : null;
+    },
+
+    criarEmpresa(dados, agora = Date.now()) {
+      const campos = { segmento: 'outro', status: 'implantacao', ...dados, criado_em: agora, atualizado_em: agora };
+      const nomes = Object.keys(campos).filter((k) => COLUNAS_EMPRESA.has(k) || k === 'criado_em' || k === 'atualizado_em');
+      db.prepare(`INSERT INTO empresas (${nomes.join(', ')}) VALUES (${nomes.map(() => '?').join(', ')})`).run(...nomes.map((k) => v(campos[k])));
+      return campos.id;
+    },
+
+    /** Muda só os campos presentes (undefined fica como está; null apaga). */
+    atualizarEmpresa(id, dados, agora = Date.now()) {
+      const nomes = Object.keys(dados).filter((k) => COLUNAS_EMPRESA.has(k) && k !== 'id' && dados[k] !== undefined);
+      if (!nomes.length) return;
+      db.prepare(`UPDATE empresas SET ${nomes.map((k) => `${k} = ?`).join(', ')}, atualizado_em = ? WHERE id = ?`).run(...nomes.map((k) => v(dados[k])), agora, String(id));
+    },
+
+    listarAgentesSalvos() {
+      return sql.listarAgentesSalvos.all().map((a) => ({ ...a, dados: JSON.parse(a.dados) }));
+    },
+
+    salvarAgente({ id, empresa_id = null, dados }, agora = Date.now()) {
+      sql.salvarAgente.run(String(id), empresa_id, JSON.stringify(dados), agora, agora);
+    },
+
+    documentos(empresa_id) {
+      return sql.documentos.all(String(empresa_id));
+    },
+
+    documento(id) {
+      return sql.documento.get(Number(id)) || null;
+    },
+
+    criarDocumento({ empresa_id, nome, tipo, mime, tamanho, arquivo, usuario_id = null }, agora = Date.now()) {
+      return Number(sql.criarDocumento.run(empresa_id, nome, tipo, mime, tamanho, arquivo, usuario_id, agora).lastInsertRowid);
+    },
+
+    apagarDocumento(id) {
+      sql.apagarDocumento.run(Number(id));
+    },
+
+    usuariosDaEmpresa(empresa_id) {
+      return sql.usuariosDaEmpresa.all(String(empresa_id));
+    },
+
+    definirEmpresaDoUsuario(usuario_id, empresa_id) {
+      sql.definirEmpresaDoUsuario.run(empresa_id, Number(usuario_id));
+    },
+
+    apagarSessoesDaEmpresa(empresa_id) {
+      sql.apagarSessoesDaEmpresa.run(String(empresa_id));
     },
   };
 }
