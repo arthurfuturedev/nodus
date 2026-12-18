@@ -123,6 +123,9 @@ export function carregarConfig() {
       vps: numero(env.VPS_MENSAL, 42.99),
     },
     dbArquivo: env.DB_ARQUIVO || './dados/painel.db',
+    // Prazo de guarda das conversas (meses sem nenhuma mensagem; 0 desliga) e quantas cópias diárias guardar.
+    retencaoMeses: numero(env.RETENCAO_MESES, 24),
+    backupsDias: numero(env.BACKUPS_DIAS, 14),
     // Logos e documentos das empresas: junto do banco, para entrar no mesmo backup.
     arquivosDir: env.ARQUIVOS_DIR || path.join(path.dirname(env.DB_ARQUIVO || './dados/painel.db'), 'arquivos'),
   };

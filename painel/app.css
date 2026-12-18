@@ -682,3 +682,6 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
   .trilho { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   .trilho-item { flex: 0 0 auto; min-width: 64px; }
 }
+
+.botao-perigo { color: var(--erro); border-color: color-mix(in srgb, var(--erro) 40%, transparent); background: transparent; }
+.botao-perigo:hover { background: color-mix(in srgb, var(--erro) 12%, transparent); }

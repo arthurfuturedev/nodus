@@ -974,6 +974,17 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       return { ok: true, conversa: conversaCompleta(repo.conversaPorId(c.id)) };
     },
 
+    // Pedido do contato pela LGPD: apaga conversa, mensagens, notas e eventos dele. Só os donos; não tem volta.
+    'POST /api/conversas/:id/apagar': async ({ usuario, params }) => {
+      exigirDono(usuario);
+      const c = exigirConversa(usuario, params.id);
+      repo.apagarConversa(c.id);
+      presencas.delete(c.id);
+      avisar('conversa', { agente_id: c.agente_id, id: c.id, apagada: true });
+      evento({ agente_id: c.agente_id, tipo: 'sistema', texto: `${usuario.nome} apagou os dados de um contato (conversa, mensagens e notas).` });
+      return { ok: true };
+    },
+
     'POST /api/conversas/:id/agente': async ({ usuario, params, corpo }) => {
       const c = exigirConversa(usuario, params.id);
       const atualizada = repo.definirAgente(c.id, corpo.ativo === true);

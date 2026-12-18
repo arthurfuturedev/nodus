@@ -388,10 +388,15 @@
         .map(resumo)
         .sort((a, b) => b.ultima_em - a.ultima_em);
     }
-    const mConversa = /^\/api\/conversas\/(\d+)(\/responder|\/agente|\/notas|\/notas\/\d+\/apagar|\/contato|\/presenca|\/lead)?$/.exec(p);
+    const mConversa = /^\/api\/conversas\/(\d+)(\/responder|\/agente|\/notas|\/notas\/\d+\/apagar|\/contato|\/presenca|\/lead|\/apagar)?$/.exec(p);
     if (mConversa) {
       const c = conversas.find((x) => x.id === Number(mConversa[1]));
       if (!c || !vejo(c.agente_id)) throw erro(404, 'Conversa não encontrada.');
+      if (mConversa[2] === '/apagar') {
+        if (papel !== 'nodus') throw erro(403, 'Só os donos da Nodus apagam os dados de um contato.');
+        conversas.splice(conversas.indexOf(c), 1);
+        return { ok: true };
+      }
       const eu = papel === 'nodus' ? { id: 1, nome: 'Você (demonstração)' } : { id: 2, nome: 'Rafael' };
       if (!mConversa[2]) {
         c.nao_lidas = 0;

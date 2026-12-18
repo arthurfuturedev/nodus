@@ -71,6 +71,8 @@ contrato social). Tudo muda na hora, sem reiniciar.
 - **Documentos e logo**: PDF, JPG ou PNG até 15 MB; logo PNG, JPG ou WebP até 2 MB. O tipo é conferido pelo conteúdo.
   Os arquivos ficam em `ARQUIVOS_DIR` (padrão: `dados/arquivos`, junto do banco), então entram no mesmo backup.
 
+**Dados pessoais (LGPD):** um dono pode apagar os dados de um contato no painel lateral da conversa ("Apagar dados deste contato"). Todo dia o painel faz uma cópia do banco e dos arquivos em `dados/backups` (guarda `BACKUPS_DIAS`, padrão 14) e, depois da cópia, apaga as conversas sem mensagem há mais de `RETENCAO_MESES` (padrão 24; 0 desliga). A política pública fica em `privacidade.html`, com o canal vendas.nodus@gmail.com.
+
 Os agentes ficam no banco. Na primeira vez que esta versão sobe, o `agentes.json` é copiado para lá (uma empresa por
 `cliente`, já ativa) e não é mais lido depois disso: edite pela aba Empresas.
 

@@ -700,6 +700,35 @@ function criarRepositorio(db) {
       return db.prepare(`SELECT tipo, COUNT(*) AS n FROM eventos WHERE ${onde} AND criado_em >= ? GROUP BY tipo`).all(...agentes, desde);
     },
 
+    /** Apaga tudo de um contato: conversa, mensagens, notas e os eventos que citam a conversa. */
+    apagarConversa(id) {
+      const n = Number(id);
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM mensagens WHERE conversa_id = ?').run(n);
+        db.prepare('DELETE FROM notas WHERE conversa_id = ?').run(n);
+        db.prepare('DELETE FROM eventos WHERE conversa_id = ?').run(n);
+        const r = db.prepare('DELETE FROM conversas WHERE id = ?').run(n);
+        db.exec('COMMIT');
+        return r.changes > 0;
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+    },
+
+    /** Prazo de guarda: apaga as conversas sem nenhuma mensagem desde antesDe. Devolve quantas. */
+    apagarConversasParadas(antesDe) {
+      const ids = db.prepare('SELECT id FROM conversas WHERE COALESCE(ultima_em, criado_em) < ?').all(antesDe).map((r) => r.id);
+      for (const id of ids) this.apagarConversa(id);
+      return ids.length;
+    },
+
+    /** Cópia consistente do banco inteiro (funciona com o banco em uso). */
+    copiarBanco(destino) {
+      db.prepare('VACUUM INTO ?').run(String(destino));
+    },
+
     limparEventosAntigos(antesDe) {
       return db.prepare('DELETE FROM eventos WHERE criado_em < ?').run(antesDe).changes;
     },

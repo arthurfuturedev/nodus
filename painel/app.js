@@ -1223,7 +1223,16 @@ function desenharLado() {
         <textarea id="nota-texto" class="campo" rows="2" maxlength="2000" placeholder="Ex.: liguei, pediu retorno às 15h" aria-label="Nova nota interna"></textarea>
         <button type="submit" class="botao botao-pequeno">Adicionar nota</button>
       </form>
-    </section>`;
+    </section>
+    ${
+      dono()
+        ? `<section class="lado-bloco" aria-labelledby="titulo-dados-pessoais">
+      <h3 id="titulo-dados-pessoais">Dados pessoais</h3>
+      <p class="lado-origem">O contato pediu para apagar os dados dele? Isto apaga a conversa, as mensagens e as notas do painel, sem volta. A conversa continua na caixa de entrada da Meta.</p>
+      <button type="button" class="botao botao-pequeno botao-perigo" data-apagar-contato>Apagar dados deste contato</button>
+    </section>`
+        : ''
+    }`;
   if (guardado) {
     if (sujo) {
       $('#lado-nome').value = guardado.nome;
@@ -1250,6 +1259,20 @@ function alternarLado(abrir = !estado.ladoAberto) {
   if (window.innerWidth >= 1280) gravarLocal('nodus_painel_lado', abrir ? '1' : '0');
 }
 
+$('#lado').addEventListener('click', async (e) => {
+  const botao = e.target.closest('[data-apagar-contato]');
+  if (!botao || !estado.detalhe) return;
+  const c = estado.detalhe.conversa;
+  if (!confirm(`Apagar todos os dados de ${nomeDe(c)}? A conversa, as mensagens e as notas saem do painel e não voltam.`)) return;
+  await comBotao(botao, async () => {
+    await api(`/api/conversas/${c.id}/apagar`, { metodo: 'POST' });
+    aviso(`Dados de ${nomeDe(c)} apagados.`);
+    estado.atual = null;
+    estado.detalhe = null;
+    location.hash = '#conversas';
+    carregarConversas({ silencioso: true });
+  });
+});
 $('#lado').addEventListener('input', (e) => {
   if (['lado-nome', 'lado-telefone', 'lado-resumo'].includes(e.target.id)) {
     estado.ladoSujo = true;
@@ -2723,7 +2746,11 @@ function tratarEvento(bloco) {
   if (evento === 'conversa') {
     clearTimeout(listaTimer);
     listaTimer = setTimeout(() => carregarConversas({ silencioso: true }), 150);
-    if (dados.id && dados.id === estado.atual && estado.aba === 'conversas') abrirConversa(dados.id, { manterRolagem: true });
+    if (dados.apagada && dados.id === estado.atual) {
+      estado.atual = null;
+      estado.detalhe = null;
+      if (estado.aba === 'conversas') location.hash = '#conversas';
+    } else if (dados.id && dados.id === estado.atual && estado.aba === 'conversas') abrirConversa(dados.id, { manterRolagem: true });
   }
   if (evento === 'evento' && (dados.tipo === 'visita' || dados.tipo === 'resumo')) {
     const conversa = estado.conversas.find((c) => c.id === dados.conversa_id);

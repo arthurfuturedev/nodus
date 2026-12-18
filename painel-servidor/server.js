@@ -6,6 +6,7 @@ import { criarApp } from './src/app.js';
 import { hashSenha } from './src/auth.js';
 import { carregarConfig, validarConfig } from './src/config.js';
 import { abrirBanco } from './src/db.js';
+import { criarManutencao } from './src/manutencao.js';
 import { criarMeta } from './src/meta.js';
 import { criarPosts } from './src/posts.js';
 import { criarRegistro } from './src/registro.js';
@@ -59,6 +60,8 @@ const posts = criarPosts({ config, repo, meta, avisar, evento });
 const agendador = criarAgendador({ config, repo, posts, avisar, evento });
 const app = criarApp({ config, repo, meta, posts, agendador, atualizacoes, registro, evento });
 avisarPainel = app.avisar;
+// Todo dia: cópia do banco e dos arquivos em dados/backups (guarda BACKUPS_DIAS) e prazo de guarda das conversas.
+const manutencao = criarManutencao({ repo, config, evento });
 repo.limparEventosAntigos(Date.now() - 180 * 24 * 3600 * 1000);
 
 const servidor = http.createServer((req, res) => app.lidar(req, res));
@@ -72,6 +75,7 @@ servidor.listen(config.porta, () => {
   console.log(`Telas liberadas para: ${config.origens.join(', ') || 'só este endereço'}`);
   agendador.iniciar();
   atualizacoes.iniciar();
+  manutencao.iniciar();
   evento({ tipo: 'sistema', texto: 'Painel ligado.' });
 });
 
@@ -86,6 +90,7 @@ function desligar() {
   interno?.close();
   agendador.parar();
   atualizacoes.parar();
+  manutencao.parar();
   app.fechar();
   servidor.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

@@ -423,4 +423,13 @@ describe('rotas de empresas', () => {
     assert.equal(r.status, 400);
     assert.notEqual(repo.empresa('edna-telles-imoveis').uf, 'MA');
   });
+
+  test('conversa: só o dono apaga os dados de um contato (pedido LGPD)', async () => {
+    const { conversa_id } = (await mensagem('p1', 'c-apagar')).dados;
+    assert.equal((await pedir(B, `/api/conversas/${conversa_id}/apagar`, { metodo: 'POST', quem: 'rafael' })).status, 403);
+    assert.equal((await pedir(B, `/api/conversas/${conversa_id}/apagar`, { metodo: 'POST', quem: 'bia' })).status, 403);
+    assert.equal((await pedir(B, `/api/conversas/${conversa_id}/apagar`, { metodo: 'POST', quem: 'arthur' })).status, 200);
+    assert.equal((await pedir(B, `/api/conversas/${conversa_id}`, { quem: 'arthur' })).status, 404);
+    assert.equal(repo.conversaPorId(conversa_id), null);
+  });
 });
