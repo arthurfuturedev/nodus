@@ -174,7 +174,7 @@ function camposDaEmpresa(corpo, { criando }) {
     email: t('email', 120),
     endereco: t('endereco', 200),
     cidade: t('cidade', 60),
-    uf: t('uf', 2)?.toUpperCase() ?? t('uf', 2),
+    uf: t('uf', 3)?.toUpperCase() ?? t('uf', 3),
     cep: t('cep', 9),
     observacoes: t('observacoes', 2000),
   };
@@ -1282,8 +1282,14 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       exigirDono(usuario);
       const e = exigirEmpresa(params.id);
       if (!e.logo) throw new ErroHttp(404, 'Esta empresa ainda não tem logo.');
-      const tipo = tipoDoArquivo(fs.readFileSync(path.join(pastaDaEmpresa(e.id), path.basename(e.logo))).subarray(0, 16));
-      return new RespostaArquivo({ caminho: path.join(pastaDaEmpresa(e.id), path.basename(e.logo)), mime: tipo?.mime || 'application/octet-stream', nome: `logo-${e.id}.${tipo?.ext || 'img'}` });
+      const caminho = path.join(pastaDaEmpresa(e.id), path.basename(e.logo));
+      let tipo;
+      try {
+        tipo = tipoDoArquivo(fs.readFileSync(caminho).subarray(0, 16));
+      } catch {
+        throw new ErroHttp(404, 'O arquivo da logo não está mais no servidor. Envie de novo.');
+      }
+      return new RespostaArquivo({ caminho, mime: tipo?.mime || 'application/octet-stream', nome: `logo-${e.id}.${tipo?.ext || 'img'}` });
     },
 
     'GET /api/empresas/:id/documentos/:doc': async ({ usuario, params }) => {

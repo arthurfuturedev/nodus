@@ -398,5 +398,14 @@ describe('rotas de empresas', () => {
     await subir('/api/empresas/edna-telles-imoveis/logo', PNG, 'arthur', 'image/png');
     assert.equal(fs.readdirSync(path.join(config.arquivosDir, 'edna-telles-imoveis')).filter((n) => n.startsWith('logo')).length, 1, 'a logo antiga é apagada');
     assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'rafael')).status, 403);
+    // Arquivo sumiu do disco (backup restaurado pela metade): 404, não erro do servidor.
+    for (const n of fs.readdirSync(path.join(config.arquivosDir, 'edna-telles-imoveis'))) if (n.startsWith('logo')) fs.rmSync(path.join(config.arquivosDir, 'edna-telles-imoveis', n));
+    assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'arthur')).status, 404);
+  });
+
+  test('empresas: UF com mais de duas letras é recusada, não cortada', async () => {
+    const r = await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { uf: 'Mato Grosso' } });
+    assert.equal(r.status, 400);
+    assert.notEqual(repo.empresa('edna-telles-imoveis').uf, 'MA');
   });
 });
