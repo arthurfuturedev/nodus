@@ -150,7 +150,14 @@ export function criarRegistroDeEventos({ repo, avisar }) {
   return (dados) => {
     try {
       repo.registrarEvento(dados);
-      avisar('evento', { agente_id: dados.agente_id || null });
+      // Vai junto o que a tela precisa para avisar (som e notificação). Nunca o custo.
+      avisar('evento', {
+        agente_id: dados.agente_id || null,
+        tipo: dados.tipo || null,
+        nivel: dados.nivel || 'info',
+        conversa_id: dados.conversa_id || null,
+        texto: dados.tipo === 'visita' || dados.tipo === 'resumo' ? String(dados.texto || '').slice(0, 200) : undefined,
+      });
     } catch (e) {
       console.error(`[eventos] ${e.message}`);
     }

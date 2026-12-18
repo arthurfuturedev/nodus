@@ -42,8 +42,8 @@
 
   let proximoId = 1;
   const conversas = [];
-  function conversa(agente_id, pagina_id, canal, contato_nome, msgs, { agenteAtivo = true, naoLidas = 0 } = {}) {
-    const c = { id: proximoId++, agente_id, pagina_id, canal, contato_id: `c${proximoId}`, contato_nome, agente_ativo: agenteAtivo, nao_lidas: naoLidas, mensagens: [] };
+  function conversa(agente_id, pagina_id, canal, contato_nome, msgs, { agenteAtivo = true, naoLidas = 0, passadoEm = null } = {}) {
+    const c = { id: proximoId++, agente_id, pagina_id, canal, contato_id: `c${proximoId}`, contato_nome, agente_ativo: agenteAtivo, nao_lidas: naoLidas, humano_em: passadoEm, mensagens: [] };
     for (const [autor, texto, quando, usuario_nome] of msgs) c.mensagens.push({ id: proximoId++, autor, texto, criado_em: agora + quando, usuario_nome: usuario_nome || null });
     conversas.push(c);
   }
@@ -62,6 +62,12 @@
     ['equipe', 'Oi Diego, aqui é o Rafael. O proprietário avalia sim, depende do carro. Qual modelo e ano?', -2 * hora, 'Rafael'],
     ['cliente', 'Hilux 2019, 98 mil km', -25 * min],
   ], { agenteAtivo: false, naoLidas: 1 });
+  conversa('bia', 'p2', 'messenger', 'Carla Souza', [
+    ['cliente', 'Gostei do sobrado com área gourmet. Dá pra ver na sexta?', -75 * min],
+    ['agente', 'Dá sim, Carla! Sexta às 9h ou às 15h, qual fica melhor pra você?', -74 * min],
+    ['cliente', 'Às 9h', -70 * min],
+    ['agente', 'Fechado: sexta às 9h no sobrado do Parque das Árvores. Passei pro corretor, ele te chama aqui pra confirmar.', -69 * min],
+  ], { passadoEm: agora - 69 * min });
   conversa('bia', 'p2', 'messenger', 'Patrícia Nunes', [
     ['cliente', 'Oi, tem terreno em condomínio fechado?', -26 * hora],
     ['agente', 'Oi, Patrícia! Tenho opções sim. Você procura em qual região da cidade?', -26 * hora + min],
@@ -164,7 +170,8 @@
   function resumo(c) {
     const ultima = c.mensagens.at(-1);
     const a = agentes.find((x) => x.id === c.agente_id);
-    return { id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
+    const precisa_humano = !c.agente_ativo || Boolean(c.humano_em);
+    return { precisa_humano, esperando: precisa_humano && ultima?.autor === 'cliente', humano_em: c.humano_em, id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
   }
   function custos(agente_id) {
     const lista = agente_id ? agentes.filter((a) => a.id === agente_id) : agentes;
@@ -238,9 +245,11 @@
         if (!janela(c).aberta) throw erro(409, 'Passaram mais de 24 horas da última mensagem do cliente.');
         c.mensagens.push({ id: proximoId++, autor: 'equipe', texto: corpo.texto, criado_em: Date.now(), usuario_nome: papel === 'nodus' ? 'Você' : 'Rafael' });
         c.agente_ativo = false;
+        c.humano_em = null;
         return { ok: true, conversa: resumo(c) };
       }
       c.agente_ativo = corpo.ativo === true;
+      c.humano_em = null;
       return { conversa: resumo(c) };
     }
 

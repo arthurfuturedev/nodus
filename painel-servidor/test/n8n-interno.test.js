@@ -171,3 +171,79 @@ test('dólar: se a AwesomeAPI recusar por limite de uso, usa a ExchangeRate-API'
   assert.equal(await at.atualizarDolar(), 5.765826);
   assert.equal(at.cambio().fonte, 'dólar do dia, ExchangeRate-API');
 });
+
+// Lê o fluxo de eventos (SSE) até achar o evento pedido.
+async function esperarSse(quem, nome, filtro, gatilho) {
+  const controle = new AbortController();
+  const r = await fetch(`${baseExterna}/api/eventos`, { headers: { authorization: `Bearer ${tokens[quem]}` }, signal: controle.signal });
+  const leitor = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  await gatilho();
+  let resto = '';
+  const limite = Date.now() + 3000;
+  try {
+    while (Date.now() < limite) {
+      const { value, done } = await leitor.read();
+      if (done) break;
+      resto += value;
+      for (const bloco of resto.split('\n\n')) {
+        if (!bloco.startsWith(`event: ${nome}\n`)) continue;
+        const dados = JSON.parse(/^data: (.+)$/m.exec(bloco)[1]);
+        if (filtro(dados)) return dados;
+      }
+    }
+  } finally {
+    controle.abort();
+  }
+  return null;
+}
+
+test('passado ao corretor: entra na fila "Precisa de humano" sem calar o agente, e sai quando a equipe atende', async () => {
+  const msg = { pagina_id: '1416361251571191', contato_id: '901', texto: 'Quero visitar a casa do Centro sexta de manhã' };
+  const { conversa_id } = (await pedir(baseInterna, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: msg })).dados;
+  const lerConversa = async () => (await pedir(baseExterna, '/api/conversas', { quem: 'arthur' })).dados.find((c) => c.id === conversa_id);
+  assert.equal((await lerConversa()).precisa_humano, false);
+
+  const sse = await esperarSse('arthur', 'evento', (d) => d.tipo === 'visita', async () => {
+    const r = await pedir(baseInterna, '/api/n8n/evento', { metodo: 'POST', corpo: { pagina_id: msg.pagina_id, contato_id: '901', tipo: 'visita', texto: 'Visita agendada: sexta às 9h' } });
+    assert.equal(r.dados.conversa_id, conversa_id);
+  });
+  assert.equal(sse.conversa_id, conversa_id);
+  assert.equal(sse.texto, 'Visita agendada: sexta às 9h');
+  assert.equal(sse.custo_usd, undefined);
+
+  let c = await lerConversa();
+  assert.equal(c.precisa_humano, true);
+  assert.equal(c.agente_ativo, true);
+  assert.ok(c.humano_em);
+  // O painel não muda o que o agente faz: quem decide calar é o fluxo do n8n.
+  const outra = await pedir(baseInterna, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: { ...msg, texto: 'Pode ser às 10h?' } });
+  assert.equal(outra.dados.agente_deve_responder, true);
+  c = await lerConversa();
+  assert.equal(c.esperando, true);
+
+  // "Eu respondo" tira o aviso, mas a conversa continua na fila (agora com a equipe).
+  await pedir(baseExterna, `/api/conversas/${conversa_id}/agente`, { metodo: 'POST', quem: 'arthur', corpo: { ativo: false } });
+  c = await lerConversa();
+  assert.equal(c.humano_em, null);
+  assert.equal(c.precisa_humano, true);
+  // Devolver ao agente tira da fila.
+  await pedir(baseExterna, `/api/conversas/${conversa_id}/agente`, { metodo: 'POST', quem: 'arthur', corpo: { ativo: true } });
+  c = await lerConversa();
+  assert.equal(c.precisa_humano, false);
+  assert.equal(c.esperando, false);
+
+  // Sem contato_id nem conversa_id, só vira evento (como era antes).
+  const solto = await pedir(baseInterna, '/api/n8n/evento', { metodo: 'POST', corpo: { pagina_id: msg.pagina_id, tipo: 'resumo', texto: 'Resumo enviado' } });
+  assert.equal(solto.status, 200);
+  assert.equal(solto.dados.conversa_id, null);
+});
+
+test('chamado urgente: o aviso em tempo real diz quem abriu e se é urgente', async () => {
+  const sse = await esperarSse('arthur', 'chamado', (d) => d.novo, async () => {
+    const r = await pedir(baseExterna, '/api/chamados', { metodo: 'POST', quem: 'lia', corpo: { agente_id: 'telles', assunto: 'Agente parou', texto: 'Ninguém recebe resposta', urgente: true } });
+    assert.equal(r.status, 200);
+  });
+  assert.equal(sse.urgente, true);
+  assert.equal(sse.por, 'nodus');
+  assert.equal(sse.assunto, 'Agente parou');
+});

@@ -71,6 +71,8 @@
       <button class="trilho-item trilho-conta" id="abrir-conta" type="button"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-conta"/></svg></span><span>Conta</span></button>
     </nav>
 
+    <div class="reconectando" id="reconectando" role="status" hidden>Reconectando ao painel…</div>
+
     <div class="faixa-demo" id="faixa-demo" hidden>
       <span id="faixa-demo-texto">Demonstração com dados de exemplo. Nada é enviado de verdade.</span>
       <span class="faixa-demo-acoes">
@@ -86,6 +88,11 @@
           <select id="filtro-agente" class="campo" aria-label="Agente"></select>
           <input type="search" id="busca" class="campo" placeholder="Buscar por nome ou mensagem" aria-label="Buscar conversas">
           <div class="pilulas" id="filtro-canais" aria-label="Filtrar por canal"></div>
+          <div class="pilulas" id="filtro-fila" aria-label="Quem está atendendo">
+            <button type="button" class="pilula" data-fila="" aria-pressed="true">Todas</button>
+            <button type="button" class="pilula" data-fila="ia" aria-pressed="false">Com a IA</button>
+            <button type="button" class="pilula" data-fila="humano" aria-pressed="false">Precisa de humano<b class="pilula-num" id="num-humano" hidden></b></button>
+          </div>
         </header>
         <ul id="lista-conversas" class="lista-itens"></ul>
       </aside>
@@ -304,6 +311,13 @@
       </header>
       <p id="conta-quem"></p>
       <p class="pequeno mudo" id="conta-nodus" hidden>Painel feito pela Nodus.</p>
+      <h3 class="subtitulo">Avisos neste navegador</h3>
+      <label class="marcar"><input type="checkbox" id="avisos-ligados"> Som e notificação quando um cliente é passado para a equipe ou chega chamado urgente</label>
+      <p class="pequeno mudo" id="avisos-estado"></p>
+      <div class="avisos-acoes">
+        <button type="button" class="botao botao-pequeno" id="avisos-permitir" hidden>Permitir notificações</button>
+        <button type="button" class="botao botao-pequeno botao-fantasma" id="avisos-testar">Testar aviso</button>
+      </div>
       <h3 class="subtitulo">Trocar senha</h3>
       <label for="senha-atual" class="pequeno mudo">Senha atual</label>
       <input id="senha-atual" type="password" class="campo" autocomplete="current-password" required>

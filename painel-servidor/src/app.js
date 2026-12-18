@@ -207,6 +207,10 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       cliente: a?.cliente || '',
       numero: canal?.numero || a?.numero || '',
       janela: janelaDaConversa(c, agora),
+      // Fila "Precisa de humano": a equipe assumiu ("Eu respondo") ou o fluxo passou o cliente ao corretor.
+      precisa_humano: !c.agente_ativo || Boolean(c.humano_em),
+      // A última mensagem é do cliente e ninguém da equipe respondeu ainda.
+      esperando: (!c.agente_ativo || Boolean(c.humano_em)) && Boolean(c.ultima_entrada_em) && c.ultima_entrada_em >= (c.ultima_em || 0),
     };
   }
 
@@ -324,13 +328,21 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
     },
 
     // O fluxo do n8n conta o que fez: visita agendada, resumo enviado no WhatsApp, etc.
+    // Com contato_id (o psid no Messenger) ou conversa_id, visita e resumo põem a conversa na fila "Precisa de humano".
     'POST /api/n8n/evento': async ({ corpo }) => {
-      const conversa = corpo.conversa_id ? repo.conversaPorId(corpo.conversa_id) : null;
+      const canal = corpo.pagina_id ? meta.dadosDoCanal(String(corpo.pagina_id)) : null;
+      let conversa = corpo.conversa_id ? repo.conversaPorId(corpo.conversa_id) : null;
+      if (!conversa && canal && corpo.contato_id) conversa = repo.acharConversa({ canal: canal.tipo, pagina_id: corpo.pagina_id, contato_id: String(corpo.contato_id).slice(0, 128) });
       const agente_id = corpo.agente_id || conversa?.agente_id || meta.agenteDoCanal(corpo.pagina_id);
       if (!agente_id || !agentes.has(agente_id)) throw new ErroHttp(400, 'Diga de qual agente é o evento (agente_id, pagina_id ou conversa_id).');
       const tipo = ['visita', 'resumo', 'erro', 'outro'].includes(corpo.tipo) ? corpo.tipo : 'outro';
-      evento({ agente_id, tipo, nivel: tipo === 'erro' ? 'erro' : 'info', conversa_id: conversa?.id || null, texto: texto(corpo.texto, 'texto', { max: 600 }) });
-      return { ok: true };
+      const mensagem = texto(corpo.texto, 'texto', { max: 600 });
+      if (conversa && (tipo === 'visita' || tipo === 'resumo')) {
+        repo.marcarHumano(conversa.id);
+        avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      }
+      evento({ agente_id, tipo, nivel: tipo === 'erro' ? 'erro' : 'info', conversa_id: conversa?.id || null, texto: mensagem });
+      return { ok: true, conversa_id: conversa?.id || null };
     },
 
     // O fluxo de posts do n8n conta o que publicou (ou o erro). Aparece em Posts e em Eventos.
@@ -625,7 +637,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
         texto: textoChamado,
       });
       const chamado = repo.chamado(id);
-      avisar('chamado', { agente_id: agente.id, id });
+      avisar('chamado', { agente_id: agente.id, id, novo: true, urgente: Boolean(chamado.urgente), por: lado(usuario), assunto: chamado.assunto });
       evento({ agente_id: agente.id, tipo: 'chamado', chamado_id: id, nivel: chamado.urgente ? 'aviso' : 'info', texto: `${usuario.nome} abriu o chamado "${chamado.assunto}"${chamado.urgente ? ' (urgente)' : ''}.` });
       if (lado(usuario) === 'cliente') avisarEquipe('novo', chamado, textoChamado, usuario.nome);
       return chamadoCompleto(chamado, usuario);
@@ -642,7 +654,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       const t = texto(corpo.texto, 'mensagem', { max: 5000 });
       repo.responderChamado({ chamado_id: c.id, usuario_id: usuario.id, lado: lado(usuario), texto: t });
       repo.marcarChamadoLido(c.id, lado(usuario));
-      avisar('chamado', { agente_id: c.agente_id, id: c.id });
+      avisar('chamado', { agente_id: c.agente_id, id: c.id, urgente: Boolean(c.urgente), por: lado(usuario), assunto: c.assunto });
       if (lado(usuario) === 'cliente') avisarEquipe('resposta', repo.chamado(c.id), t, usuario.nome);
       return { ok: true };
     },

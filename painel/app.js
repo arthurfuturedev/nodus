@@ -16,7 +16,11 @@ const estado = {
   aba: 'conversas',
   filtroAgente: '',
   filtroCanal: '',
+  filtroFila: '',
   busca: '',
+  totalNaoLidas: 0,
+  chamadosNovos: 0,
+  reconectando: false,
   conversas: [],
   atual: null,
   detalhe: null,
@@ -74,7 +78,9 @@ async function api(caminho, { metodo = 'GET', corpo } = {}) {
       body: corpo ? JSON.stringify(corpo) : undefined,
     });
   } catch {
-    throw new Error('Não consegui falar com o servidor do painel. Confira a internet ou se o servidor está no ar.');
+    const erro = new Error('Não consegui falar com o servidor do painel. Confira a internet ou se o servidor está no ar.');
+    erro.rede = true;
+    throw erro;
   }
   const dados = await r.json().catch(() => ({}));
   if (r.status === 401 && caminho !== '/api/entrar') {
@@ -161,6 +167,10 @@ const identTexto = ({ numero, cliente, nome }) => [fone(numero), cliente || nome
 function mostrarEntrar() {
   pararEventos();
   estado.usuario = null;
+  estado.totalNaoLidas = 0;
+  estado.chamadosNovos = 0;
+  atualizarTitulo();
+  mostrarReconectando(false);
   $('#app').hidden = true;
   $('#entrar').hidden = false;
   $('#form-entrar').hidden = !SERVIDOR_LIGADO;
@@ -211,8 +221,130 @@ $('#abrir-conta').addEventListener('click', () => {
   $('#conta-nodus').hidden = true;
   $('#senha-erro').textContent = '';
   $('#form-senha').reset();
+  desenharAvisosConta();
   $('#dialogo-conta').showModal();
 });
+
+// ---------- Avisos: som e notificação do navegador ----------
+const CHAVE_AVISOS = 'nodus_painel_avisos';
+const CHAVE_AVISOS_PERGUNTADO = 'nodus_painel_avisos_perguntado';
+const temNotificacao = 'Notification' in window;
+let somCtx = null;
+
+function lerLocal(chave) {
+  try {
+    return localStorage.getItem(chave);
+  } catch {
+    return null;
+  }
+}
+function gravarLocal(chave, valor) {
+  try {
+    localStorage.setItem(chave, valor);
+  } catch {
+    /* modo privado sem armazenamento: vale só nesta visita */
+  }
+}
+const avisosLigados = () => lerLocal(CHAVE_AVISOS) !== '0';
+
+// O navegador só deixa tocar som depois de um clique ou tecla na página.
+function prepararSom() {
+  if (somCtx || !window.AudioContext) return;
+  try {
+    somCtx = new AudioContext();
+  } catch {
+    somCtx = null;
+  }
+}
+document.addEventListener('pointerdown', prepararSom, { capture: true });
+document.addEventListener('keydown', prepararSom, { capture: true });
+
+function tocarSom(urgente = false) {
+  if (!somCtx) return;
+  if (somCtx.state === 'suspended') somCtx.resume().catch(() => {});
+  const inicio = somCtx.currentTime + 0.02;
+  (urgente ? [880, 660, 880] : [660, 880]).forEach((freq, i) => {
+    const osc = somCtx.createOscillator();
+    const ganho = somCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    const t = inicio + i * 0.16;
+    ganho.gain.setValueAtTime(0.0001, t);
+    ganho.gain.exponentialRampToValueAtTime(0.2, t + 0.02);
+    ganho.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    osc.connect(ganho).connect(somCtx.destination);
+    osc.start(t);
+    osc.stop(t + 0.15);
+  });
+}
+
+function notificacaoDoSistema(titulo, texto, hash) {
+  if (!temNotificacao || Notification.permission !== 'granted') return false;
+  try {
+    const n = new Notification(titulo, { body: texto || '', tag: hash || titulo });
+    n.onclick = () => {
+      window.focus();
+      if (hash) location.hash = hash;
+      n.close();
+    };
+    return true;
+  } catch {
+    return false; // no celular o Chrome só notifica por service worker
+  }
+}
+
+// Som sempre; notificação do sistema se o painel estiver em outra aba ou minimizado; senão, o aviso na própria tela.
+function alertar({ titulo, texto, hash, urgente = false, linha }) {
+  if (!avisosLigados()) return;
+  tocarSom(urgente);
+  if (document.hidden && notificacaoDoSistema(titulo, texto, hash)) return;
+  aviso(linha || `${titulo}${texto ? `: ${texto}` : ''}`, hash ? { acao: { rotulo: 'Abrir', fn: () => (location.hash = hash) } } : {});
+}
+
+async function pedirPermissaoDeAvisos() {
+  prepararSom();
+  gravarLocal(CHAVE_AVISOS_PERGUNTADO, '1');
+  if (temNotificacao && Notification.permission === 'default') {
+    try {
+      await Notification.requestPermission();
+    } catch {
+      /* navegador antigo */
+    }
+  }
+  desenharAvisosConta();
+}
+
+function desenharAvisosConta() {
+  $('#avisos-ligados').checked = avisosLigados();
+  const permissao = temNotificacao ? Notification.permission : 'sem';
+  $('#avisos-permitir').hidden = permissao !== 'default';
+  $('#avisos-estado').textContent = {
+    granted: 'Notificações permitidas. Elas aparecem quando o painel está em outra aba ou minimizado.',
+    denied: 'As notificações estão bloqueadas neste navegador. Para liberar, clique no cadeado ao lado do endereço. O som continua.',
+    default: 'Para ser avisado com o painel em outra aba, permita as notificações.',
+    sem: 'Este navegador não mostra notificações. O som continua.',
+  }[permissao];
+}
+
+$('#avisos-ligados').addEventListener('change', (e) => {
+  gravarLocal(CHAVE_AVISOS, e.target.checked ? '1' : '0');
+  if (e.target.checked) pedirPermissaoDeAvisos();
+});
+$('#avisos-permitir').addEventListener('click', pedirPermissaoDeAvisos);
+$('#avisos-testar').addEventListener('click', () => {
+  prepararSom();
+  tocarSom();
+  if (!notificacaoDoSistema('Teste do Painel Nodus', 'É assim que o painel avisa.', '')) aviso('Teste de aviso: é assim que o painel avisa.');
+});
+
+// Pergunta uma vez por navegador, num aviso com botão (o navegador só mostra o pedido depois de um clique).
+function oferecerAvisos() {
+  if (estado.demo || !temNotificacao || Notification.permission !== 'default' || !avisosLigados() || lerLocal(CHAVE_AVISOS_PERGUNTADO)) return;
+  setTimeout(() => {
+    aviso('Quer ser avisado com som e notificação quando um cliente for passado para a equipe?', { acao: { rotulo: 'Ativar avisos', fn: pedirPermissaoDeAvisos } });
+    gravarLocal(CHAVE_AVISOS_PERGUNTADO, '1');
+  }, 1500);
+}
 document.querySelectorAll('[data-fechar]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
 
 $('#form-senha').addEventListener('submit', async (e) => {
@@ -304,7 +436,8 @@ $('#busca').addEventListener('input', (e) => {
   }, 250);
 });
 
-async function carregarConversas() {
+// silencioso: recarga de fundo (evento em tempo real). Sem rede, quem avisa é o "Reconectando…", e a lista volta quando a conexão voltar.
+async function carregarConversas({ silencioso = false } = {}) {
   const q = new URLSearchParams();
   if (estado.filtroAgente) q.set('agente_id', estado.filtroAgente);
   if (estado.filtroCanal) q.set('pagina_id', estado.filtroCanal);
@@ -312,27 +445,50 @@ async function carregarConversas() {
   try {
     estado.conversas = await api(`/api/conversas?${q}`);
   } catch (e) {
+    if (silencioso && e.rede) return;
     return aviso(e.message, { erro: true });
   }
   desenharLista();
 }
 
+// Fila "Precisa de humano": a equipe assumiu ("Eu respondo") ou o agente passou o cliente para a equipe (visita, resumo).
+const precisaHumano = (c) => c.precisa_humano ?? !c.agente_ativo;
+
+function tagDaFila(c) {
+  if (c.esperando) return '<span class="tag-fila tag-esperando">Esperando resposta</span>';
+  if (c.agente_ativo && precisaHumano(c)) return '<span class="tag-fila tag-humano">Passado para a equipe</span>';
+  return '';
+}
+
 function desenharLista() {
   const lista = $('#lista-conversas');
   const variosAgentes = estado.agentes.length > 1 && !estado.filtroAgente;
-  if (!estado.conversas.length) {
-    lista.innerHTML = `<li class="lista-vazia">${estado.busca ? 'Nada encontrado com essa busca.' : 'Nenhuma conversa ainda. Assim que um cliente mandar mensagem, ela aparece aqui.'}</li>`;
+  const naFila = estado.conversas.filter(precisaHumano);
+  const visiveis = estado.filtroFila === 'humano' ? naFila : estado.filtroFila === 'ia' ? estado.conversas.filter((c) => !precisaHumano(c)) : estado.conversas;
+  $('#num-humano').hidden = !naFila.length;
+  $('#num-humano').textContent = String(naFila.length);
+  if (!visiveis.length) {
+    const vazio = estado.busca
+      ? 'Nada encontrado com essa busca.'
+      : estado.filtroFila === 'humano'
+        ? 'Nenhuma conversa precisa de humano agora.'
+        : estado.filtroFila === 'ia'
+          ? 'Nenhuma conversa com a IA agora.'
+          : 'Nenhuma conversa ainda. Assim que um cliente mandar mensagem, ela aparece aqui.';
+    lista.innerHTML = `<li class="lista-vazia">${vazio}</li>`;
   } else {
-    lista.innerHTML = estado.conversas
+    lista.innerHTML = visiveis
       .map((c) => {
         const onde = [variosAgentes ? c.agente_nome : '', c.pagina_nome].filter(Boolean).join(', ');
+        const comIa = c.agente_ativo && !precisaHumano(c);
+        const dica = comIa ? `${c.agente_nome} respondendo` : c.agente_ativo ? `${c.agente_nome} passou para a equipe` : 'Equipe atendendo';
         return `<li><button type="button" class="item-conversa${c.nao_lidas ? ' nao-lida' : ''}" data-id="${c.id}" aria-current="${c.id === estado.atual}">
           ${variosAgentes ? ident(c) : ''}
-          <span class="item-nome"><span class="ponto ${c.agente_ativo ? 'ponto-telles' : 'ponto-voce'}" title="${c.agente_ativo ? `${esc(c.agente_nome)} respondendo` : 'Equipe atendendo'}"></span>${esc(nomeDe(c))}</span>
+          <span class="item-nome"><span class="ponto ${comIa ? 'ponto-telles' : 'ponto-voce'}" title="${esc(dica)}"></span>${esc(nomeDe(c))}</span>
           <span class="item-hora">${esc(horaCurta(c.ultima_em))}</span>
           <span class="item-previa">${esc(c.ultima_msg || '')}</span>
           <span class="item-lado">${c.nao_lidas ? `<span class="badge" aria-label="${c.nao_lidas} não lidas">${c.nao_lidas}</span>` : ''}</span>
-          <span class="item-pagina">${esc(onde)}</span>
+          <span class="item-pagina">${tagDaFila(c)}${esc(onde)}</span>
         </button></li>`;
       })
       .join('');
@@ -340,7 +496,23 @@ function desenharLista() {
   const total = estado.conversas.reduce((s, c) => s + (c.id === estado.atual ? 0 : c.nao_lidas), 0);
   $('#contador').hidden = !total;
   $('#contador').textContent = total > 99 ? '99+' : String(total);
+  estado.totalNaoLidas = total;
+  atualizarTitulo();
 }
+
+// Contador no título da aba: mensagens não lidas e chamados novos. Ex.: "(2) Painel Nodus".
+function atualizarTitulo() {
+  const n = estado.totalNaoLidas + estado.chamadosNovos;
+  document.title = n ? `(${n > 99 ? '99+' : n}) Painel Nodus` : 'Painel Nodus';
+}
+
+$('#filtro-fila').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fila]');
+  if (!b) return;
+  estado.filtroFila = b.dataset.fila;
+  document.querySelectorAll('#filtro-fila .pilula').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  desenharLista();
+});
 
 $('#lista-conversas').addEventListener('click', (e) => {
   const b = e.target.closest('.item-conversa');
@@ -354,6 +526,7 @@ async function abrirConversa(id, { manterRolagem = false } = {}) {
   try {
     dados = await api(`/api/conversas/${id}`);
   } catch (e) {
+    if (manterRolagem && e.rede) return;
     return aviso(e.message, { erro: true });
   }
   if (estado.atual !== id) return;
@@ -625,6 +798,8 @@ async function atualizarContadorChamados() {
   const novos = todos.filter((c) => c.novo && c.id !== estado.chamadoAtual).length;
   $('#contador-chamados').hidden = !novos;
   $('#contador-chamados').textContent = String(novos);
+  estado.chamadosNovos = novos;
+  atualizarTitulo();
 }
 
 function desenharListaChamados() {
@@ -1283,6 +1458,7 @@ $('#acesso-nova-senha').addEventListener('click', async (e) => {
 
 // ---------- Tempo real ----------
 function pararEventos() {
+  clearTimeout(estado.reconexaoTimer);
   estado.eventos?.abort();
   estado.eventos = null;
 }
@@ -1293,8 +1469,23 @@ function tratarEvento(bloco) {
   const dados = JSON.parse(/^data: (.+)$/m.exec(bloco)?.[1] || '{}');
   if (evento === 'conversa') {
     clearTimeout(listaTimer);
-    listaTimer = setTimeout(carregarConversas, 150);
+    listaTimer = setTimeout(() => carregarConversas({ silencioso: true }), 150);
     if (dados.id && dados.id === estado.atual && estado.aba === 'conversas') abrirConversa(dados.id, { manterRolagem: true });
+  }
+  if (evento === 'evento' && (dados.tipo === 'visita' || dados.tipo === 'resumo')) {
+    const conversa = estado.conversas.find((c) => c.id === dados.conversa_id);
+    const quem = agente(dados.agente_id)?.nome;
+    const titulo = `${quem ? `${quem}: ` : ''}${dados.tipo === 'visita' ? 'visita agendada' : 'cliente passado para a equipe'}`;
+    alertar({
+      titulo,
+      texto: dados.texto || (conversa ? nomeDe(conversa) : ''),
+      // Na tela, o texto do fluxo já diz o que houve ("Visita agendada: Maria, sexta às 9h").
+      linha: dados.texto ? `${quem ? `${quem}: ` : ''}${dados.texto}` : titulo,
+      hash: dados.conversa_id ? `#conversas/${dados.conversa_id}` : '#eventos',
+    });
+  }
+  if (evento === 'chamado' && dados.urgente && dados.por === 'cliente' && nodus()) {
+    alertar({ titulo: dados.novo ? 'Chamado urgente' : 'Resposta em chamado urgente', texto: dados.assunto, hash: `#chamados/${dados.id}`, urgente: true });
   }
   if (evento === 'evento' && estado.aba === 'eventos') {
     clearTimeout(estado.eventosTimer);
@@ -1312,20 +1503,55 @@ function tratarEvento(bloco) {
   if (evento === 'catalogo' && estado.aba === 'posts' && dados.agente_id === estado.postsAgente) carregarCatalogo().catch(() => {});
 }
 
+function mostrarReconectando(sim) {
+  estado.reconectando = sim;
+  $('#reconectando').hidden = !sim;
+}
+
+// Voltou depois de uma queda: busca o que pode ter chegado enquanto estava fora.
+function recuperarDepoisDaQueda() {
+  carregarConversas({ silencioso: true });
+  atualizarContadorChamados();
+  if (estado.atual && estado.aba === 'conversas') abrirConversa(estado.atual, { manterRolagem: true });
+  if (estado.aba === 'eventos') carregarEventos();
+  if (estado.aba === 'chamados') carregarChamados();
+}
+
 // EventSource não manda o token, então o fluxo de eventos é lido com fetch.
+// O servidor manda um ping a cada 25 s: sem nada por 70 s, a conexão morreu calada (proxy, Wi-Fi, notebook que dormiu).
+const SILENCIO_MAXIMO = 70_000;
 async function conectarEventos() {
   if (estado.demo) return;
   pararEventos();
+  clearTimeout(estado.reconexaoTimer);
   const controle = new AbortController();
   estado.eventos = controle;
+  let ultimoDado = Date.now();
+  const vigia = setInterval(() => {
+    if (Date.now() - ultimoDado > SILENCIO_MAXIMO) {
+      controle.vencido = true;
+      controle.abort();
+    }
+  }, 10_000);
   try {
     const r = await fetch(`${API}/api/eventos`, { headers: { authorization: `Bearer ${estado.token}` }, signal: controle.signal });
-    if (r.status === 401) return;
+    if (r.status === 401) {
+      clearInterval(vigia);
+      mostrarReconectando(false);
+      return;
+    }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    ultimoDado = Date.now();
+    if (estado.reconectando) {
+      mostrarReconectando(false);
+      recuperarDepoisDaQueda();
+    }
     const leitor = r.body.pipeThrough(new TextDecoderStream()).getReader();
     let resto = '';
     for (;;) {
       const { value, done } = await leitor.read();
       if (done) break;
+      ultimoDado = Date.now();
       resto += value;
       let fim;
       while ((fim = resto.indexOf('\n\n')) >= 0) {
@@ -1335,10 +1561,21 @@ async function conectarEventos() {
       }
     }
   } catch {
-    if (controle.signal.aborted) return;
+    if (controle.signal.aborted && !controle.vencido) {
+      clearInterval(vigia);
+      return;
+    }
   }
-  if (estado.eventos === controle) setTimeout(conectarEventos, 4000);
+  clearInterval(vigia);
+  if (estado.eventos === controle) {
+    mostrarReconectando(true);
+    estado.reconexaoTimer = setTimeout(conectarEventos, 4000);
+  }
 }
+
+window.addEventListener('online', () => {
+  if (estado.reconectando && estado.token && !estado.demo) conectarEventos();
+});
 
 // ---------- Início ----------
 async function iniciarApp() {
@@ -1355,6 +1592,7 @@ async function iniciarApp() {
   atualizarContadorChamados();
   conectarEventos();
   irPara(location.hash);
+  oferecerAvisos();
 }
 
 (async () => {

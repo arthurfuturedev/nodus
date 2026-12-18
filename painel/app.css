@@ -387,3 +387,17 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .compor-info { color: var(--mudo); }
 .custos-clientes { margin-top: 16px; }
 .real-badge { font-size: 12px; color: var(--ok); }
+
+/* Fila "Precisa de humano", avisos e reconexão */
+.pilula-num { margin-left: 6px; font-weight: 700; color: var(--alerta); }
+.pilula[aria-pressed='true'] .pilula-num { color: var(--tinta); }
+.tag-fila { display: inline-block; font-size: 11px; line-height: 1.5; padding: 0 7px; margin-right: 6px; border-radius: 999px; border: 1px solid; vertical-align: 1px; }
+.tag-humano { color: var(--violeta); border-color: rgba(169, 156, 255, 0.4); }
+.tag-esperando { color: var(--alerta); border-color: rgba(242, 182, 90, 0.4); }
+.reconectando {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 60;
+  padding: 6px 14px; border-radius: 999px; font-size: 13px;
+  background: var(--painel2); color: var(--alerta); border: 1px solid rgba(242, 182, 90, 0.4);
+}
+.reconectando[hidden] { display: none; }
+.avisos-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }

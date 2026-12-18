@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS conversas (
   ultima_em INTEGER,
   ultima_entrada_em INTEGER,
   pausado_em INTEGER,
+  humano_em INTEGER,
   criado_em INTEGER NOT NULL,
   UNIQUE (canal, pagina_id, contato_id)
 );
@@ -177,6 +178,7 @@ export function abrirBanco(arquivo) {
   // Colunas novas em bancos antigos.
   const colunas = (tabela) => new Set(db.prepare(`PRAGMA table_info(${tabela})`).all().map((c) => c.name));
   if (!colunas('posts').has('foto')) db.exec('ALTER TABLE posts ADD COLUMN foto TEXT');
+  if (!colunas('conversas').has('humano_em')) db.exec('ALTER TABLE conversas ADD COLUMN humano_em INTEGER');
   return criarRepositorio(db);
 }
 
@@ -200,8 +202,10 @@ function criarRepositorio(db) {
     inserirMensagem: q('INSERT OR IGNORE INTO mensagens (conversa_id, autor, texto, mid, usuario_id, erro, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)'),
     aposCliente: q('UPDATE conversas SET ultima_msg = ?, ultima_em = ?, ultima_entrada_em = ?, nao_lidas = nao_lidas + 1 WHERE id = ?'),
     aposResposta: q('UPDATE conversas SET ultima_msg = ?, ultima_em = ? WHERE id = ?'),
-    pausarPelaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ? WHERE id = ?'),
-    definirAgente: q('UPDATE conversas SET agente_ativo = ?, pausado_em = CASE WHEN ? = 1 THEN NULL ELSE ? END WHERE id = ?'),
+    // Resposta da equipe ou "Eu respondo": a conversa fica com a equipe e sai o aviso de "passado ao corretor".
+    pausarPelaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?, humano_em = NULL WHERE id = ?'),
+    definirAgente: q('UPDATE conversas SET agente_ativo = ?, pausado_em = CASE WHEN ? = 1 THEN NULL ELSE ? END, humano_em = NULL WHERE id = ?'),
+    marcarHumano: q('UPDATE conversas SET humano_em = ? WHERE id = ?'),
     marcarLida: q('UPDATE conversas SET nao_lidas = 0 WHERE id = ?'),
     mensagens: q(`SELECT m.*, u.nome AS usuario_nome FROM (
         SELECT * FROM mensagens WHERE conversa_id = ? ORDER BY criado_em DESC, id DESC LIMIT ?
@@ -280,6 +284,17 @@ function criarRepositorio(db) {
     },
 
     conversaPorId(id) {
+      return lerConversa(sql.conversaPorId.get(Number(id)));
+    },
+
+    /** Só acha, não cria. */
+    acharConversa({ canal, pagina_id, contato_id }) {
+      return lerConversa(sql.acharConversa.get(canal, String(pagina_id), String(contato_id)));
+    },
+
+    /** O fluxo passou o cliente para um humano (visita, resumo para o corretor). */
+    marcarHumano(id, agora = Date.now()) {
+      sql.marcarHumano.run(agora, Number(id));
       return lerConversa(sql.conversaPorId.get(Number(id)));
     },
 
