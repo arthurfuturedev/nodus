@@ -44,10 +44,12 @@
 
   let proximoId = 1;
   const conversas = [];
-  function conversa(agente_id, pagina_id, canal, contato_nome, msgs, { agenteAtivo = true, naoLidas = 0, passadoEm = null, telefone = null, resumo = null, notas = [], pessoas = [] } = {}) {
+  function conversa(agente_id, pagina_id, canal, contato_nome, msgs, { agenteAtivo = true, naoLidas = 0, passadoEm = null, telefone = null, resumo = null, notas = [], pessoas = [], lead = null } = {}) {
     const c = {
       id: proximoId++, agente_id, pagina_id, canal, contato_id: `c${proximoId}`, contato_nome, agente_ativo: agenteAtivo, nao_lidas: naoLidas, humano_em: passadoEm,
       telefone, resumo, resumo_por: resumo ? 'agente' : null, resumo_em: resumo ? passadoEm || agora - hora : null, pessoas, mensagens: [],
+      lead_temperatura: lead?.[0] || null, lead_motivo: lead?.[1] || null, lead_orcamento: lead?.[2] || null, lead_interesse: lead?.[3] || null,
+      lead_manual: Boolean(lead?.[4]), lead_em: lead ? agora - 5 * min : null,
       notas: notas.map(([texto, quando, usuario_nome, usuario_id]) => ({ id: proximoId++, texto, criado_em: agora + quando, usuario_nome, usuario_id })),
     };
     for (const [autor, texto, quando, usuario_nome, anexos] of msgs) c.mensagens.push({ id: proximoId++, autor, texto, criado_em: agora + quando, usuario_nome: usuario_nome || null, anexos: anexos || null });
@@ -66,7 +68,10 @@
     ] }],
     ['agente', 'Somando a renda dos dois, vocês entram numa faixa boa, com taxa bem menor que a do financiamento comum. Pra simular certinho preciso só da idade de vocês e se algum tem FGTS.', -39 * min],
     ['cliente', 'Tenho 31 e ele 34. Os dois têm FGTS', -6 * min],
-  ], { naoLidas: 1 });
+  ], {
+    naoLidas: 1,
+    lead: ['QUENTE', 'Renda somada compatível, os dois têm FGTS', 'Renda familiar ~R$ 8 mil; FGTS dos dois', 'Casa 2 quartos até R$ 300 mil, MCMV'],
+  });
   conversa('bia', 'p1', 'messenger', 'Diego Martins', [
     ['cliente', 'Vocês aceitam carro como parte do pagamento no apartamento do Centro?', -3 * hora],
     ['agente', 'Oi, Diego! Vou confirmar com o corretor e já te retorno.', -3 * hora + min],
@@ -76,6 +81,7 @@
     agenteAtivo: false, naoLidas: 1, telefone: '(11) 98123-4567', resumo: 'Apartamento do Centro, quer dar uma Hilux 2019 como parte do pagamento.',
     notas: [['Proprietário aceita carro até R$ 150 mil. Pedir fotos da Hilux.', -100 * min, 'Rafael', 2]],
     pessoas: [{ id: 2, nome: 'Rafael', digitando: true }],
+    lead: ['MORNO', 'Quer dar carro na troca, ainda avaliando', 'Carro de até R$ 150 mil como parte', 'Apartamento no Centro'],
   });
   conversa('bia', 'p2', 'messenger', 'Carla Souza', [
     ['cliente', 'Gostei do sobrado com área gourmet. Dá pra ver na sexta?', -75 * min],
@@ -86,11 +92,12 @@
     passadoEm: agora - 69 * min,
     resumo: 'Visita marcada: sexta às 9h no sobrado do Parque das Árvores (R$ 590 mil). Renda familiar ainda não informada.',
     notas: [['Liguei às 10h, caixa postal. Tentar de novo à tarde.', -40 * min, 'Você (demonstração)', 1]],
+    lead: ['QUENTE', 'Visita marcada para sexta', null, 'Sobrado com área gourmet, Parque das Árvores', true],
   });
   conversa('bia', 'p2', 'messenger', 'Patrícia Nunes', [
     ['cliente', 'Oi, tem terreno em condomínio fechado?', -26 * hora],
     ['agente', 'Oi, Patrícia! Tenho opções sim. Você procura em qual região da cidade?', -26 * hora + min],
-  ]);
+  ], { lead: ['FRIO', 'Só perguntou se tem terreno, não respondeu mais', null, 'Terreno em condomínio fechado'] });
   conversa('ana', 'w1', 'whatsapp', 'João Pedro', [
     ['cliente', 'Boa noite, ainda dá tempo de pedir?', -18 * min],
     ['agente', 'Boa noite, João! Dá sim, a cozinha fecha às 23h. O cardápio está aqui: saborda.serra/cardapio', -17 * min],
@@ -220,10 +227,11 @@
     const ultima = c.mensagens.at(-1);
     const a = agentes.find((x) => x.id === c.agente_id);
     const precisa_humano = !c.agente_ativo || Boolean(c.humano_em);
-    const { telefone, resumo: interesse, resumo_por, resumo_em, pessoas } = c;
+    const { telefone, resumo: interesse, resumo_por, resumo_em, pessoas, lead_temperatura, lead_motivo, lead_orcamento, lead_interesse, lead_manual, lead_em } = c;
     return {
       precisa_humano, esperando: Boolean(c.humano_em) || (!c.agente_ativo && ultima?.autor === 'cliente'), humano_em: c.humano_em,
       telefone, resumo: interesse, resumo_por, resumo_em, pessoas, notas: c.notas.length, criado_em: c.mensagens[0]?.criado_em,
+      lead_temperatura, lead_motivo, lead_orcamento, lead_interesse, lead_manual, lead_em,
       id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
   }
   function custos(agente_id) {
@@ -286,7 +294,7 @@
         .map(resumo)
         .sort((a, b) => b.ultima_em - a.ultima_em);
     }
-    const mConversa = /^\/api\/conversas\/(\d+)(\/responder|\/agente|\/notas|\/notas\/\d+\/apagar|\/contato|\/presenca)?$/.exec(p);
+    const mConversa = /^\/api\/conversas\/(\d+)(\/responder|\/agente|\/notas|\/notas\/\d+\/apagar|\/contato|\/presenca|\/lead)?$/.exec(p);
     if (mConversa) {
       const c = conversas.find((x) => x.id === Number(mConversa[1]));
       if (!c || !vejo(c.agente_id)) throw erro(404, 'Conversa não encontrada.');
@@ -296,6 +304,11 @@
         return { conversa: resumo(c), mensagens: c.mensagens, tem_mais: false, notas: c.notas, humanAgentAprovado: false, pausaHoras: 12 };
       }
       if (mConversa[2] === '/presenca') return { pessoas: c.pessoas };
+      if (mConversa[2] === '/lead') {
+        if (corpo.temperatura === null) Object.assign(c, { lead_manual: false, lead_em: null });
+        else Object.assign(c, { lead_temperatura: corpo.temperatura, lead_manual: true, lead_em: Date.now() });
+        return { conversa: resumo(c) };
+      }
       if (mConversa[2] === '/notas') {
         c.notas.push({ id: proximoId++, texto: String(corpo.texto).trim(), criado_em: Date.now(), usuario_nome: eu.nome, usuario_id: eu.id });
         return { notas: c.notas };

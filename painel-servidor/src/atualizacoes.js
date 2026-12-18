@@ -156,7 +156,7 @@ export function criarRegistroDeEventos({ repo, avisar }) {
         tipo: dados.tipo || null,
         nivel: dados.nivel || 'info',
         conversa_id: dados.conversa_id || null,
-        texto: dados.tipo === 'visita' || dados.tipo === 'resumo' ? String(dados.texto || '').slice(0, 200) : undefined,
+        texto: ['visita', 'resumo', 'lead'].includes(dados.tipo) ? String(dados.texto || '').slice(0, 200) : undefined,
       });
     } catch (e) {
       console.error(`[eventos] ${e.message}`);

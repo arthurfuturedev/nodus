@@ -257,3 +257,54 @@ test('imóveis mandados no carrossel do Messenger ficam na conversa, com foto e 
   // Sem texto e sem cards continua sendo erro de pedido.
   assert.equal((await pedir(I, '/api/n8n/resposta-enviada', { metodo: 'POST', corpo: { pagina_id: PAGINA, contato_id: 'c1' } })).status, 400);
 });
+
+test('lead: leitura automática, ajuste manual que a leitura respeita, e aviso só na primeira vez que fica quente', async () => {
+  const { conversa_id } = await novaConversa('l1', 'oi, quanto custa a casa?');
+  const ler = async () => (await pedir(B, `/api/conversas/${conversa_id}`, { quem: 'rafael' })).dados.conversa;
+  const lead = (corpo) => pedir(I, '/api/n8n/lead', { metodo: 'POST', corpo: { pagina_id: PAGINA, contato_id: 'l1', ...corpo } });
+  const eventosQuente = async () => (await pedir(B, '/api/atividade?agente_id=telles', { quem: 'rafael' })).dados.itens.filter((e) => e.conversa_id === conversa_id && e.tipo === 'lead');
+
+  assert.equal((await ler()).lead_temperatura, null); // sem leitura ainda: sem etiqueta, não "frio"
+  assert.equal((await lead({ temperatura: 'frio', motivo: 'Só perguntou o preço', orcamento: 'null', interesse: null })).status, 200);
+  let c = await ler();
+  assert.equal(c.lead_temperatura, 'FRIO');
+  assert.equal(c.lead_orcamento, null);
+
+  await lead({ temperatura: 'QUENTE', motivo: 'Renda compatível, quer visitar', orcamento: 'Renda R$ 9 mil', interesse: 'Casa 3 quartos até R$ 500 mil', telefone: '65 99999-1111' });
+  c = await ler();
+  assert.equal(c.lead_temperatura, 'QUENTE');
+  assert.equal(c.lead_interesse, 'Casa 3 quartos até R$ 500 mil');
+  assert.equal(c.telefone, '65 99999-1111');
+  assert.equal((await eventosQuente()).length, 1);
+  assert.match((await eventosQuente())[0].texto, /^Lead quente: .*Renda compatível/);
+
+  // Esfriou e esquentou de novo: não avisa outra vez.
+  await lead({ temperatura: 'MORNO', motivo: 'Vai pensar' });
+  await lead({ temperatura: 'QUENTE', motivo: 'Voltou decidido' });
+  assert.equal((await eventosQuente()).length, 1);
+
+  // A equipe marca como morno: a leitura não passa por cima, mas orçamento e interesse ainda atualizam.
+  const manual = await pedir(B, `/api/conversas/${conversa_id}/lead`, { metodo: 'POST', quem: 'rafael', corpo: { temperatura: 'MORNO' } });
+  assert.equal(manual.status, 200);
+  assert.equal(manual.dados.conversa.lead_manual, true);
+  const r = await lead({ temperatura: 'QUENTE', motivo: 'IA acha quente', orcamento: 'Entrada de R$ 50 mil' });
+  assert.equal(r.dados.temperatura, 'MORNO');
+  c = await ler();
+  assert.equal(c.lead_temperatura, 'MORNO');
+  assert.equal(c.lead_orcamento, 'Entrada de R$ 50 mil');
+  assert.notEqual(c.lead_motivo, 'IA acha quente');
+  const ajuste = (await pedir(B, '/api/atividade?agente_id=telles', { quem: 'rafael' })).dados.itens.find((e) => e.tipo === 'lead_ajuste' && e.conversa_id === conversa_id);
+  assert.match(ajuste.texto, /Rafael marcou .* como morno/);
+
+  // Volta ao automático: a próxima leitura vale.
+  await pedir(B, `/api/conversas/${conversa_id}/lead`, { metodo: 'POST', quem: 'rafael', corpo: { temperatura: null } });
+  await lead({ temperatura: 'FRIO', motivo: 'Desistiu por agora' });
+  c = await ler();
+  assert.equal(c.lead_temperatura, 'FRIO');
+  assert.equal(c.lead_manual, false);
+
+  // Validação e permissão.
+  assert.equal((await lead({ temperatura: 'FERVENDO' })).status, 400);
+  assert.equal((await pedir(B, `/api/conversas/${conversa_id}/lead`, { metodo: 'POST', quem: 'rafael', corpo: { temperatura: 'X' } })).status, 400);
+  assert.equal((await pedir(B, `/api/conversas/${conversa_id}/lead`, { metodo: 'POST', quem: 'ze', corpo: { temperatura: 'QUENTE' } })).status, 404);
+});

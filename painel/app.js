@@ -17,6 +17,7 @@ const estado = {
   filtroAgente: '',
   filtroCanal: '',
   filtroFila: '',
+  filtroTemp: '',
   busca: '',
   totalNaoLidas: 0,
   totalEsperando: 0,
@@ -664,13 +665,29 @@ function quemNaLista(c) {
   return ` <span class="item-quem">· ${esc(juntarNomes(outros.map((p) => primeiroNome(p.nome))))} ${digitando ? 'digitando' : 'vendo'}</span>`;
 }
 
+// Temperatura do lead (leitura automática ou ajuste da equipe).
+const ROTULO_TEMP = { QUENTE: 'Quente', MORNO: 'Morno', FRIO: 'Frio' };
+const tagTemp = (c) =>
+  c.lead_temperatura && ROTULO_TEMP[c.lead_temperatura]
+    ? `<span class="temp temp-${c.lead_temperatura.toLowerCase()}" title="${esc(c.lead_motivo || '')}">${ROTULO_TEMP[c.lead_temperatura]}</span>`
+    : '';
+// Quente e ainda sem ninguém da equipe atendendo.
+const quenteSemAtendimento = (c) => c.lead_temperatura === 'QUENTE' && (c.agente_ativo || c.esperando);
+
 function desenharLista() {
   const lista = $('#lista-conversas');
   const variosAgentes = estado.agentes.length > 1 && !estado.filtroAgente;
   const naFila = estado.conversas.filter(precisaHumano);
-  const visiveis = estado.filtroFila === 'humano' ? naFila : estado.filtroFila === 'ia' ? estado.conversas.filter((c) => !precisaHumano(c)) : estado.conversas;
+  let visiveis = estado.filtroFila === 'humano' ? naFila : estado.filtroFila === 'ia' ? estado.conversas.filter((c) => !precisaHumano(c)) : estado.conversas;
+  if (estado.filtroTemp) visiveis = visiveis.filter((c) => c.lead_temperatura === estado.filtroTemp);
   $('#num-humano').hidden = !naFila.length;
   $('#num-humano').textContent = String(naFila.length);
+  for (const t of Object.keys(ROTULO_TEMP)) {
+    const n = estado.conversas.filter((c) => c.lead_temperatura === t).length;
+    const el = $(`[data-num-temp="${t}"]`);
+    el.hidden = !n;
+    el.textContent = String(n);
+  }
   if (!visiveis.length) {
     const vazio = estado.busca
       ? 'Nada encontrado com essa busca.'
@@ -678,7 +695,9 @@ function desenharLista() {
         ? 'Nenhuma conversa precisa de humano agora.'
         : estado.filtroFila === 'ia'
           ? 'Nenhuma conversa com a IA agora.'
-          : 'Nenhuma conversa ainda. Assim que um cliente mandar mensagem, ela aparece aqui.';
+          : estado.filtroTemp
+            ? `Nenhum lead ${ROTULO_TEMP[estado.filtroTemp].toLowerCase()} agora.`
+            : 'Nenhuma conversa ainda. Assim que um cliente mandar mensagem, ela aparece aqui.';
     lista.innerHTML = `<li class="lista-vazia">${vazio}</li>`;
   } else {
     lista.innerHTML = visiveis
@@ -686,9 +705,9 @@ function desenharLista() {
         const onde = [variosAgentes ? c.agente_nome : '', c.pagina_nome].filter(Boolean).join(', ');
         const comIa = c.agente_ativo && !precisaHumano(c);
         const dica = comIa ? `${c.agente_nome} respondendo` : c.agente_ativo ? `${c.agente_nome} passou para a equipe` : 'Equipe atendendo';
-        return `<li><button type="button" class="item-conversa${c.nao_lidas ? ' nao-lida' : ''}" data-id="${c.id}" aria-current="${c.id === estado.atual}">
+        return `<li><button type="button" class="item-conversa${c.nao_lidas ? ' nao-lida' : ''}${quenteSemAtendimento(c) ? ' item-quente' : ''}" data-id="${c.id}" aria-current="${c.id === estado.atual}">
           ${variosAgentes ? ident(c) : ''}
-          <span class="item-nome"><span class="ponto ${comIa ? 'ponto-telles' : 'ponto-voce'}" title="${esc(dica)}"></span>${esc(nomeDe(c))}</span>
+          <span class="item-nome"><span class="ponto ${comIa ? 'ponto-telles' : 'ponto-voce'}" title="${esc(dica)}"></span>${esc(nomeDe(c))}${tagTemp(c)}</span>
           <span class="item-hora">${esc(horaCurta(c.ultima_em))}</span>
           <span class="item-previa">${esc(c.ultima_msg || '')}</span>
           <span class="item-lado">${c.nao_lidas ? `<span class="badge" aria-label="${c.nao_lidas} não lidas">${c.nao_lidas}</span>` : ''}</span>
@@ -711,6 +730,14 @@ function atualizarTitulo() {
   const n = estado.totalEsperando;
   document.title = n ? `(${n > 99 ? '99+' : n}) Painel Nodus` : 'Painel Nodus';
 }
+
+$('#filtro-temp').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-temp]');
+  if (!b) return;
+  estado.filtroTemp = b.dataset.temp;
+  document.querySelectorAll('#filtro-temp .pilula').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  desenharLista();
+});
 
 $('#filtro-fila').addEventListener('click', (e) => {
   const b = e.target.closest('[data-fila]');
@@ -1125,7 +1152,7 @@ function desenharLado() {
     return;
   }
   const c = d.conversa;
-  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.humano_em, d.notas]);
+  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.humano_em, d.notas, c.lead_temperatura, c.lead_manual, c.lead_motivo, c.lead_orcamento, c.lead_interesse, c.lead_em]);
   if (lado.dataset.chave === chave && !lado.hidden) return;
   const mesma = lado.dataset.conversa === String(c.id);
   const guardado = mesma
@@ -1144,12 +1171,35 @@ function desenharLado() {
     : `Preenchido por ${c.agente_nome} quando passa o cliente para a equipe. A equipe também pode escrever.`;
   lado.innerHTML = `
     <header class="lado-topo"><h2>Cliente</h2><button type="button" class="botao botao-pequeno botao-fantasma" id="fechar-lado">Fechar</button></header>
+    <section class="lado-bloco lead-card" aria-labelledby="titulo-lead">
+      <h3 id="titulo-lead">Lead</h3>
+      <div class="temp-seletor" role="group" aria-label="Temperatura do lead">
+        ${Object.keys(ROTULO_TEMP)
+          .map((t) => `<button type="button" class="temp-opcao temp-${t.toLowerCase()}" data-temp="${t}" aria-pressed="${c.lead_temperatura === t}">${ROTULO_TEMP[t]}</button>`)
+          .join('')}
+      </div>
+      <p class="lead-origem">${
+        c.lead_manual
+          ? `Ajustado pela equipe. <button type="button" class="link-botao" data-temp-auto>Voltar ao automático</button>`
+          : c.lead_em
+            ? `Leitura automática em ${esc(dataHora(c.lead_em))}.`
+            : c.lead_temperatura
+              ? 'De volta ao automático: a próxima leitura atualiza a temperatura.'
+              : 'Ainda sem leitura automática. A equipe pode marcar com 1 clique.'
+      }</p>
+      ${c.lead_motivo ? `<p class="lead-motivo">${esc(c.lead_motivo)}</p>` : ''}
+      <dl class="lado-fato">
+        <dt>Renda ou orçamento</dt><dd>${esc(c.lead_orcamento || '—')}</dd>
+        <dt>Procura</dt><dd>${esc(c.lead_interesse || '—')}</dd>
+      </dl>
+    </section>
     <form class="lado-bloco" id="form-contato">
       <h3>Dados</h3>
       <label for="lado-nome">Nome</label>
       <input id="lado-nome" class="campo" maxlength="120" value="${esc(c.contato_nome || '')}" placeholder="${esc(nomeDe(c))}" autocomplete="off">
       <label for="lado-telefone">Telefone</label>
       <input id="lado-telefone" class="campo" type="tel" maxlength="30" value="${esc(c.telefone || '')}" placeholder="Ainda não informado" autocomplete="off">
+      ${c.telefone ? `<div class="tel-acoes"><button type="button" class="botao botao-pequeno botao-fantasma" data-copiar-tel>Copiar</button>${linkWhatsapp(c.telefone) ? `<a class="botao botao-pequeno botao-fantasma" href="${esc(linkWhatsapp(c.telefone))}" target="_blank" rel="noopener noreferrer">Abrir no WhatsApp</a>` : ''}</div>` : ''}
       <label for="lado-resumo">Resumo do interesse</label>
       <textarea id="lado-resumo" class="campo" rows="4" maxlength="1500" placeholder="O que procura, orçamento, prazo">${esc(c.resumo || '')}</textarea>
       <span class="lado-origem">${esc(origem)}</span>
@@ -1182,6 +1232,13 @@ function desenharLado() {
     $('#nota-texto').value = guardado.nota || '';
     if (guardado.foco) $(`#${guardado.foco}`)?.focus({ preventScroll: true });
   }
+}
+
+// wa.me precisa do número com DDI. Número brasileiro sem DDI (10 ou 11 dígitos) ganha o 55.
+function linkWhatsapp(telefone) {
+  let n = String(telefone || '').replace(/\D/g, '');
+  if (n.length === 10 || n.length === 11) n = `55${n}`;
+  return n.length >= 12 && n.length <= 15 ? `https://wa.me/${n}` : '';
 }
 
 function alternarLado(abrir = !estado.ladoAberto) {
@@ -1235,6 +1292,29 @@ $('#lado').addEventListener('submit', async (e) => {
 });
 $('#lado').addEventListener('click', async (e) => {
   if (e.target.id === 'fechar-lado') return alternarLado(false);
+  const temp = e.target.closest('[data-temp], [data-temp-auto]');
+  if (temp && estado.detalhe) {
+    const id = estado.detalhe.conversa.id;
+    const valor = temp.hasAttribute('data-temp-auto') ? null : temp.dataset.temp;
+    if (valor && estado.detalhe.conversa.lead_temperatura === valor && estado.detalhe.conversa.lead_manual) return;
+    await comBotao(temp, async () => {
+      const r = await api(`/api/conversas/${id}/lead`, { metodo: 'POST', corpo: { temperatura: valor } });
+      if (estado.detalhe?.conversa.id === id) estado.detalhe.conversa = { ...estado.detalhe.conversa, ...r.conversa };
+      desenharLado();
+      carregarConversas({ silencioso: true });
+    });
+    return;
+  }
+  if (e.target.closest('[data-copiar-tel]')) {
+    const t = estado.detalhe?.conversa.telefone || '';
+    try {
+      await navigator.clipboard.writeText(t);
+      aviso('Telefone copiado.');
+    } catch {
+      aviso(`Telefone: ${t}`);
+    }
+    return;
+  }
   const b = e.target.closest('[data-nota]');
   if (!b || !confirm('Apagar esta nota?')) return;
   const id = estado.detalhe.conversa.id;
@@ -2072,6 +2152,16 @@ function tratarEvento(bloco) {
       // Na tela, o texto do fluxo já diz o que houve ("Visita agendada: Maria, sexta às 9h").
       linha: dados.texto ? `${quem ? `${quem}: ` : ''}${dados.texto}` : titulo,
       hash: dados.conversa_id ? `#conversas/${dados.conversa_id}` : '#eventos',
+    });
+  }
+  if (evento === 'evento' && dados.tipo === 'lead') {
+    const quem = agente(dados.agente_id)?.nome;
+    alertar({
+      titulo: `${quem ? `${quem}: ` : ''}lead quente`,
+      texto: String(dados.texto || '').replace(/^Lead quente:\s*/, ''),
+      linha: dados.texto || 'Lead quente',
+      hash: dados.conversa_id ? `#conversas/${dados.conversa_id}` : '#eventos',
+      urgente: true,
     });
   }
   if (evento === 'chamado' && dados.urgente && dados.por === 'cliente' && nodus()) {

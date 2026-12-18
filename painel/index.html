@@ -96,6 +96,12 @@
             <button type="button" class="pilula" data-fila="ia" aria-pressed="false">Com a IA</button>
             <button type="button" class="pilula" data-fila="humano" aria-pressed="false">Precisa de humano<b class="pilula-num" id="num-humano" hidden></b></button>
           </div>
+          <div class="pilulas" id="filtro-temp" aria-label="Temperatura do lead">
+            <button type="button" class="pilula" data-temp="" aria-pressed="true">Todos</button>
+            <button type="button" class="pilula" data-temp="QUENTE" aria-pressed="false"><span class="temp-ponto temp-quente" aria-hidden="true"></span>Quentes<b class="pilula-num" data-num-temp="QUENTE" hidden></b></button>
+            <button type="button" class="pilula" data-temp="MORNO" aria-pressed="false"><span class="temp-ponto temp-morno" aria-hidden="true"></span>Mornos<b class="pilula-num" data-num-temp="MORNO" hidden></b></button>
+            <button type="button" class="pilula" data-temp="FRIO" aria-pressed="false"><span class="temp-ponto temp-frio" aria-hidden="true"></span>Frios<b class="pilula-num" data-num-temp="FRIO" hidden></b></button>
+          </div>
         </header>
         <ul id="lista-conversas" class="lista-itens"></ul>
       </aside>
@@ -349,7 +355,7 @@
       <p id="conta-quem"></p>
       <p class="pequeno mudo" id="conta-nodus" hidden>Painel feito pela Nodus.</p>
       <h3 class="subtitulo">Avisos neste navegador</h3>
-      <label class="marcar"><input type="checkbox" id="avisos-ligados"> Som e notificação quando um cliente é passado para a equipe ou chega chamado urgente</label>
+      <label class="marcar"><input type="checkbox" id="avisos-ligados"> Som e notificação quando um lead fica quente, quando um cliente é passado para a equipe ou chega chamado urgente</label>
       <p class="pequeno mudo" id="avisos-estado"></p>
       <div class="avisos-acoes">
         <button type="button" class="botao botao-pequeno" id="avisos-permitir" hidden>Permitir notificações</button>

@@ -25,6 +25,13 @@ CREATE TABLE IF NOT EXISTS conversas (
   resumo TEXT,
   resumo_por TEXT,
   resumo_em INTEGER,
+  lead_temperatura TEXT,
+  lead_motivo TEXT,
+  lead_orcamento TEXT,
+  lead_interesse TEXT,
+  lead_manual INTEGER NOT NULL DEFAULT 0,
+  lead_em INTEGER,
+  lead_quente_em INTEGER,
   criado_em INTEGER NOT NULL,
   UNIQUE (canal, pagina_id, contato_id)
 );
@@ -215,7 +222,11 @@ export function abrirBanco(arquivo) {
   if (!colunas('posts').has('foto')) db.exec('ALTER TABLE posts ADD COLUMN foto TEXT');
   if (!colunas('mensagens').has('anexos')) db.exec('ALTER TABLE mensagens ADD COLUMN anexos TEXT');
   const colunasConversa = colunas('conversas');
-  for (const [nome, tipo] of [['humano_em', 'INTEGER'], ['telefone', 'TEXT'], ['resumo', 'TEXT'], ['resumo_por', 'TEXT'], ['resumo_em', 'INTEGER']]) {
+  for (const [nome, tipo] of [
+    ['humano_em', 'INTEGER'], ['telefone', 'TEXT'], ['resumo', 'TEXT'], ['resumo_por', 'TEXT'], ['resumo_em', 'INTEGER'],
+    ['lead_temperatura', 'TEXT'], ['lead_motivo', 'TEXT'], ['lead_orcamento', 'TEXT'], ['lead_interesse', 'TEXT'],
+    ['lead_manual', 'INTEGER NOT NULL DEFAULT 0'], ['lead_em', 'INTEGER'], ['lead_quente_em', 'INTEGER'],
+  ]) {
     if (!colunasConversa.has(nome)) db.exec(`ALTER TABLE conversas ADD COLUMN ${nome} ${tipo}`);
   }
   return criarRepositorio(db);
@@ -423,6 +434,37 @@ function criarRepositorio(db) {
       if (contato_nome && !atual.contato_nome) sql.nomearConversa.run(contato_nome, Number(id));
       if (telefone && !atual.telefone) db.prepare('UPDATE conversas SET telefone = ? WHERE id = ?').run(telefone, Number(id));
       if (resumo && atual.resumo_por !== 'equipe') db.prepare("UPDATE conversas SET resumo = ?, resumo_por = 'agente', resumo_em = ? WHERE id = ?").run(resumo, agora, Number(id));
+      return lerConversa(sql.conversaPorId.get(Number(id)));
+    },
+
+    // ---------- Classificação do lead (Quente, Morno, Frio) ----------
+    /**
+     * Leitura automática. Se alguém da equipe ajustou a temperatura à mão, ela fica; orçamento e interesse
+     * só são trocados quando vêm preenchidos. Devolve virouQuente na primeira vez que o lead fica quente.
+     */
+    leadDoFluxo(id, { temperatura, motivo, orcamento, interesse }, agora = Date.now()) {
+      const atual = sql.conversaPorId.get(Number(id));
+      if (!atual) return null;
+      const manual = Boolean(atual.lead_manual);
+      const nova = manual || !temperatura ? atual.lead_temperatura : temperatura;
+      const virouQuente = nova === 'QUENTE' && !atual.lead_quente_em;
+      db.prepare(
+        `UPDATE conversas SET lead_temperatura = ?, lead_motivo = ?, lead_orcamento = COALESCE(?, lead_orcamento),
+           lead_interesse = COALESCE(?, lead_interesse), lead_em = ?, lead_quente_em = CASE WHEN ? THEN ? ELSE lead_quente_em END WHERE id = ?`,
+      ).run(nova, manual ? atual.lead_motivo : v(motivo), v(orcamento), v(interesse), agora, virouQuente ? 1 : 0, agora, Number(id));
+      return { conversa: lerConversa(sql.conversaPorId.get(Number(id))), virouQuente, antes: atual.lead_temperatura };
+    },
+
+    /** Ajuste da equipe com 1 clique. temperatura null devolve a classificação à leitura automática. */
+    leadManual(id, temperatura, agora = Date.now()) {
+      if (temperatura === null) {
+        // Sem data de leitura até a próxima: a tela mostra que quem decide agora é a leitura automática.
+        db.prepare('UPDATE conversas SET lead_manual = 0, lead_em = NULL WHERE id = ?').run(Number(id));
+      } else {
+        db.prepare('UPDATE conversas SET lead_temperatura = ?, lead_manual = 1, lead_em = ?, lead_quente_em = CASE WHEN ? = \'QUENTE\' THEN COALESCE(lead_quente_em, ?) ELSE lead_quente_em END WHERE id = ?').run(
+          temperatura, agora, temperatura, agora, Number(id),
+        );
+      }
       return lerConversa(sql.conversaPorId.get(Number(id)));
     },
 

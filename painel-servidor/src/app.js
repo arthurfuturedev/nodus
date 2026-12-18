@@ -118,6 +118,13 @@ function normalizarCards(lista) {
 }
 const textoDosCards = (cards) => `Mandou ${cards.length === 1 ? '1 imóvel' : `${cards.length} imóveis`}: ${cards.map((c) => [c.titulo, c.subtitulo].filter(Boolean).join(' — ')).join('; ')}`.slice(0, 2000);
 
+// Temperatura do lead.
+const ROTULO_TEMPERATURA = { QUENTE: 'quente', MORNO: 'morno', FRIO: 'frio' };
+const temperaturaValida = (t) => {
+  const s = String(t ?? '').trim().toUpperCase();
+  return ROTULO_TEMPERATURA[s] ? s : undefined;
+};
+
 // Telefone vindo do fluxo: só se parecer telefone.
 const telefoneDoFluxo = (t) => {
   const s = String(t ?? '').trim().slice(0, 30);
@@ -282,6 +289,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       janela: janelaDaConversa(c, agora),
       // No WhatsApp o id do contato é o telefone.
       telefone: c.telefone || (c.canal === 'whatsapp' ? c.contato_id : null),
+      lead_manual: Boolean(c.lead_manual),
       // Fila "Precisa de humano": a equipe assumiu ("Eu respondo") ou o fluxo passou o cliente ao corretor.
       precisa_humano: !c.agente_ativo || Boolean(c.humano_em),
       // Aguardando resposta humana: passado para a equipe e ninguém respondeu, ou a equipe assumiu e o cliente escreveu por último.
@@ -452,6 +460,28 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       return { ok: true, conversa_id: conversa?.id || null };
     },
 
+    // Leitura do lead (Quente, Morno, Frio). Vem de um passo separado do fluxo, que lê a conversa com o Haiku;
+    // a resposta do agente ao cliente não muda. Veja n8n/classificar-lead.md.
+    'POST /api/n8n/lead': async ({ corpo }) => {
+      const canal = corpo.pagina_id ? meta.dadosDoCanal(String(corpo.pagina_id)) : null;
+      let conversa = corpo.conversa_id ? repo.conversaPorId(corpo.conversa_id) : null;
+      if (!conversa && canal && corpo.contato_id) conversa = repo.acharConversa({ canal: canal.tipo, pagina_id: corpo.pagina_id, contato_id: String(corpo.contato_id).slice(0, 128) });
+      if (!conversa) throw new ErroHttp(404, 'Conversa não encontrada (mande conversa_id, ou pagina_id e contato_id).');
+      const temperatura = temperaturaValida(corpo.temperatura);
+      if (!temperatura) throw new ErroHttp(400, 'Temperatura deve ser QUENTE, MORNO ou FRIO.');
+      const campo = (k, max) => {
+        const t = texto(corpo[k], k, { max, obrigatorio: false });
+        return t && !/^(null|-|n\/?a|nenhum)$/i.test(t) ? t : null;
+      };
+      const r = repo.leadDoFluxo(conversa.id, { temperatura, motivo: campo('motivo', 160), orcamento: campo('orcamento', 120), interesse: campo('interesse', 300) });
+      repo.dadosDoFluxo(conversa.id, { telefone: telefoneDoFluxo(corpo.telefone) });
+      avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      if (r.virouQuente) {
+        evento({ agente_id: conversa.agente_id, tipo: 'lead', nivel: 'info', conversa_id: conversa.id, texto: `Lead quente: ${nomeDoContato(conversa)}${r.conversa.lead_motivo ? ` (${r.conversa.lead_motivo})` : ''}.` });
+      }
+      return { ok: true, conversa_id: conversa.id, temperatura: r.conversa.lead_temperatura, manual: Boolean(r.conversa.lead_manual), virou_quente: r.virouQuente };
+    },
+
     // O fluxo descobriu dados do cliente (nome, telefone, resumo do interesse): vão para o painel lateral.
     'POST /api/n8n/contato': async ({ corpo }) => {
       const canal = corpo.pagina_id ? meta.dadosDoCanal(String(corpo.pagina_id)) : null;
@@ -577,6 +607,19 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       const telefone = campo('telefone', 30);
       if (telefone && !/^[\d\s()+.-]{8,30}$/.test(telefone)) throw new ErroHttp(400, 'Telefone com caracteres estranhos. Use só números, espaço, parênteses, + e -.');
       const atualizada = repo.atualizarContato(c.id, { contato_nome: campo('contato_nome', 120), telefone, resumo: campo('resumo', 1500) });
+      avisar('conversa', { agente_id: c.agente_id, id: c.id });
+      return { conversa: conversaCompleta(atualizada) };
+    },
+
+    // A equipe ajusta a temperatura do lead com 1 clique (ou devolve à leitura automática com null).
+    'POST /api/conversas/:id/lead': async ({ usuario, params, corpo }) => {
+      const c = exigirConversa(usuario, params.id);
+      const temperatura = corpo.temperatura === null ? null : temperaturaValida(corpo.temperatura);
+      if (temperatura === undefined) throw new ErroHttp(400, 'Temperatura deve ser QUENTE, MORNO, FRIO ou null (automático).');
+      const atualizada = repo.leadManual(c.id, temperatura);
+      if (temperatura && temperatura !== c.lead_temperatura) {
+        evento({ agente_id: c.agente_id, tipo: 'lead_ajuste', conversa_id: c.id, texto: `${usuario.nome} marcou ${nomeDoContato(c)} como ${ROTULO_TEMPERATURA[temperatura]}.` });
+      }
       avisar('conversa', { agente_id: c.agente_id, id: c.id });
       return { conversa: conversaCompleta(atualizada) };
     },

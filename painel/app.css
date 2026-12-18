@@ -16,6 +16,8 @@
   --sinal: #62d6e3;
   --sinal-texto: #62d6e3;
   --sinal-tinta: #06222a;
+  --quente: #f7966b;
+  --frio: #8dbff5;
   --violeta: #a99cff;
   --ok: #4ade95;
   --alerta: #f2b65a;
@@ -511,3 +513,26 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
 .msg-card b { padding: 2px 10px 0; font-size: 14px; font-weight: 600; }
 .msg-card span:not(.msg-card-sem-foto) { padding: 0 10px; font-size: 12px; color: var(--mudo); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .msg-card em { padding: 2px 10px 0; font-style: normal; font-size: 12px; color: var(--sinal-texto); align-self: end; }
+
+/* Temperatura do lead */
+.temp { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; vertical-align: 2px; border: 1px solid; }
+.temp.temp-quente { color: var(--quente); border-color: rgba(247, 150, 107, 0.45); background: rgba(247, 150, 107, 0.1); }
+.temp.temp-morno { color: var(--alerta); border-color: rgba(242, 182, 90, 0.4); background: rgba(242, 182, 90, 0.08); }
+.temp.temp-frio { color: var(--frio); border-color: rgba(141, 191, 245, 0.35); background: rgba(141, 191, 245, 0.07); }
+.temp-ponto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.temp-ponto.temp-quente { background: var(--quente); }
+.temp-ponto.temp-morno { background: var(--alerta); }
+.temp-ponto.temp-frio { background: var(--frio); }
+.item-conversa.item-quente { box-shadow: inset 3px 0 0 var(--quente); }
+.lead-card { background: linear-gradient(180deg, rgba(247, 150, 107, 0.05), transparent 70%); }
+.temp-seletor { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.temp-opcao { padding: 8px 6px; border-radius: 9px; border: 1px solid var(--linha-forte); background: var(--painel2); color: var(--mudo); font: 600 13px/1 var(--sans); cursor: pointer; }
+.temp-opcao:hover { color: var(--texto); }
+.temp-opcao:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px; }
+.temp-opcao.temp-quente[aria-pressed='true'] { color: #1a0f0a; background: var(--quente); border-color: var(--quente); }
+.temp-opcao.temp-morno[aria-pressed='true'] { color: #1a140a; background: var(--alerta); border-color: var(--alerta); }
+.temp-opcao.temp-frio[aria-pressed='true'] { color: #0b1220; background: var(--frio); border-color: var(--frio); }
+.lead-motivo { font-size: 14px; color: var(--texto); }
+.lead-origem { font-size: 12px; color: var(--mudo); }
+.link-botao { border: 0; background: none; padding: 0; color: var(--sinal-texto); font: inherit; cursor: pointer; text-decoration: underline; }
+.tel-acoes { display: flex; gap: 6px; margin-top: -2px; }
