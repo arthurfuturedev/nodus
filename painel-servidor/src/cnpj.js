@@ -61,14 +61,23 @@ function telefone(t) {
 export async function buscarCnpj(cnpj, fetchImpl = fetch) {
   const c = limparCnpj(cnpj);
   if (!cnpjValido(c)) throw Object.assign(new Error('CNPJ inválido: confira os números.'), { status: 400 });
+  // A BrasilAPI recusa (429) quem chega sem User-Agent próprio; a Minha Receita tem os mesmos campos e serve de reserva.
+  const fontes = [`https://brasilapi.com.br/api/cnpj/v1/${c}`, `https://minhareceita.org/${c}`];
   let r;
-  try {
-    r = await fetchImpl(`https://brasilapi.com.br/api/cnpj/v1/${c}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-  } catch (e) {
-    throw Object.assign(new Error(`Não consegui consultar o CNPJ agora (${e.cause?.code || e.name}). Preencha à mão ou tente de novo.`), { externo: true });
+  let falha = '';
+  for (const url of fontes) {
+    try {
+      r = await fetchImpl(url, { headers: { accept: 'application/json', 'user-agent': 'PainelNodus/1.0 (cadastro de clientes)' }, signal: AbortSignal.timeout(8000) });
+    } catch (e) {
+      falha = e.cause?.code || e.name;
+      r = null;
+      continue;
+    }
+    if (r.ok || r.status === 404 || r.status === 400) break;
+    falha = String(r.status);
   }
-  if (r.status === 404) throw Object.assign(new Error('Não achei esse CNPJ na Receita.'), { status: 404 });
-  if (!r.ok) throw Object.assign(new Error(`A consulta do CNPJ falhou (${r.status}). Preencha à mão ou tente de novo.`), { externo: true });
+  if (r?.status === 404 || r?.status === 400) throw Object.assign(new Error('Não achei esse CNPJ na Receita.'), { status: 404 });
+  if (!r?.ok) throw Object.assign(new Error(`A consulta do CNPJ falhou (${falha}). Preencha à mão ou tente de novo.`), { externo: true });
   const d = await r.json();
   const rua = [d.descricao_tipo_de_logradouro, d.logradouro].filter(Boolean).join(' ');
   const cep = limparCnpj(d.cep);

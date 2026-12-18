@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Instala ou atualiza o Painel Nodus na VPS, ao lado do n8n. Rode na VPS, como root:
 #   curl -fsSL https://raw.githubusercontent.com/arthurfuturedev/nodus/main/painel-servidor/instalar.sh | bash
-# Rodar de novo atualiza o código e mantém .env, agentes.json, contas e conversas.
+# Rodar de novo atualiza o código e mantém .env, contas, empresas, agentes e conversas (ficam no banco).
 set -euo pipefail
 # Tudo dentro de { } para o bash ler o script inteiro antes de rodar: no "curl | bash",
 # um comando que lê a entrada (como docker compose exec) comeria o resto do script.
@@ -35,9 +35,10 @@ if [ ! -f .env ]; then
   echo "Criei o .env com uma chave nova para o n8n."
 fi
 if [ ! -f agentes.json ]; then
-  # Começa com os posts desligados: só ligam depois que os tokens de verdade estiverem no arquivo.
-  sed 's/"ativo": true/"ativo": false/' agentes.exemplo.json > agentes.json
-  echo "Criei o agentes.json a partir do exemplo. Falta pôr os ids e tokens de verdade."
+  # Instalação nova: lista vazia. Empresas e agentes são cadastrados no painel (aba Empresas).
+  # O arquivo existe só porque o docker-compose o monta; ele é copiado para o banco uma única vez.
+  echo '[]' > agentes.json
+  echo "Criei um agentes.json vazio. Cadastre empresas e agentes no painel, aba Empresas."
 fi
 
 # O painel roda como o usuário node (uid 1000) dentro do contêiner: só ele e o root leem os tokens.
@@ -131,7 +132,7 @@ n8n na mesma VPS: chame http://painel-nodus:3001/api/n8n/... (sem chave, só a r
 n8n em outro lugar: ${URL:-http://127.0.0.1:3210}/api/n8n/... com o cabeçalho x-api-key: ${CHAVE}
 
 Falta:
-1. Pôr os ids e tokens de verdade em $PASTA/painel-servidor/agentes.json e rodar: docker compose restart
+1. Cadastrar empresas, agentes e acessos no painel, aba Empresas (só os donos veem)
 2. No GitHub, trocar api: '' por api: '${URL:-https://endereço-do-painel}' em painel/config.js
 3. Encaixar os ganchos no fluxo do n8n (painel-servidor/n8n/ganchos-para-fluxo-que-ja-funciona.json)
 

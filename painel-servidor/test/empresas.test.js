@@ -184,6 +184,21 @@ test('cnpj: busca na BrasilAPI e sugere segmento', async () => {
   await assert.rejects(buscarCnpj('57484350000198', async () => new Response('{}', { status: 404 })), /não achei/i);
 });
 
+test('cnpj: manda User-Agent e, se a BrasilAPI recusar (429), tenta a Minha Receita', async () => {
+  const pedidos = [];
+  const fetchFalso = async (url, init) => {
+    pedidos.push({ url: String(url), ua: init?.headers?.['user-agent'] });
+    if (/brasilapi/.test(String(url))) return new Response('{"message":"Too Many Requests"}', { status: 429 });
+    return new Response(JSON.stringify({ razao_social: 'EDNA TELLES IMOBILIARIA LTDA', nome_fantasia: 'EDNA TELLES IMOBILIARIA', cnae_fiscal: 6822600, municipio: 'TANGARA DA SERRA', uf: 'MT' }), { status: 200 });
+  };
+  const d = await buscarCnpj('57484350000198', fetchFalso);
+  assert.equal(d.razao_social, 'EDNA TELLES IMOBILIARIA LTDA');
+  assert.equal(d.segmento, 'imobiliaria');
+  assert.equal(pedidos.length, 2);
+  assert.match(pedidos[1].url, /^https:\/\/minhareceita\.org\/57484350000198$/);
+  assert.ok(pedidos.every((p) => p.ua && !/^node$/i.test(p.ua)), 'sem User-Agent próprio a BrasilAPI responde 429');
+});
+
 // ---------- Rotas (HTTP) ----------
 describe('rotas de empresas', () => {
   const config = {
