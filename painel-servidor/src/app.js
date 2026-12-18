@@ -105,6 +105,7 @@ export function janelaDaConversa(conversa, agora = Date.now()) {
 
 const agentePublico = (a, temToken = () => false) => ({
   id: a.id,
+  empresa_id: a.empresa_id || null,
   nome: a.nome,
   cliente: a.cliente,
   numero: a.numero,
@@ -365,6 +366,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       ultimo_acesso: acessos.reduce((m, u) => Math.max(m, u.ultimo_acesso || 0), 0) || null,
       mensalidade: lista.reduce((n, a) => n + a.assinatura, 0),
       mes: mesDaEmpresa(lista),
+      fila: repo.filaDosAgentes(lista.map((a) => a.id)),
       implantacao: { feitos: passos.filter((p) => p.feito).length, total: passos.length },
     };
   }
@@ -537,7 +539,15 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     if (!sessao) return null;
     const u = repo.usuarioPorId(sessao.usuario_id);
     if (!u || acessoEncerrado(u)) return null;
-    return { ...usuarioPublico(u), agentes: agentesDe(u), tokenHash: hashToken(token) };
+    let lista = agentesDe(u);
+    let empresa_id = u.papel === 'cliente' ? u.empresa_id || null : null;
+    // A equipe Nodus trabalha "dentro" de uma empresa mandando o cabeçalho x-empresa: só os agentes dela.
+    const escopo = String(req.headers['x-empresa'] || '').trim().slice(0, 60);
+    if (escopo && u.papel === 'nodus') {
+      empresa_id = escopo;
+      lista = lista.filter((id) => agentes.get(id)?.empresa_id === escopo);
+    }
+    return { ...usuarioPublico(u), agentes: lista, empresa_id, tokenHash: hashToken(token) };
   }
 
   function conversaCompleta(c, agora = Date.now()) {
@@ -808,7 +818,14 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
 
   // ---------- Rotas do painel (Authorization: Bearer) ----------
   const painel = {
-    'GET /api/eu': async ({ usuario }) => ({ usuario: usuarioPublico(usuario), agentes: usuario.agentes.map((id) => agentePublico(agentes.get(id), temToken)) }),
+    'GET /api/eu': async ({ usuario }) => {
+      const e = usuario.empresa_id ? repo.empresa(usuario.empresa_id) : null;
+      return {
+        usuario: usuarioPublico(usuario),
+        agentes: usuario.agentes.map((id) => agentePublico(agentes.get(id), temToken)),
+        empresa: e ? { id: e.id, nome: e.nome, segmento: e.segmento, tem_logo: Boolean(e.logo), atualizado_em: e.atualizado_em } : null,
+      };
+    },
 
     'POST /api/sair': async ({ usuario }) => {
       repo.apagarSessao(usuario.tokenHash);
@@ -1290,7 +1307,8 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     },
 
     'GET /api/empresas/:id/logo': async ({ usuario, params }) => {
-      exigirDono(usuario);
+      // O cliente vê a logo da própria empresa (no topo do painel dele); o resto é só dos donos.
+      if (!(usuario.papel === 'cliente' && usuario.empresa_id === params.id)) exigirDono(usuario);
       const e = exigirEmpresa(params.id);
       if (!e.logo) throw new ErroHttp(404, 'Esta empresa ainda não tem logo.');
       const caminho = path.join(pastaDaEmpresa(e.id), path.basename(e.logo));
@@ -1465,7 +1483,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     if (permitida) {
       res.setHeader('access-control-allow-origin', origem);
       res.setHeader('vary', 'Origin');
-      res.setHeader('access-control-allow-headers', 'authorization, content-type');
+      res.setHeader('access-control-allow-headers', 'authorization, content-type, x-empresa');
       res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
       res.setHeader('access-control-max-age', '600');
     }

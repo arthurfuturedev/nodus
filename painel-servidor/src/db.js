@@ -904,6 +904,18 @@ function criarRepositorio(db) {
       sql.darAgente.run(Number(usuario_id), String(agente_id));
     },
 
+    /** Fila de uma empresa: conversas esperando a equipe e leads quentes ainda sem atendimento humano. */
+    filaDosAgentes(ids) {
+      if (!ids.length) return { esperando: 0, quentes: 0 };
+      const esperando = `(humano_em IS NOT NULL OR (agente_ativo = 0 AND ultima_entrada_em IS NOT NULL AND ultima_entrada_em >= COALESCE(ultima_em, 0)))`;
+      const r = db
+        .prepare(`SELECT SUM(CASE WHEN ${esperando} THEN 1 ELSE 0 END) AS esperando,
+            SUM(CASE WHEN lead_temperatura = 'QUENTE' AND (agente_ativo = 1 OR ${esperando}) THEN 1 ELSE 0 END) AS quentes
+          FROM conversas WHERE agente_id IN (${ids.map(() => '?').join(',')})`)
+        .get(...ids);
+      return { esperando: r.esperando || 0, quentes: r.quentes || 0 };
+    },
+
     contarConversasDosAgentes(ids) {
       if (!ids.length) return 0;
       return db.prepare(`SELECT COUNT(*) AS n FROM conversas WHERE agente_id IN (${ids.map(() => '?').join(',')})`).get(...ids).n;

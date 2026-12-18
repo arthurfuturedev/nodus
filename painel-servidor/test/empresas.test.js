@@ -234,6 +234,10 @@ describe('rotas de empresas', () => {
     const r = await fetch(B + caminho, { method: 'POST', headers: { authorization: `Bearer ${tokens[quem]}`, 'content-type': tipo }, body: bytes });
     return { status: r.status, dados: await r.json().catch(() => null) };
   }
+  async function pedirNa(empresa, caminho, quem) {
+    const r = await fetch(B + caminho, { headers: { authorization: `Bearer ${tokens[quem]}`, 'x-empresa': empresa } });
+    return { status: r.status, dados: await r.json().catch(() => null) };
+  }
   const baixar = (caminho, quem) => fetch(B + caminho, { headers: { authorization: `Bearer ${tokens[quem]}` } });
   const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
   const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('resto-do-png')]);
@@ -412,7 +416,7 @@ describe('rotas de empresas', () => {
     assert.ok(Buffer.from(await b.arrayBuffer()).equals(PNG));
     await subir('/api/empresas/edna-telles-imoveis/logo', PNG, 'arthur', 'image/png');
     assert.equal(fs.readdirSync(path.join(config.arquivosDir, 'edna-telles-imoveis')).filter((n) => n.startsWith('logo')).length, 1, 'a logo antiga é apagada');
-    assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'rafael')).status, 403);
+    assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'bia')).status, 403, 'equipe que não é dona não baixa');
     // Arquivo sumiu do disco (backup restaurado pela metade): 404, não erro do servidor.
     for (const n of fs.readdirSync(path.join(config.arquivosDir, 'edna-telles-imoveis'))) if (n.startsWith('logo')) fs.rmSync(path.join(config.arquivosDir, 'edna-telles-imoveis', n));
     assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'arthur')).status, 404);
@@ -431,5 +435,40 @@ describe('rotas de empresas', () => {
     assert.equal((await pedir(B, `/api/conversas/${conversa_id}/apagar`, { metodo: 'POST', quem: 'arthur' })).status, 200);
     assert.equal((await pedir(B, `/api/conversas/${conversa_id}`, { quem: 'arthur' })).status, 404);
     assert.equal(repo.conversaPorId(conversa_id), null);
+  });
+
+  test('escopo: com x-empresa o dono vê só os agentes e conversas daquela empresa; o cliente ignora o cabeçalho', async () => {
+    await mensagem('w1', 'c-ana');
+    await mensagem('p1', 'c-telles');
+    const tudo = await pedir(B, '/api/conversas', { quem: 'arthur' });
+    assert.ok(tudo.dados.some((c) => c.agente_id === 'ana') && tudo.dados.some((c) => c.agente_id === 'telles'));
+    const edna = await pedirNa('edna-telles-imoveis', '/api/conversas', 'arthur');
+    assert.ok(edna.dados.length > 0);
+    assert.ok(edna.dados.every((c) => c.agente_id !== 'ana'));
+    const eu = await pedirNa('edna-telles-imoveis', '/api/eu', 'arthur');
+    assert.deepEqual(eu.dados.agentes.map((a) => a.id).sort(), ['eliel', 'telles']);
+    assert.equal(eu.dados.empresa.id, 'edna-telles-imoveis');
+    assert.equal(eu.dados.agentes[0].empresa_id, 'edna-telles-imoveis');
+    assert.equal((await pedirNa('nao-existe', '/api/eu', 'arthur')).dados.agentes.length, 0);
+    const cliente = await pedirNa('sabor-da-serra', '/api/eu', 'rafael');
+    assert.ok(cliente.dados.agentes.every((a) => a.empresa_id === 'edna-telles-imoveis'), 'cliente não troca de empresa pelo cabeçalho');
+    assert.equal(cliente.dados.empresa.id, 'edna-telles-imoveis');
+  });
+
+  test('cliente vê a logo da própria empresa e não a de outra', async () => {
+    await subir('/api/empresas/edna-telles-imoveis/logo', PNG, 'arthur', 'image/png');
+    assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'rafael')).status, 200);
+    assert.equal((await baixar('/api/empresas/sabor-da-serra/logo', 'rafael')).status, 403);
+  });
+
+  test('visão geral: cada empresa diz quantas conversas esperam a equipe e quantos leads quentes', async () => {
+    const { conversa_id } = (await mensagem('p1', 'c-quente')).dados;
+    await pedir(I, '/api/n8n/lead', { metodo: 'POST', corpo: { conversa_id, temperatura: 'QUENTE', motivo: 'quer visitar' } });
+    await pedir(I, '/api/n8n/evento', { metodo: 'POST', corpo: { conversa_id, tipo: 'visita', texto: 'Visita marcada' } });
+    const lista = (await pedir(B, '/api/empresas', { quem: 'arthur' })).dados;
+    const edna = lista.find((e) => e.id === 'edna-telles-imoveis');
+    assert.ok(edna.fila.esperando >= 1);
+    assert.ok(edna.fila.quentes >= 1);
+    assert.equal(lista.find((e) => e.id === 'sabor-da-serra').fila.quentes, 0);
   });
 });
