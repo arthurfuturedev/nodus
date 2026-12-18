@@ -871,6 +871,15 @@ function criarRepositorio(db) {
       sql.definirEmpresaDoUsuario.run(empresa_id, Number(usuario_id));
     },
 
+    darAgente(usuario_id, agente_id) {
+      sql.darAgente.run(Number(usuario_id), String(agente_id));
+    },
+
+    contarConversasDosAgentes(ids) {
+      if (!ids.length) return 0;
+      return db.prepare(`SELECT COUNT(*) AS n FROM conversas WHERE agente_id IN (${ids.map(() => '?').join(',')})`).get(...ids).n;
+    },
+
     apagarSessoesDaEmpresa(empresa_id) {
       sql.apagarSessoesDaEmpresa.run(String(empresa_id));
     },

@@ -1,6 +1,9 @@
 // Área Empresas: cadastro de empresas, agentes no banco, acessos, documentos e logo. Só os donos da Nodus.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import http from 'node:http';
+import { after, before, describe, test } from 'node:test';
+import { criarApp } from '../src/app.js';
+import { criarRegistroDeEventos } from '../src/atualizacoes.js';
 import { hashSenha } from '../src/auth.js';
 import { abrirBanco } from '../src/db.js';
 import { buscarCnpj, cnpjValido, formatarCnpj, limparCnpj, segmentoDoCnae, SEGMENTOS } from '../src/cnpj.js';
@@ -176,4 +179,160 @@ test('cnpj: busca na BrasilAPI e sugere segmento', async () => {
   assert.equal(d.situacao, 'ATIVA');
   await assert.rejects(buscarCnpj('57484350000199', fetchFalso), /inválido/);
   await assert.rejects(buscarCnpj('57484350000198', async () => new Response('{}', { status: 404 })), /não achei/i);
+});
+
+// ---------- Rotas (HTTP) ----------
+describe('rotas de empresas', () => {
+  const config = {
+    n8nChave: 'chave-n8n-de-teste-com-24-chars',
+    anthropicAdminChave: '',
+    graphVersao: 'v26.0',
+    pausaHoras: 12,
+    origens: [],
+    custos: { dolar: 5.75, iof: 0.035, taxaCobranca: 0.0499, vps: 42.99 },
+    agentes: [],
+  };
+  const RECEITA = { razao_social: 'MADEIREIRA PINHEIRO LTDA', nome_fantasia: 'MADEIREIRA PINHEIRO', cnae_fiscal: 4744001, municipio: 'TANGARA DA SERRA', uf: 'MT' };
+  const fetchFalso = async (url) =>
+    /brasilapi/.test(String(url)) ? new Response(JSON.stringify(RECEITA), { status: 200 }) : new Response('{"error":{"message":"sem rede"}}', { status: 500 });
+  let repo, registro, app, externo, interno, B, I;
+  const tokens = {};
+
+  async function pedir(base, caminho, { metodo = 'GET', corpo, quem } = {}) {
+    const r = await fetch(base + caminho, {
+      method: metodo,
+      headers: { ...(corpo ? { 'content-type': 'application/json' } : {}), ...(quem ? { authorization: `Bearer ${tokens[quem]}` } : {}) },
+      body: corpo ? JSON.stringify(corpo) : undefined,
+    });
+    return { status: r.status, dados: await r.json().catch(() => null) };
+  }
+  const entrar = async (quem, email, senha) => {
+    const r = await pedir(B, '/api/entrar', { metodo: 'POST', corpo: { email, senha } });
+    tokens[quem] = r.dados?.token;
+    return r;
+  };
+  const mensagem = (pagina_id, contato_id) => pedir(I, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: { pagina_id, contato_id, texto: 'Oi' } });
+
+  before(async () => {
+    repo = abrirBanco(':memory:');
+    repo.criarUsuario({ nome: 'Arthur', email: 'arthur@nodus.com', senha_hash: hashSenha('senha-do-arthur'), papel: 'nodus', dono: true });
+    repo.criarUsuario({ nome: 'Bia', email: 'bia@nodus.com', senha_hash: hashSenha('senha-da-bia-1'), papel: 'nodus' });
+    repo.criarUsuario({ nome: 'Rafael', email: 'rafael@edna.com', senha_hash: hashSenha('senha-do-rafael'), papel: 'cliente', agentes: ['telles'] });
+    registro = criarRegistro({ repo });
+    registro.importarLista(LISTA);
+    const meta = criarMeta({ graphVersao: config.graphVersao, agentes: registro.lista(), fetchImpl: fetchFalso });
+    registro.aoMudar((lista) => meta.recarregar(lista));
+    let avisar = () => {};
+    const evento = criarRegistroDeEventos({ repo, avisar: (e, d) => avisar(e, d) });
+    app = criarApp({ config, repo, meta, registro, evento, fetchImpl: fetchFalso });
+    avisar = app.avisar;
+    externo = http.createServer((req, res) => app.lidar(req, res));
+    interno = http.createServer((req, res) => app.lidarInterno(req, res));
+    await new Promise((ok) => externo.listen(0, ok));
+    await new Promise((ok) => interno.listen(0, ok));
+    B = `http://127.0.0.1:${externo.address().port}`;
+    I = `http://127.0.0.1:${interno.address().port}`;
+    await entrar('arthur', 'arthur@nodus.com', 'senha-do-arthur');
+    await entrar('bia', 'bia@nodus.com', 'senha-da-bia-1');
+    await entrar('rafael', 'rafael@edna.com', 'senha-do-rafael');
+  });
+  after(() => {
+    app.fechar();
+    externo.close();
+    interno.close();
+  });
+
+  test('empresas: só donos', async () => {
+    assert.equal((await pedir(B, '/api/empresas', { quem: 'bia' })).status, 403);
+    assert.equal((await pedir(B, '/api/empresas', { quem: 'rafael' })).status, 403);
+    assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'rafael' })).status, 403);
+    assert.equal((await pedir(B, '/api/cnpj/57484350000198', { quem: 'bia' })).status, 403);
+    const r = await pedir(B, '/api/empresas', { quem: 'arthur' });
+    assert.equal(r.status, 200);
+    const edna = r.dados.find((e) => e.id === 'edna-telles-imoveis');
+    assert.equal(edna.mensalidade, 500);
+    assert.deepEqual(edna.agentes.map((a) => a.id), ['telles']);
+    assert.equal(edna.acessos, 1);
+    assert.equal(edna.segmento_nome, 'Imobiliária');
+    assert.equal(edna.implantacao.total, 6);
+  });
+
+  test('empresas: cria, recusa CNPJ inválido e repetido', async () => {
+    assert.equal((await pedir(B, '/api/empresas', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Madeireira Pinheiro', cnpj: '11.222.333/0001-82' } })).status, 400);
+    const r = await pedir(B, '/api/empresas', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Madeireira Pinheiro', cnpj: '11.222.333/0001-81', segmento: 'madeireira', uf: 'mt' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.dados.empresa.id, 'madeireira-pinheiro');
+    assert.equal(r.dados.empresa.status, 'implantacao');
+    assert.equal(r.dados.empresa.cnpj, '11222333000181');
+    assert.equal(r.dados.empresa.cnpj_formatado, '11.222.333/0001-81');
+    assert.equal(r.dados.empresa.uf, 'MT');
+    assert.equal((await pedir(B, '/api/empresas', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Outra', cnpj: '11222333000181' } })).status, 409);
+    const e = await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { cnpj: '57.484.350/0001-98', razao_social: 'EDNA TELLES IMOBILIARIA LTDA', responsavel: 'Edna Telles' } });
+    assert.equal(e.status, 200);
+    assert.equal(e.dados.implantacao.find((p) => p.chave === 'dados').feito, true);
+    assert.equal(e.dados.implantacao.find((p) => p.chave === 'acesso').feito, true);
+    const busca = await pedir(B, '/api/cnpj/11222333000181', { quem: 'arthur' });
+    assert.equal(busca.status, 200);
+    assert.equal(busca.dados.nome, 'Madeireira Pinheiro');
+    assert.equal(busca.dados.segmento, 'madeireira');
+  });
+
+  test('empresas: agente novo responde na hora e os acessos da empresa passam a vê-lo', async () => {
+    const r = await pedir(B, '/api/empresas/edna-telles-imoveis/agentes', {
+      metodo: 'POST',
+      quem: 'arthur',
+      corpo: { nome: 'Eliel', assinatura: 300, fluxo: 'https://n8n.exemplo.com/workflow/abc', canais: [{ tipo: 'messenger', id: 'p9', nome: 'Página do Eliel' }] },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.dados.agente.id, 'eliel');
+    const m = await mensagem('p9', 'c-eliel');
+    assert.equal(m.status, 200);
+    assert.equal(m.dados.agente_id, 'eliel');
+    const eu = await pedir(B, '/api/eu', { quem: 'rafael' });
+    assert.ok(eu.dados.agentes.some((a) => a.id === 'eliel'));
+    const repetido = await pedir(B, '/api/empresas/edna-telles-imoveis/agentes', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Outro', canais: [{ tipo: 'messenger', id: 'p9', nome: 'X' }] } });
+    assert.equal(repetido.status, 400);
+    assert.match(repetido.dados.erro, /p9/);
+    assert.equal((await pedir(B, '/api/agentes/eliel', { metodo: 'POST', quem: 'rafael', corpo: { nome: 'Hack' } })).status, 403);
+    const editado = await pedir(B, '/api/agentes/eliel', { metodo: 'POST', quem: 'arthur', corpo: { assinatura: 350 } });
+    assert.equal(editado.status, 200);
+    assert.equal(registro.get('eliel').assinatura, 350);
+    assert.equal(registro.get('eliel').nome, 'Eliel');
+  });
+
+  test('empresas: pausada não deixa o agente responder', async () => {
+    await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { status: 'pausada' } });
+    assert.equal((await mensagem('p1', 'c-pausa')).dados.agente_deve_responder, false);
+    await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { status: 'ativa' } });
+    assert.equal((await mensagem('p1', 'c-pausa')).dados.agente_deve_responder, true);
+    assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { status: 'qualquer' } })).status, 400);
+  });
+
+  test('empresas: arquivada derruba a sessão e bloqueia o login do cliente', async () => {
+    assert.equal((await pedir(B, '/api/eu', { quem: 'rafael' })).status, 200);
+    await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { status: 'arquivada' } });
+    assert.equal((await pedir(B, '/api/eu', { quem: 'rafael' })).status, 401);
+    const login = await entrar('rafael', 'rafael@edna.com', 'senha-do-rafael');
+    assert.equal(login.status, 403);
+    assert.match(login.dados.erro, /encerrado/);
+    await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { status: 'ativa' } });
+    assert.equal((await entrar('rafael', 'rafael@edna.com', 'senha-do-rafael')).status, 200);
+  });
+
+  test('empresas: token do canal não sai na ficha nem na lista', async () => {
+    const ficha = await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'arthur' });
+    assert.equal(ficha.status, 200);
+    assert.ok(!JSON.stringify(ficha.dados).includes('EAAtokendapagina'));
+    assert.equal(ficha.dados.agentes.find((a) => a.id === 'telles').canais[0].temToken, true);
+    assert.ok(!JSON.stringify((await pedir(B, '/api/empresas', { quem: 'arthur' })).dados).includes('EAAtokendapagina'));
+  });
+
+  test('acessos: acesso criado na empresa vê todos os agentes dela', async () => {
+    const r = await pedir(B, '/api/usuarios', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Edna', email: 'edna@edna.com', empresa_id: 'edna-telles-imoveis' } });
+    assert.equal(r.status, 200);
+    const u = repo.usuarioPorId(r.dados.id);
+    assert.equal(u.empresa_id, 'edna-telles-imoveis');
+    assert.deepEqual(repo.agentesDoUsuario(u.id).sort(), ['eliel', 'telles']);
+    assert.equal((await pedir(B, '/api/usuarios', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'X', email: 'x@x.com', empresa_id: 'nao-existe' } })).status, 404);
+  });
 });

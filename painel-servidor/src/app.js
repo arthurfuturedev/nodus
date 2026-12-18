@@ -5,9 +5,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chaveConfere, criarLimitador, DURACAO_CURTA, DURACAO_LONGA, hashSenha, hashToken, lerBearer, novoToken, senhaConfere, senhaProvisoria } from './auth.js';
 import { custoUsd, lerUso } from './claude.js';
+import { buscarCnpj, cnpjValido, formatarCnpj, limparCnpj, SEGMENTOS } from './cnpj.js';
 import { CAMPOS_CONHECIMENTO, camposAlterados, limparAtalho, limparConhecimento, textoDoConhecimento, tokensEstimados } from './conhecimento.js';
 import { resumoDoMes } from './custos.js';
 import { REGRAS } from './ranking.js';
+import { slug } from './registro.js';
 import { DIA } from './tempo.js';
 
 const TELAS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'painel');
@@ -133,6 +135,76 @@ const telefoneDoFluxo = (t) => {
 
 const usuarioPublico = (u) => ({ id: u.id, nome: u.nome, email: u.email, papel: u.papel, dono: !!u.dono });
 
+const SITUACOES = ['implantacao', 'ativa', 'pausada', 'arquivada'];
+// Empresa pausada ou arquivada: o agente para de responder (as mensagens continuam chegando).
+const empresaParada = (e) => e?.status === 'pausada' || e?.status === 'arquivada';
+
+/** Campos da empresa vindos da tela. Vazio vira null (apaga); o que não veio fica undefined (não muda). */
+function camposDaEmpresa(corpo, { criando }) {
+  const t = (k, max) => {
+    if (corpo[k] === undefined) return undefined;
+    const s = String(corpo[k] ?? '').trim().slice(0, max);
+    return s || null;
+  };
+  const c = {
+    nome: t('nome', 80),
+    razao_social: t('razao_social', 120),
+    responsavel: t('responsavel', 80),
+    telefone: t('telefone', 30),
+    email: t('email', 120),
+    endereco: t('endereco', 200),
+    cidade: t('cidade', 60),
+    uf: t('uf', 2)?.toUpperCase() ?? t('uf', 2),
+    cep: t('cep', 9),
+    observacoes: t('observacoes', 2000),
+  };
+  if (criando && !c.nome) throw new ErroHttp(400, 'Falta o nome da empresa.');
+  if (!criando && corpo.nome !== undefined && !c.nome) throw new ErroHttp(400, 'O nome da empresa não pode ficar vazio.');
+  if (c.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email)) throw new ErroHttp(400, 'E-mail da empresa inválido.');
+  if (c.uf && !/^[A-Z]{2}$/.test(c.uf)) throw new ErroHttp(400, 'UF são duas letras, como MT.');
+  if (corpo.cnpj !== undefined) {
+    const cnpj = limparCnpj(corpo.cnpj);
+    if (cnpj && !cnpjValido(cnpj)) throw new ErroHttp(400, 'CNPJ inválido: confira os números.');
+    c.cnpj = cnpj || null;
+  }
+  if (corpo.segmento !== undefined) c.segmento = Object.hasOwn(SEGMENTOS, corpo.segmento) ? corpo.segmento : 'outro';
+  if (corpo.status !== undefined) {
+    if (!SITUACOES.includes(corpo.status)) throw new ErroHttp(400, 'Situação inválida.');
+    c.status = corpo.status;
+  }
+  if (corpo.vencimento !== undefined) {
+    const d = corpo.vencimento === null || corpo.vencimento === '' ? null : Number(corpo.vencimento);
+    if (d !== null && !(Number.isInteger(d) && d >= 1 && d <= 31)) throw new ErroHttp(400, 'Vencimento é um dia do mês, de 1 a 31.');
+    c.vencimento = d;
+  }
+  return c;
+}
+
+/** Agente vindo da tela (sem token: token só pelo "Ligar Página"). */
+function camposDoAgente(corpo) {
+  const c = {};
+  if (corpo.nome !== undefined) c.nome = String(corpo.nome || '').trim().slice(0, 60);
+  if (corpo.numero !== undefined) c.numero = String(corpo.numero || '').replace(/\D/g, '').slice(0, 20);
+  if (corpo.assinatura !== undefined) {
+    const v = Number(corpo.assinatura || 0);
+    if (!Number.isFinite(v) || v < 0) throw new ErroHttp(400, 'Mensalidade inválida.');
+    c.assinatura = Math.round(v * 100) / 100;
+  }
+  if (corpo.fluxo !== undefined) c.fluxo = String(corpo.fluxo || '').trim();
+  if (corpo.conhecimento !== undefined) c.conhecimento = corpo.conhecimento === true;
+  if (corpo.canais !== undefined) {
+    if (!Array.isArray(corpo.canais) || corpo.canais.length > 20) throw new ErroHttp(400, 'Canais inválidos.');
+    c.canais = corpo.canais.map((x) => ({
+      tipo: x?.tipo,
+      id: String(x?.id ?? '').trim().slice(0, 64),
+      nome: String(x?.nome ?? '').trim().slice(0, 60),
+      numero: String(x?.numero ?? '').replace(/\D/g, '').slice(0, 20),
+      creci: String(x?.creci ?? '').trim().slice(0, 30),
+    }));
+  }
+  return c;
+}
+
 const CATEGORIAS = { problema: 'Problema no agente', alteracao: 'Pedido de alteração', duvida: 'Dúvida', financeiro: 'Financeiro' };
 const STATUS = ['aberto', 'andamento', 'resolvido'];
 
@@ -217,6 +289,95 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     if (usuario.papel !== 'nodus') throw new ErroHttp(403, 'Só a equipe Nodus pode ver isto.');
   }
 
+  function exigirDono(usuario) {
+    if (!usuario.dono) throw new ErroHttp(403, 'Só os donos da Nodus veem e mexem nas empresas.');
+  }
+
+  function exigirEmpresa(id) {
+    const e = repo.empresa(id);
+    if (!e) throw new ErroHttp(404, 'Empresa não encontrada.');
+    return e;
+  }
+
+  function exigirRegistro() {
+    if (!registro) throw new ErroHttp(503, 'O cadastro de agentes está desligado neste servidor.');
+    return registro;
+  }
+
+  const agentesDaEmpresa = (id) => [...agentes.values()].filter((a) => a.empresa_id === id);
+  const cambioAtual = () => atualizacoes?.cambio() || { dolar: config.custos.dolar, iof: config.custos.iof, fonte: 'valor fixo do .env', em: null };
+
+  const agenteDaFicha = (a) => ({
+    ...agentePublico(a, temToken),
+    assinatura: a.assinatura,
+    fluxo: a.fluxo || '',
+    canais: a.canais.map(({ id, nome, tipo, numero, creci }) => ({ id, nome, tipo, numero, creci, temToken: temToken(id) })),
+  });
+
+  function implantacao(e, lista, acessos) {
+    return [
+      { chave: 'dados', rotulo: 'Dados da empresa e CNPJ', feito: Boolean(e.cnpj && e.responsavel) },
+      { chave: 'agente', rotulo: 'Agente cadastrado', feito: lista.length > 0 },
+      { chave: 'fluxo', rotulo: 'Fluxo do n8n ligado', feito: lista.length > 0 && lista.every((a) => a.fluxo) },
+      { chave: 'pagina', rotulo: 'Canal com token no painel', feito: lista.some((a) => a.canais.some((c) => temToken(c.id))) },
+      { chave: 'acesso', rotulo: 'Acesso do cliente criado', feito: acessos.length > 0 },
+      { chave: 'conversa', rotulo: 'Primeira conversa recebida', feito: repo.contarConversasDosAgentes(lista.map((a) => a.id)) > 0 },
+    ];
+  }
+
+  const empresaBase = (e) => ({ ...e, logo: undefined, tem_logo: Boolean(e.logo), cnpj_formatado: e.cnpj ? formatarCnpj(e.cnpj) : '', segmento_nome: SEGMENTOS[e.segmento] || SEGMENTOS.outro });
+
+  function mesDaEmpresa(lista) {
+    if (!lista.length) return null;
+    const r = resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, cambio: cambioAtual(), custoReal: null });
+    return { ia: r.assinatura.ia, sobra: r.assinatura.sobra, conversas: r.conversas.quantidade };
+  }
+
+  function resumoDaEmpresa(e) {
+    const lista = agentesDaEmpresa(e.id);
+    const acessos = repo.usuariosDaEmpresa(e.id);
+    const passos = implantacao(e, lista, acessos);
+    return {
+      ...empresaBase(e),
+      agentes: lista.map((a) => ({ id: a.id, nome: a.nome })),
+      canais: lista.reduce((n, a) => n + a.canais.length, 0),
+      acessos: acessos.length,
+      ultimo_acesso: acessos.reduce((m, u) => Math.max(m, u.ultimo_acesso || 0), 0) || null,
+      mensalidade: lista.reduce((n, a) => n + a.assinatura, 0),
+      mes: mesDaEmpresa(lista),
+      implantacao: { feitos: passos.filter((p) => p.feito).length, total: passos.length },
+    };
+  }
+
+  function fichaDaEmpresa(e) {
+    const lista = agentesDaEmpresa(e.id);
+    const acessos = repo.usuariosDaEmpresa(e.id).map((u) => ({ ...u, agentes: repo.agentesDoUsuario(u.id) }));
+    return {
+      empresa: { ...empresaBase(e), mensalidade: lista.reduce((n, a) => n + a.assinatura, 0) },
+      agentes: lista.map(agenteDaFicha),
+      acessos,
+      documentos: repo.documentos(e.id),
+      implantacao: implantacao(e, lista, acessos),
+      mes: mesDaEmpresa(lista),
+    };
+  }
+
+  function idLivre(base, existe) {
+    let id = base;
+    for (let n = 2; existe(id); n++) id = `${base}-${n}`;
+    return id;
+  }
+
+  /** Grava o agente pelo registro; erro de validação (canal repetido, link do fluxo) vira 400. */
+  function gravarAgente(dados, empresa_id) {
+    try {
+      return exigirRegistro().salvarAgente(dados, empresa_id);
+    } catch (e) {
+      if (e instanceof ErroHttp) throw e;
+      throw new ErroHttp(400, e.message);
+    }
+  }
+
   // Contas de dono (Arthur e Keni): ninguém mexe pelo painel, nem outro dono. Só a própria pessoa troca a senha.
   function exigirPodeMexer(usuario, alvo, papelNovo) {
     if (alvo?.dono) throw new ErroHttp(403, 'Conta de dono da Nodus: só a própria pessoa troca a senha, em Conta. Nada mais muda por aqui.');
@@ -268,13 +429,15 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     return c;
   }
 
+  const acessoEncerrado = (u) => u.papel === 'cliente' && Boolean(u.empresa_id) && repo.empresa(u.empresa_id)?.status === 'arquivada';
+
   function usuarioDaSessao(req) {
     const token = lerBearer(req.headers.authorization);
     if (!token) return null;
     const sessao = repo.sessao(hashToken(token));
     if (!sessao) return null;
     const u = repo.usuarioPorId(sessao.usuario_id);
-    if (!u) return null;
+    if (!u || acessoEncerrado(u)) return null;
     return { ...usuarioPublico(u), agentes: agentesDe(u), tokenHash: hashToken(token) };
   }
 
@@ -357,13 +520,18 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         evento({ agente_id: conversa.agente_id, tipo: 'silencio', conversa_id: conversa.id, texto: `${nomeDoAgente(conversa.agente_id)} não respondeu ${nomeDoContato(conversa)}: a equipe está atendendo.` });
       }
       nomearSePreciso(conversa);
+      const empresa = repo.empresa(agentes.get(conversa.agente_id)?.empresa_id || '');
+      const parada = empresaParada(empresa);
+      if (parada && conversa.agente_ativo) {
+        evento({ agente_id: conversa.agente_id, tipo: 'silencio', conversa_id: conversa.id, texto: `${nomeDoAgente(conversa.agente_id)} não respondeu ${nomeDoContato(conversa)}: a empresa está ${empresa.status} no painel.` });
+      }
       return {
         conversa_id: conversa.id,
         agente_id: conversa.agente_id,
         // Sem nome: o fluxo busca o nome do perfil (com o token da Página, que fica no n8n) e manda em /api/n8n/contato.
         contato_nome: conversa.contato_nome || null,
         duplicada: false,
-        agente_deve_responder: conversa.agente_ativo,
+        agente_deve_responder: conversa.agente_ativo && !parada,
         historico: historicoParaClaude(repo.mensagens(conversa.id, 40)),
         // Dados da empresa editados pelo cliente no painel: o fluxo põe isto no prompt do agente.
         conhecimento: conhecimentoDe(agentes.get(conversa.agente_id)).texto,
@@ -950,6 +1118,79 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       return { chamado: chamadoCompleto(repo.chamado(c.id), usuario) };
     },
 
+    // ---------- Empresas (só donos) ----------
+    'GET /api/empresas': async ({ usuario }) => {
+      exigirDono(usuario);
+      return repo.listarEmpresas().map(resumoDaEmpresa);
+    },
+
+    'POST /api/empresas': async ({ usuario, corpo }) => {
+      exigirDono(usuario);
+      const c = camposDaEmpresa(corpo, { criando: true });
+      if (c.cnpj && repo.empresaPorCnpj(c.cnpj)) throw new ErroHttp(409, `Já existe uma empresa com esse CNPJ: ${repo.empresaPorCnpj(c.cnpj).nome}.`);
+      const id = idLivre(slug(c.nome), (x) => Boolean(repo.empresa(x)));
+      repo.criarEmpresa({ ...Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined)), id, status: 'implantacao' });
+      evento({ tipo: 'sistema', texto: `${usuario.nome} cadastrou a empresa ${c.nome}.` });
+      return fichaDaEmpresa(repo.empresa(id));
+    },
+
+    'GET /api/empresas/:id': async ({ usuario, params }) => {
+      exigirDono(usuario);
+      return fichaDaEmpresa(exigirEmpresa(params.id));
+    },
+
+    'POST /api/empresas/:id': async ({ usuario, params, corpo }) => {
+      exigirDono(usuario);
+      const e = exigirEmpresa(params.id);
+      const c = camposDaEmpresa(corpo, { criando: false });
+      const dono = c.cnpj ? repo.empresaPorCnpj(c.cnpj) : null;
+      if (dono && dono.id !== e.id) throw new ErroHttp(409, `Já existe uma empresa com esse CNPJ: ${dono.nome}.`);
+      repo.atualizarEmpresa(e.id, c);
+      if (c.nome && c.nome !== e.nome) registro?.recarregar();
+      if (c.status && c.status !== e.status) {
+        if (c.status === 'arquivada') repo.apagarSessoesDaEmpresa(e.id);
+        const textos = { implantacao: 'voltou para implantação', ativa: 'ativou', pausada: 'pausou (o agente para de responder)', arquivada: 'arquivou (os acessos do cliente param de entrar)' };
+        evento({ tipo: 'sistema', nivel: empresaParada(c) ? 'aviso' : 'info', texto: `${usuario.nome} ${textos[c.status]} a empresa ${e.nome}.` });
+      }
+      return fichaDaEmpresa(repo.empresa(e.id));
+    },
+
+    'POST /api/empresas/:id/agentes': async ({ usuario, params, corpo }) => {
+      exigirDono(usuario);
+      const e = exigirEmpresa(params.id);
+      if (e.status === 'arquivada') throw new ErroHttp(400, 'Empresa arquivada: reative antes de cadastrar agentes.');
+      const c = camposDoAgente(corpo);
+      if (!c.nome) throw new ErroHttp(400, 'Falta o nome do agente.');
+      const id = idLivre(slug(corpo.id || c.nome), (x) => agentes.has(x));
+      const agente = gravarAgente({ canais: [], ...c, id }, e.id);
+      for (const u of repo.usuariosDaEmpresa(e.id)) repo.darAgente(u.id, agente.id);
+      evento({ agente_id: agente.id, tipo: 'sistema', texto: `${usuario.nome} cadastrou o agente ${agente.nome} na empresa ${e.nome}.` });
+      return { agente: agenteDaFicha(agente), ...fichaDaEmpresa(repo.empresa(e.id)) };
+    },
+
+    'POST /api/agentes/:id': async ({ usuario, params, corpo }) => {
+      exigirDono(usuario);
+      const atual = agentes.get(params.id);
+      if (!atual) throw new ErroHttp(404, 'Agente não encontrado.');
+      const c = camposDoAgente(corpo);
+      if (c.nome === '') throw new ErroHttp(400, 'O nome do agente não pode ficar vazio.');
+      const agente = gravarAgente({ ...c, id: atual.id }, atual.empresa_id);
+      evento({ agente_id: agente.id, tipo: 'sistema', texto: `${usuario.nome} alterou o agente ${agente.nome}.` });
+      return { agente: agenteDaFicha(agente) };
+    },
+
+    'GET /api/cnpj/:cnpj': async ({ usuario, params }) => {
+      exigirDono(usuario);
+      try {
+        const d = await buscarCnpj(params.cnpj, fetchImpl);
+        const ja = repo.empresaPorCnpj(d.cnpj);
+        return { ...d, ja_cadastrada: ja ? { id: ja.id, nome: ja.nome } : null };
+      } catch (e) {
+        if (e.status) throw new ErroHttp(e.status, e.message);
+        throw e;
+      }
+    },
+
     'GET /api/usuarios': async ({ usuario }) => {
       exigirNodus(usuario);
       return repo.listarUsuarios();
@@ -962,9 +1203,17 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       if (repo.usuarioPorEmail(email)) throw new ErroHttp(409, 'Já existe um acesso com esse e-mail.');
       const papel = corpo.papel === 'nodus' ? 'nodus' : 'cliente';
       exigirPodeMexer(usuario, null, papel);
-      const lista = papel === 'cliente' ? validarAgentes(corpo.agentes) : [];
+      // Acesso criado na ficha da empresa: vê todos os agentes dela (e os que vierem depois).
+      let empresa_id = null;
+      if (papel === 'cliente' && corpo.empresa_id) {
+        exigirDono(usuario);
+        empresa_id = exigirEmpresa(corpo.empresa_id).id;
+      }
+      let lista = papel === 'cliente' ? validarAgentes(corpo.agentes) : [];
+      if (empresa_id && !lista.length) lista = agentesDaEmpresa(empresa_id).map((a) => a.id);
+      if (papel === 'cliente' && !empresa_id) empresa_id = lista.map((id) => agentes.get(id)?.empresa_id).find(Boolean) || null;
       const senha = senhaProvisoria();
-      const id = repo.criarUsuario({ nome: texto(corpo.nome, 'nome', { max: 80 }), email, senha_hash: hashSenha(senha), papel, agentes: lista });
+      const id = repo.criarUsuario({ nome: texto(corpo.nome, 'nome', { max: 80 }), email, senha_hash: hashSenha(senha), papel, agentes: lista, empresa_id });
       return { id, senhaProvisoria: senha };
     },
 
@@ -1119,6 +1368,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
           }
           limitador.limpar(`ip:${ip}`);
           limitador.limpar(`email:${email}`);
+          if (acessoEncerrado(u)) throw new ErroHttp(403, 'O acesso desta empresa foi encerrado. Fale com a Nodus.');
           const token = novoToken();
           const expira_em = Date.now() + (corpo.manter ? DURACAO_LONGA : DURACAO_CURTA);
           repo.criarSessao(hashToken(token), u.id, expira_em);
