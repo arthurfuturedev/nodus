@@ -13,6 +13,8 @@ const estado = {
   token: localStorage.getItem(CHAVE_TOKEN) || sessionStorage.getItem(CHAVE_TOKEN) || '',
   usuario: null,
   agentes: [],
+  todosAgentes: [],
+  empresa: null, // empresa em que o dono está "dentro" (ou a do cliente)
   aba: 'conversas',
   filtroAgente: '',
   filtroCanal: '',
@@ -79,13 +81,16 @@ function rotuloDia(ms) {
 const dataHora = (ms) => `${new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${hhmm(ms)}`;
 const nomeDe = (c) => c.contato_nome || (c.canal === 'whatsapp' ? `+${c.contato_id}` : `Contato final ${String(c.contato_id).slice(-4)}`);
 
+// Dentro de uma empresa, a equipe Nodus manda x-empresa: o servidor devolve só o que é dela.
+const cabecalhoEmpresa = () => (estado.usuario?.papel === 'nodus' && estado.empresa?.id ? { 'x-empresa': estado.empresa.id } : {});
+
 async function api(caminho, { metodo = 'GET', corpo } = {}) {
-  if (estado.demo) return window.NODUS_DEMO.pedir(caminho, { metodo, corpo });
+  if (estado.demo) return window.NODUS_DEMO.pedir(caminho, { metodo, corpo, empresa: cabecalhoEmpresa()['x-empresa'] || '' });
   let r;
   try {
     r = await fetch(API + caminho, {
       method: metodo,
-      headers: { ...(corpo ? { 'content-type': 'application/json' } : {}), ...(estado.token ? { authorization: `Bearer ${estado.token}` } : {}) },
+      headers: { ...(corpo ? { 'content-type': 'application/json' } : {}), ...(estado.token ? { authorization: `Bearer ${estado.token}` } : {}), ...cabecalhoEmpresa() },
       body: corpo ? JSON.stringify(corpo) : undefined,
     });
   } catch {
@@ -166,13 +171,18 @@ function fone(numero) {
   }
   return d.length > 6 ? `+${d}` : d;
 }
-/** "+55 65 99646-1328 — Edna Telles Imóveis": quem é o cliente, sempre em cima. */
+/** "Edna Telles Imóveis  +55 65 99646-1328": a empresa primeiro, o número de resumos ao lado, mais apagado. */
 function ident({ numero, cliente, nome }) {
-  const partes = [fone(numero), cliente || nome].filter(Boolean);
-  if (!partes.length) return '';
-  return `<span class="ident">${partes.map((p, i) => (i === partes.length - 1 ? `<b>${esc(p)}</b>` : esc(p))).join(' — ')}</span>`;
+  const quem = cliente || nome;
+  const tel = fone(numero);
+  if (!quem && !tel) return '';
+  return `<span class="ident">${quem ? `<b>${esc(quem)}</b>` : ''}${tel ? `<span class="ident-tel">${esc(tel)}</span>` : ''}</span>`;
 }
-const identTexto = ({ numero, cliente, nome }) => [fone(numero), cliente || nome].filter(Boolean).join(' — ');
+const identTexto = ({ numero, cliente, nome }) => {
+  const quem = cliente || nome;
+  const tel = fone(numero);
+  return quem && tel ? `${quem} (${tel})` : quem || tel || '';
+};
 
 // ---------- Entrar ----------
 function mostrarEntrar() {
@@ -232,10 +242,16 @@ $('#abrir-conta').addEventListener('click', () => {
   const u = estado.usuario;
   $('#conta-quem').innerHTML = `${esc(u.nome)}<br><span class="mudo pequeno">${esc(u.email)}, ${u.dono ? 'dono da Nodus' : u.papel === 'nodus' ? 'equipe Nodus' : 'cliente'}</span>`;
   $('#conta-nodus').hidden = true;
+  $('#ir-acessos').hidden = !nodus();
   $('#senha-erro').textContent = '';
   $('#form-senha').reset();
   desenharAvisosConta();
   $('#dialogo-conta').showModal();
+});
+
+$('#ir-acessos').addEventListener('click', () => {
+  $('#dialogo-conta').close();
+  location.hash = '#acessos';
 });
 
 // ---------- Empresa: base de conhecimento e respostas rápidas ----------
@@ -565,33 +581,123 @@ $('#sair').addEventListener('click', async () => {
 });
 
 // ---------- Navegação ----------
-function irPara(hash) {
-  // Donos começam pela aba Empresas; o resto, por Conversas.
-  const [aba, id] = (hash && hash !== '#' ? hash : dono() ? '#empresas' : '#conversas').slice(1).split('/');
-  const permitidas = [...(dono() ? ['empresas'] : []), 'conversas', 'eventos', 'chamados', ...(estado.agentes.length ? ['empresa'] : []), ...(estado.agentes.some((a) => a.temPaginas) ? ['posts'] : []), ...(nodus() ? ['custos', 'acessos'] : [])];
-  estado.aba = permitidas.includes(aba) ? aba : 'conversas';
-  for (const nome of ['empresas', 'conversas', 'eventos', 'chamados', 'empresa', 'posts', 'custos', 'acessos']) $(`#aba-${nome}`).hidden = nome !== estado.aba;
-  if (estado.aba !== 'conversas') sairDaConversa();
+// Dono: em cima, Visão geral (empresas), Chamados e Custos. Dentro de uma empresa, a mesma interface do cliente
+// (Conversas, Eventos, Chamados, Empresa, Posts) mais o Cadastro. #e/<empresa>/<aba> entra direto numa empresa.
+const CHAVE_EMPRESA = 'nodus_painel_empresa';
+const SO_NO_TOPO = ['empresas', 'custos', 'acessos'];
+
+function limparContextoDaEmpresa() {
+  sairDaConversa();
+  Object.assign(estado, { filtroAgente: '', filtroCanal: '', filtroFila: '', filtroTemp: '', conversas: [], atual: null, detalhe: null, chamados: [], chamadoAtual: null, chamadoDetalhe: null, eventos: null, postsAgente: null, postsPagina: null, empresaAgente: '', custosAgente: '' });
+  estado.respostas.clear();
+  $('#filtro-lista').querySelectorAll('[data-filtro]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filtro === '')));
+}
+
+async function entrarNaEmpresa(id) {
+  if (estado.empresa?.id === id) return;
+  estado.empresa = { id };
+  try {
+    const eu = await api('/api/eu');
+    estado.empresa = eu.empresa || { id, nome: id, segmento: 'outro' };
+    estado.agentes = eu.agentes;
+  } catch (e) {
+    estado.empresa = null;
+    estado.agentes = estado.todosAgentes;
+    throw e;
+  }
+  gravarLocal(CHAVE_EMPRESA, id);
+  limparContextoDaEmpresa();
+  desenharFiltros();
+  carregarConversas({ silencioso: true });
+  atualizarContadorChamados();
+}
+
+function sairDaEmpresa() {
+  if (!estado.empresa) return;
+  estado.empresa = null;
+  gravarLocal(CHAVE_EMPRESA, '');
+  estado.agentes = estado.todosAgentes;
+  limparContextoDaEmpresa();
+  desenharFiltros();
+  atualizarContadorChamados();
+}
+
+/** Endereço de uma conversa ou chamado que pode ser de outra empresa (avisos): entra na empresa certa. */
+function hashNoAgente(agente_id, aba, id) {
+  const empresa = dono() ? estado.todosAgentes.find((a) => a.id === agente_id)?.empresa_id : null;
+  return empresa ? `#e/${encodeURIComponent(empresa)}/${aba}${id ? `/${id}` : ''}` : `#${aba}${id ? `/${id}` : ''}`;
+}
+
+function abasPermitidas() {
+  const temEmpresa = estado.agentes.length > 0;
+  const temPaginas = estado.agentes.some((a) => a.temPaginas);
+  if (dono() && !estado.empresa) return ['empresas', 'chamados', 'custos', 'acessos'];
+  const doCliente = ['conversas', 'eventos', 'chamados', ...(temEmpresa ? ['empresa'] : []), ...(temPaginas ? ['posts'] : [])];
+  if (dono()) return [...doCliente, 'cadastro'];
+  if (nodus()) return [...doCliente, 'custos', 'acessos'];
+  return doCliente;
+}
+
+function desenharTrilho(permitidas) {
+  const naEmpresa = Boolean(estado.empresa);
+  $('#trilho-voltar').hidden = !(dono() && naEmpresa);
+  const bloco = $('#trilho-empresa');
+  bloco.hidden = !naEmpresa;
+  if (naEmpresa) {
+    const e = estado.empresa;
+    bloco.innerHTML = `${dono() ? `<a href="#cadastro" class="trilho-empresa-link" title="Cadastro de ${esc(e.nome)}">` : '<span class="trilho-empresa-link">'}${htmlSelo(e, 'selo-trilho')}<span class="trilho-empresa-nome">${esc(e.nome)}</span>${dono() ? '</a>' : '</span>'}`;
+    pintarLogos(bloco, [e]);
+  }
+  $('#trilho-marca').setAttribute('href', dono() ? '#empresas' : '#conversas');
   document.querySelectorAll('.trilho-item[data-aba]').forEach((a) => {
-    a.hidden = !permitidas.includes(a.dataset.aba);
+    a.hidden = !permitidas.includes(a.dataset.aba) || a.dataset.aba === 'acessos';
     if (a.dataset.aba === estado.aba) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  if (estado.aba === 'conversas') {
+}
+
+async function irPara(hash) {
+  let partes = (hash && hash !== '#' ? hash : '#').slice(1).split('/');
+  // Entrada direta numa empresa (cartão da Visão geral, avisos de outra empresa).
+  if (partes[0] === 'e' && partes[1]) {
+    if (dono()) {
+      try {
+        await entrarNaEmpresa(decodeURIComponent(partes[1]));
+      } catch (e) {
+        aviso(e.message, { erro: true });
+        partes = ['empresas'];
+      }
+    }
+    if (partes[0] === 'e') partes = partes.slice(2).length ? partes.slice(2) : ['conversas'];
+    history.replaceState(null, '', `#${partes.join('/')}`);
+  }
+  // Endereço antigo da ficha.
+  if (partes[0] === 'empresas' && partes[1] && dono()) return irPara(`#e/${partes[1]}/cadastro`);
+  let [aba, id] = partes;
+  if (dono() && estado.empresa && SO_NO_TOPO.includes(aba)) sairDaEmpresa();
+  const permitidas = abasPermitidas();
+  if (!permitidas.includes(aba)) aba = permitidas[0];
+  estado.aba = aba;
+  const secao = aba === 'cadastro' ? 'empresas' : aba;
+  for (const nome of ['empresas', 'conversas', 'eventos', 'chamados', 'empresa', 'posts', 'custos', 'acessos']) $(`#aba-${nome}`).hidden = nome !== secao;
+  if (aba !== 'conversas') sairDaConversa();
+  desenharTrilho(permitidas);
+  if (aba === 'conversas') {
     if (id) abrirConversa(Number(id));
     else $('#aba-conversas').dataset.detalhe = 'nao';
   }
-  if (estado.aba === 'eventos') carregarEventos();
-  if (estado.aba === 'chamados') {
+  if (aba === 'eventos') carregarEventos();
+  if (aba === 'chamados') {
     carregarChamados();
     if (id) abrirChamado(Number(id));
     else $('#aba-chamados').dataset.detalhe = 'nao';
   }
-  if (estado.aba === 'empresas') carregarEmpresas(id ? decodeURIComponent(id) : '');
-  if (estado.aba === 'empresa') carregarEmpresa();
-  if (estado.aba === 'posts') carregarPosts();
-  if (estado.aba === 'custos') carregarCustos();
-  if (estado.aba === 'acessos') carregarAcessos();
+  if (aba === 'empresas') carregarEmpresas('');
+  if (aba === 'cadastro') carregarEmpresas(estado.empresa.id);
+  if (aba === 'empresa') carregarEmpresa();
+  if (aba === 'posts') carregarPosts();
+  if (aba === 'custos') carregarCustos();
+  if (aba === 'acessos') carregarAcessos();
 }
 window.addEventListener('hashchange', () => estado.usuario && irPara(location.hash));
 
@@ -602,11 +708,10 @@ function desenharFiltros() {
   opcoesDeAgente(select, estado.agentes, { todos: true, valor: estado.filtroAgente });
   const a = agente(estado.filtroAgente) || (estado.agentes.length === 1 ? estado.agentes[0] : null);
   const canais = a ? a.canais : [];
-  const caixa = $('#filtro-canais');
-  caixa.hidden = canais.length < 2;
-  caixa.innerHTML = [{ id: '', nome: 'Todas' }, ...canais]
-    .map((c) => `<button type="button" class="pilula" data-canal="${esc(c.id)}" aria-pressed="${c.id === estado.filtroCanal}">${esc(c.nome)}</button>`)
-    .join('');
+  const paginas = $('#filtro-pagina');
+  paginas.hidden = canais.length < 2;
+  paginas.innerHTML = [{ id: '', nome: 'Todas as Páginas' }, ...canais].map((c) => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('');
+  paginas.value = estado.filtroCanal;
 }
 $('#filtro-agente').addEventListener('change', (e) => {
   estado.filtroAgente = e.target.value;
@@ -614,11 +719,8 @@ $('#filtro-agente').addEventListener('change', (e) => {
   desenharFiltros();
   carregarConversas();
 });
-$('#filtro-canais').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-canal]');
-  if (!b) return;
-  estado.filtroCanal = b.dataset.canal;
-  desenharFiltros();
+$('#filtro-pagina').addEventListener('change', (e) => {
+  estado.filtroCanal = e.target.value;
   carregarConversas();
 });
 
@@ -633,6 +735,10 @@ $('#busca').addEventListener('input', (e) => {
 
 // silencioso: recarga de fundo (evento em tempo real). Sem rede, quem avisa é o "Reconectando…", e a lista volta quando a conexão voltar.
 async function carregarConversas({ silencioso = false } = {}) {
+  if (dono() && !estado.empresa) {
+    estado.conversas = [];
+    return;
+  }
   const q = new URLSearchParams();
   if (estado.filtroAgente) q.set('agente_id', estado.filtroAgente);
   if (estado.filtroCanal) q.set('pagina_id', estado.filtroCanal);
@@ -664,7 +770,7 @@ function quemNaLista(c) {
   const outros = pessoasDe(c.id);
   if (!outros.length) return '';
   const digitando = outros.some((p) => p.digitando);
-  return ` <span class="item-quem">· ${esc(juntarNomes(outros.map((p) => primeiroNome(p.nome))))} ${digitando ? 'digitando' : 'vendo'}</span>`;
+  return `<span class="item-quem">${esc(juntarNomes(outros.map((p) => primeiroNome(p.nome))))} ${digitando ? 'digitando' : 'vendo'}</span>`;
 }
 
 // Temperatura do lead (leitura automática ou ajuste da equipe).
@@ -679,27 +785,24 @@ const quenteSemAtendimento = (c) => c.lead_temperatura === 'QUENTE' && (c.agente
 function desenharLista() {
   const lista = $('#lista-conversas');
   const variosAgentes = estado.agentes.length > 1 && !estado.filtroAgente;
+  // Dentro de uma empresa (ou para o cliente) todo mundo é da mesma empresa: sem a linha "telefone — empresa".
+  const mostrarEmpresa = variosAgentes && !estado.empresa;
   const naFila = estado.conversas.filter(precisaHumano);
   let visiveis = estado.filtroFila === 'humano' ? naFila : estado.filtroFila === 'ia' ? estado.conversas.filter((c) => !precisaHumano(c)) : estado.conversas;
   if (estado.filtroTemp) visiveis = visiveis.filter((c) => c.lead_temperatura === estado.filtroTemp);
   $('#num-humano').hidden = !naFila.length;
   $('#num-humano').textContent = String(naFila.length);
-  for (const t of Object.keys(ROTULO_TEMP)) {
-    const n = estado.conversas.filter((c) => c.lead_temperatura === t).length;
-    const el = $(`[data-num-temp="${t}"]`);
-    el.hidden = !n;
-    el.textContent = String(n);
-  }
+  const quentes = estado.conversas.filter((c) => c.lead_temperatura === 'QUENTE').length;
+  $('#num-quentes').hidden = !quentes;
+  $('#num-quentes').textContent = String(quentes);
   if (!visiveis.length) {
     const vazio = estado.busca
       ? 'Nada encontrado com essa busca.'
       : estado.filtroFila === 'humano'
-        ? 'Nenhuma conversa precisa de humano agora.'
-        : estado.filtroFila === 'ia'
-          ? 'Nenhuma conversa com a IA agora.'
-          : estado.filtroTemp
-            ? `Nenhum lead ${ROTULO_TEMP[estado.filtroTemp].toLowerCase()} agora.`
-            : 'Nenhuma conversa ainda. Assim que um cliente mandar mensagem, ela aparece aqui.';
+        ? 'Nada esperando por você.'
+        : estado.filtroTemp
+          ? 'Nenhum lead quente agora.'
+          : 'Nenhuma conversa ainda.';
     lista.innerHTML = `<li class="lista-vazia">${vazio}</li>`;
   } else {
     lista.innerHTML = visiveis
@@ -708,7 +811,7 @@ function desenharLista() {
         const comIa = c.agente_ativo && !precisaHumano(c);
         const dica = comIa ? `${c.agente_nome} respondendo` : c.agente_ativo ? `${c.agente_nome} passou para a equipe` : 'Equipe atendendo';
         return `<li><button type="button" class="item-conversa${c.nao_lidas ? ' nao-lida' : ''}${quenteSemAtendimento(c) ? ' item-quente' : ''}" data-id="${c.id}" aria-current="${c.id === estado.atual}">
-          ${variosAgentes ? ident(c) : ''}
+          ${mostrarEmpresa ? ident(c) : ''}
           <span class="item-nome"><span class="ponto ${comIa ? 'ponto-telles' : 'ponto-voce'}" title="${esc(dica)}"></span>${esc(nomeDe(c))}${tagTemp(c)}</span>
           <span class="item-hora">${esc(horaCurta(c.ultima_em))}</span>
           <span class="item-previa">${esc(c.ultima_msg || '')}</span>
@@ -733,19 +836,14 @@ function atualizarTitulo() {
   document.title = n ? `(${n > 99 ? '99+' : n}) Painel Nodus` : 'Painel Nodus';
 }
 
-$('#filtro-temp').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-temp]');
+// Um controle só: Todas, Precisa de você, Quentes.
+$('#filtro-lista').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-filtro]');
   if (!b) return;
-  estado.filtroTemp = b.dataset.temp;
-  document.querySelectorAll('#filtro-temp .pilula').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-  desenharLista();
-});
-
-$('#filtro-fila').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-fila]');
-  if (!b) return;
-  estado.filtroFila = b.dataset.fila;
-  document.querySelectorAll('#filtro-fila .pilula').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  const f = b.dataset.filtro;
+  estado.filtroFila = f === 'humano' ? 'humano' : '';
+  estado.filtroTemp = f === 'QUENTE' ? 'QUENTE' : '';
+  document.querySelectorAll('#filtro-lista [data-filtro]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   desenharLista();
 });
 
@@ -807,12 +905,12 @@ const htmlLista = (d) =>
 
 function etiquetaJanela(c, humanAgentAprovado) {
   const j = c.janela;
-  if (!j.ate) return '<span class="etiqueta">Sem mensagem do cliente ainda</span>';
-  if (j.aberta) return `<span class="etiqueta etiqueta-ok">Pode responder até ${esc(dataHora(j.ate))}</span>`;
+  if (!j.ate) return '';
+  if (j.aberta) return `<span>Responder até ${esc(dataHora(j.ate))}</span>`;
   if (humanAgentAprovado && j.humanAgentAte && Date.now() < j.humanAgentAte) {
-    return `<span class="etiqueta etiqueta-alerta">Fora das 24 h: resposta como agente humano até ${esc(dataHora(j.humanAgentAte))}</span>`;
+    return `<span class="janela-alerta">Fora das 24 h: responder como agente humano até ${esc(dataHora(j.humanAgentAte))}</span>`;
   }
-  return '<span class="etiqueta etiqueta-alerta">Fora da janela de 24 h</span>';
+  return '<span class="janela-alerta">Fora da janela de 24 h</span>';
 }
 
 function canalTemToken(agente_id, canal_id) {
@@ -886,51 +984,48 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
   const nomeAgente = c.agente_nome;
 
   const ligada = canalTemToken(c.agente_id, c.pagina_id);
-  const nota = !ligada
-    ? c.agente_ativo
-      ? `Vai responder pela caixa de entrada da Página? Clique em Eu respondo e ${nomeAgente} fica quieto nesta conversa.`
-      : `${nomeAgente} está quieto nesta conversa. Clique em ${nomeAgente} responde para ele voltar.`
-    : c.agente_ativo
-    ? `Se alguém da equipe responder por aqui, ${nomeAgente} pausa nesta conversa.`
+  // O que acontece ao trocar quem responde: vai no title do botão, não como parágrafo fixo na tela.
+  const nota = c.agente_ativo
+    ? `Você passa a responder e ${nomeAgente} para de responder nesta conversa.`
     : pausaHoras > 0
-      ? `${nomeAgente} volta sozinho se o cliente escrever depois de ${pausaHoras} h sem resposta da equipe.`
-      : `${nomeAgente} só volta quando alguém devolver a conversa.`;
+      ? `${nomeAgente} volta a responder. Ele também volta sozinho se o cliente escrever depois de ${pausaHoras} h sem resposta da equipe.`
+      : `${nomeAgente} volta a responder nesta conversa.`;
 
   const compor = !ligada
-    ? `<p class="compor-bloqueado compor-info">Esta Página ainda não está ligada ao painel. Acompanhe por aqui e responda pela caixa de entrada da Página (Meta Business Suite). ${
-        estado.usuario.dono ? 'Para responder por aqui, ligue a Página na aba Posts.' : 'Um dono da Nodus liga a Página para responder por aqui.'
+    ? `<p class="compor-bloqueado compor-info">Esta Página ainda não responde pelo painel. Responda pela caixa de entrada da Meta${
+        dono() ? ' ou <a href="#cadastro">ligue a Página no Cadastro</a>.' : '. A Nodus liga a Página para você responder por aqui.'
       }</p>`
     : podeResponder(c, humanAgentAprovado)
     ? `<form class="compor" id="compor">
         <ul class="rapidas" id="rapidas" role="listbox" aria-label="Respostas rápidas" hidden></ul>
         <textarea id="compor-texto" class="campo" rows="1" placeholder="Escreva sua resposta ou / para as respostas rápidas" aria-label="Sua resposta" aria-controls="rapidas" aria-autocomplete="list" maxlength="2000"></textarea>
         <button type="submit" class="botao botao-principal">Enviar</button>
-        <p class="compor-dica">Enter envia. Shift + Enter quebra a linha. / abre as respostas rápidas.</p>
       </form>`
     : `<p class="compor-bloqueado">${
         c.janela.ate
-          ? 'A Meta não deixa responder pelo app depois de 24 horas da última mensagem do cliente. Responda direto pelo aplicativo ou espere o cliente escrever de novo.'
-          : 'Ainda não há mensagem do cliente nesta conversa.'
+          ? 'Passaram 24 horas da última mensagem do cliente: a Meta só deixa responder pelo aplicativo dela, ou quando o cliente escrever de novo.'
+          : 'O cliente ainda não mandou mensagem.'
       }</p>`;
 
+  const telefone = c.telefone || '';
   area.innerHTML = `
     <header class="conversa-topo">
-      <div>
-        <a class="botao botao-fantasma botao-pequeno voltar" href="#conversas">Voltar para conversas</a>
-        ${ident(c)}
+      <div class="conversa-quem">
+        <a class="botao botao-fantasma botao-pequeno voltar" href="#conversas">Voltar</a>
         <h2 class="contato">${esc(nomeDe(c))}</h2>
-        <div class="contato-detalhes">
-          ${estado.agentes.length > 1 ? `<span class="etiqueta">${esc(nomeAgente)}</span>` : ''}
-          <span class="etiqueta">${esc(c.pagina_nome)}${c.canal === 'whatsapp' && !/whatsapp/i.test(c.pagina_nome) ? ' (WhatsApp)' : ''}</span>
+        <p class="contato-meta">
+          ${telefone ? `<span>${esc(telefone)}</span>` : ''}
+          <span>${esc(c.pagina_nome)}${c.canal === 'whatsapp' && !/whatsapp/i.test(c.pagina_nome) ? ' (WhatsApp)' : ''}</span>
+          ${estado.agentes.length > 1 ? `<span>${esc(nomeAgente)}</span>` : ''}
           ${etiquetaJanela(c, humanAgentAprovado)}
-          <button type="button" class="botao botao-pequeno botao-fantasma alternar-lado" id="alternar-lado" aria-controls="lado" aria-expanded="${estado.ladoAberto}">Dados do cliente${nNotas ? `<b>${nNotas} ${nNotas === 1 ? 'nota' : 'notas'}</b>` : ''}</button>
-        </div>
+          ${tagTemp(c)}
+        </p>
       </div>
-      <div class="quem" role="radiogroup" aria-label="Quem responde esta conversa">
-        <button type="button" role="radio" class="quem-telles" data-ativo="true" aria-checked="${c.agente_ativo}"><svg aria-hidden="true"><use href="#i-ondas"/></svg>${esc(nomeAgente)} responde</button>
-        <button type="button" role="radio" class="quem-voce" data-ativo="false" aria-checked="${!c.agente_ativo}">Eu respondo</button>
+      <div class="conversa-acoes">
+        <span class="quem-estado" data-ativo="${c.agente_ativo}">${c.agente_ativo ? `<svg aria-hidden="true"><use href="#i-ondas"/></svg>${esc(nomeAgente)} está respondendo` : 'Você está atendendo'}</span>
+        <button type="button" class="botao botao-pequeno${c.agente_ativo ? '' : ' botao-devolver'}" id="trocar-quem" data-ativo="${!c.agente_ativo}" title="${esc(nota)}">${c.agente_ativo ? 'Assumir conversa' : `Devolver ao ${esc(nomeAgente)}`}</button>
+        <button type="button" class="botao botao-pequeno botao-fantasma alternar-lado" id="alternar-lado" aria-controls="lado" aria-expanded="${estado.ladoAberto}">Dados do cliente${nNotas ? ` <b>${nNotas}</b>` : ''}</button>
       </div>
-      <p class="quem-nota">${esc(nota)}</p>
     </header>
     <ol class="mensagens">${htmlLista(estado.detalhe)}</ol>
     <p class="presenca" id="presenca" role="status" hidden></p>
@@ -1382,8 +1477,8 @@ async function enviarResposta(e) {
 $('#conversa').addEventListener('click', async (e) => {
   if (e.target.id === 'mais-antigas') return carregarAntigas();
   if (e.target.closest('#alternar-lado')) return alternarLado();
-  const b = e.target.closest('.quem button');
-  if (!b || b.getAttribute('aria-checked') === 'true') return;
+  const b = e.target.closest('#trocar-quem');
+  if (!b) return;
   const ativo = b.dataset.ativo === 'true';
   const nomeAgente = estado.detalhe.conversa.agente_nome;
   await comBotao(b, async () => {
@@ -2280,7 +2375,7 @@ function desenharEmpresas() {
         e.status === 'implantacao'
           ? `<span class="cartao-implantacao"><span class="barra" aria-hidden="true">${Array.from({ length: e.implantacao.total }, (_, i) => `<i${i < e.implantacao.feitos ? ' data-ok' : ''}></i>`).join('')}</span><span>Implantação: ${e.implantacao.feitos} de ${e.implantacao.total} prontos</span></span>`
           : '';
-      return `<a class="cartao-empresa" href="#empresas/${esc(e.id)}" data-segmento="${esc(e.segmento)}" data-situacao="${esc(e.status)}">
+      return `<a class="cartao-empresa" href="#e/${esc(e.id)}/${e.status === 'implantacao' ? 'cadastro' : 'conversas'}" data-segmento="${esc(e.segmento)}" data-situacao="${esc(e.status)}">
         ${htmlSelo(e)}
         <span class="cartao-cabeca">
           <strong class="cartao-nome">${esc(e.nome)}</strong>
@@ -2288,6 +2383,11 @@ function desenharEmpresas() {
         </span>
         <span class="cartao-marcas">${htmlMarcas(e)}</span>
         <span class="cartao-cnpj">${e.cnpj_formatado ? `<span>CNPJ <b>${esc(e.cnpj_formatado)}</b></span>` : '<span class="falta">CNPJ não informado</span>'}${lugar(e) ? `<span>${esc(lugar(e))}</span>` : ''}</span>
+        ${
+          e.fila && (e.fila.esperando || e.fila.quentes)
+            ? `<span class="cartao-fila">${e.fila.esperando ? `<span class="fila-esperando">${e.fila.esperando} ${e.fila.esperando === 1 ? 'conversa espera' : 'conversas esperam'} você</span>` : ''}${e.fila.quentes ? `<span class="fila-quentes">${e.fila.quentes} ${e.fila.quentes === 1 ? 'lead quente' : 'leads quentes'}</span>` : ''}</span>`
+            : ''
+        }
         <span class="cartao-numeros">
           <span><b>${reais(e.mensalidade)}</b><small>por mês</small></span>
           <span><b class="${e.mes && e.mes.sobra < 0 ? 'negativo' : ''}">${e.mes ? reais(e.mes.sobra) : '—'}</b><small>sobra no mês</small></span>
@@ -2601,7 +2701,7 @@ $('#form-empresa').addEventListener('submit', async (ev) => {
         recarregarAgentes().catch(() => {});
       } else {
         empresas.lista.push({ ...f.empresa, agentes: [], acessos: 0, implantacao: { feitos: 0, total: f.implantacao.length }, mes: null, mensalidade: 0 });
-        location.hash = `#empresas/${f.empresa.id}`;
+        location.hash = `#e/${f.empresa.id}/cadastro`;
       }
     } catch (err) {
       $('#empresa-erro').textContent = err.message;
@@ -2761,7 +2861,7 @@ function tratarEvento(bloco) {
       texto: dados.texto || (conversa ? nomeDe(conversa) : ''),
       // Na tela, o texto do fluxo já diz o que houve ("Visita agendada: Maria, sexta às 9h").
       linha: dados.texto ? `${quem ? `${quem}: ` : ''}${dados.texto}` : titulo,
-      hash: dados.conversa_id ? `#conversas/${dados.conversa_id}` : '#eventos',
+      hash: dados.conversa_id ? hashNoAgente(dados.agente_id, 'conversas', dados.conversa_id) : hashNoAgente(dados.agente_id, 'eventos'),
     });
   }
   if (evento === 'evento' && dados.tipo === 'lead') {
@@ -2770,12 +2870,12 @@ function tratarEvento(bloco) {
       titulo: `${quem ? `${quem}: ` : ''}lead quente`,
       texto: String(dados.texto || '').replace(/^Lead quente:\s*/, ''),
       linha: dados.texto || 'Lead quente',
-      hash: dados.conversa_id ? `#conversas/${dados.conversa_id}` : '#eventos',
+      hash: dados.conversa_id ? hashNoAgente(dados.agente_id, 'conversas', dados.conversa_id) : hashNoAgente(dados.agente_id, 'eventos'),
       urgente: true,
     });
   }
   if (evento === 'chamado' && dados.urgente && dados.por === 'cliente' && nodus()) {
-    alertar({ titulo: dados.novo ? 'Chamado urgente' : 'Resposta em chamado urgente', texto: dados.assunto, hash: `#chamados/${dados.id}`, urgente: true });
+    alertar({ titulo: dados.novo ? 'Chamado urgente' : 'Resposta em chamado urgente', texto: dados.assunto, hash: hashNoAgente(dados.agente_id, 'chamados', dados.id), urgente: true });
   }
   if (evento === 'evento' && estado.aba === 'eventos') {
     clearTimeout(estado.eventosTimer);
@@ -2880,18 +2980,24 @@ window.addEventListener('online', () => {
 
 // ---------- Início ----------
 async function iniciarApp() {
+  estado.empresa = null;
   const eu = await api('/api/eu');
   estado.usuario = eu.usuario;
   estado.agentes = eu.agentes;
+  estado.todosAgentes = eu.agentes;
+  // Cliente: a empresa dele. Dono: volta para a empresa em que estava, se o endereço não disser outra coisa.
+  if (!nodus()) estado.empresa = eu.empresa;
+  else if (dono()) {
+    const ultima = lerLocal(CHAVE_EMPRESA);
+    const topo = /^#(empresas|custos|acessos|e\/)/.test(location.hash) || !location.hash || location.hash === '#';
+    if (ultima && !topo) await entrarNaEmpresa(ultima).catch(() => gravarLocal(CHAVE_EMPRESA, ''));
+  }
   if (estado.filtroAgente && !agente(estado.filtroAgente)) estado.filtroAgente = '';
   $('#entrar').hidden = true;
   $('#app').hidden = false;
   $('#faixa-demo').hidden = !estado.demo;
   if (estado.demo) $('#trocar-visao').textContent = nodus() ? 'Ver como o cliente vê' : 'Ver como a equipe Nodus vê';
   desenharFiltros();
-  // Para a equipe Nodus, a aba da base de conhecimento do agente não se confunde com Empresas.
-  $('#rotulo-empresa').textContent = nodus() ? 'Conhecimento' : 'Empresa';
-  $('#aba-empresa .titulo-aba').textContent = nodus() ? 'Conhecimento do agente' : 'Empresa';
   $('#aba-conversas').classList.toggle('lado-aberto', estado.ladoAberto);
   await carregarConversas();
   atualizarContadorChamados();

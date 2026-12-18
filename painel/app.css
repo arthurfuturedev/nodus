@@ -65,7 +65,8 @@ a { color: var(--sinal-texto); }
   width: 100%; padding: 9px 12px;
   background: var(--painel2); border: 1px solid var(--linha); border-radius: 8px;
 }
-.campo:focus { border-color: var(--sinal); outline: none; }
+.campo:focus { border-color: var(--linha-forte); }
+.campo:focus-visible { outline: 2px solid var(--sinal); outline-offset: 1px; }
 textarea.campo { resize: vertical; line-height: 1.5; }
 
 /* ---------- Entrar ---------- */
@@ -98,6 +99,7 @@ textarea.campo { resize: vertical; line-height: 1.5; }
   border-radius: 10px; color: var(--mudo); text-decoration: none; font-size: 12px; font-weight: 500;
   background: none; border: 0; cursor: pointer;
 }
+.trilho-item > span:last-child { text-align: center; line-height: 1.25; }
 .trilho-item:hover { color: var(--texto); background: var(--painel); }
 .trilho-item[aria-current='page'] { color: var(--texto); background: var(--painel2); }
 .trilho-item[aria-current='page'] .trilho-icone { color: var(--sinal-texto); }
@@ -121,7 +123,7 @@ textarea.campo { resize: vertical; line-height: 1.5; }
 .lista-topo { display: grid; gap: 12px; padding: 20px 16px 12px; border-bottom: 1px solid var(--linha); }
 .pilulas { display: flex; gap: 6px; flex-wrap: wrap; }
 .pilula {
-  padding: 5px 11px; border-radius: 999px; border: 1px solid var(--linha-forte);
+  padding: 5px 11px; border-radius: 8px; border: 1px solid var(--linha-forte);
   background: transparent; color: var(--mudo); font-size: 13px; cursor: pointer;
 }
 .pilula[aria-pressed='true'] { background: var(--texto); color: var(--tinta); border-color: var(--texto); font-weight: 500; }
@@ -151,12 +153,24 @@ textarea.campo { resize: vertical; line-height: 1.5; }
 .vazio-marca { width: 48px; height: 48px; opacity: 0.8; margin-bottom: 6px; }
 
 .conversa-topo {
-  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-  padding: 22px 28px 16px; border-bottom: 1px solid var(--linha);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap;
+  padding: 18px 28px 14px; border-bottom: 1px solid var(--linha);
 }
-.contato { font: 800 clamp(26px, 3vw, 36px)/1.05 var(--disp); letter-spacing: -0.025em; overflow-wrap: anywhere; }
+.conversa-quem { display: grid; gap: 4px; min-width: 0; }
+/* Nome do contato é conteúdo, não marca: a fonte do texto, com peso. */
+.contato { font: 600 22px/1.2 var(--sans); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.contato-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0; color: var(--mudo); font-size: 13px; }
+.contato-meta .temp { margin-left: 0; }
+.janela-alerta { color: var(--alerta); }
+.conversa-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.quem-estado { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font-size: 14px; color: var(--violeta); }
+.quem-estado[data-ativo='true'] { color: var(--sinal-texto); }
+.quem-estado svg { width: 16px; height: 16px; }
+.quem-estado[data-ativo='true'] .onda1 { animation: onda 2.4s var(--ease-out) infinite; }
+.quem-estado[data-ativo='true'] .onda2 { animation: onda 2.4s var(--ease-out) 0.3s infinite; }
+.botao-devolver { color: var(--sinal-texto); border-color: color-mix(in srgb, var(--sinal) 45%, transparent); }
 .contato-detalhes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-.etiqueta { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--painel2); color: var(--mudo); border: 1px solid var(--linha); }
+.etiqueta { font-size: 12px; padding: 3px 9px; border-radius: 6px; background: var(--painel2); color: var(--mudo); border: 1px solid var(--linha); }
 .etiqueta-ok { color: var(--ok); border-color: rgba(74, 222, 149, 0.3); }
 .etiqueta-alerta { color: var(--alerta); border-color: rgba(242, 182, 90, 0.35); }
 .voltar { display: none; }
@@ -232,7 +246,7 @@ select.campo { appearance: none; padding-right: 34px; cursor: pointer;
 .preco { color: var(--texto); font-weight: 600; }
 .preco-antigo { text-decoration: line-through; margin-left: 6px; }
 .motivos { display: flex; gap: 5px; flex-wrap: wrap; }
-.motivo { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--painel); color: var(--mudo); }
+.motivo { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--painel); color: var(--mudo); }
 .imovel-acoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; align-items: center; }
 .pontos { margin-left: auto; font-size: 12px; color: var(--mudo); }
 .post-item { padding: 10px 12px; border-radius: 10px; background: var(--painel2); display: grid; gap: 3px; }
@@ -298,6 +312,8 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 }
 .aviso.visivel { opacity: 1; transform: translate(-50%, 0); }
 .aviso.erro-aviso { background: var(--erro); color: #2a0b0b; }
+/* O aviso é claro; o botão dele é escuro e não pode herdar a cor escura do texto. */
+.aviso .botao { color: var(--texto); background: var(--tinta); border-color: var(--tinta); }
 
 /* ---------- Celular ---------- */
 @media (max-width: 860px) {
@@ -327,6 +343,7 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 /* ---------- Identificação: número da API e empresa ---------- */
 .ident { display: block; font-size: 12px; color: var(--mudo); letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
 .ident b { color: var(--texto); font-weight: 600; }
+.ident b + .ident-tel { margin-left: 8px; }
 .item-conversa .ident { grid-column: 1 / -1; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversa-topo .ident { margin-bottom: 6px; font-size: 13px; }
 .faixa-demo-acoes { display: inline-flex; gap: 6px; flex-wrap: wrap; }
@@ -334,7 +351,7 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 /* ---------- Chamados ---------- */
 .lista-topo-linha { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .item-chamado .item-nome { white-space: normal; }
-.selo { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.selo { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
 .selo-aberto { background: color-mix(in srgb, var(--alerta) 18%, transparent); color: var(--alerta); }
 .selo-andamento { background: color-mix(in srgb, var(--violeta) 20%, transparent); color: var(--violeta); }
 .selo-resolvido { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
@@ -393,7 +410,7 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 /* Fila "Precisa de humano", avisos e reconexão */
 .pilula-num { margin-left: 6px; font-weight: 700; color: var(--alerta); }
 .pilula[aria-pressed='true'] .pilula-num { color: var(--tinta); }
-.tag-fila { display: inline-block; font-size: 11px; line-height: 1.5; padding: 0 7px; margin-right: 6px; border-radius: 999px; border: 1px solid; vertical-align: 1px; }
+.tag-fila { display: inline-block; font-size: 11px; line-height: 1.5; padding: 0 7px; margin-right: 6px; border-radius: 6px; border: 1px solid; vertical-align: 1px; }
 .tag-humano { color: var(--violeta); border-color: rgba(169, 156, 255, 0.4); }
 .tag-esperando { color: var(--alerta); border-color: rgba(242, 182, 90, 0.4); }
 .reconectando {
@@ -419,7 +436,7 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .lado-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 18px 10px; position: sticky; top: 0; background: var(--painel); z-index: 1; }
 .lado-topo h2 { font: 600 16px/1.2 var(--disp); }
 .lado-bloco { display: grid; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--linha); }
-.lado-bloco h3 { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mudo); }
+.lado-bloco h3 { font-size: 14px; font-weight: 600; color: var(--texto); }
 .lado-bloco label { font-size: 12px; color: var(--mudo); }
 .lado-bloco .campo { padding: 8px 10px; font-size: 14px; }
 .lado-bloco textarea.campo { resize: vertical; min-height: 72px; }
@@ -446,7 +463,7 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .presenca { padding: 8px 28px 0; font-size: 13px; color: var(--violeta); }
 .presenca.digitando { color: var(--alerta); }
 .presenca[hidden] { display: none; }
-.item-quem { color: var(--violeta); }
+.item-quem { color: var(--violeta); margin-left: 8px; }
 .conversa-topo .presenca-topo { font-size: 12px; color: var(--violeta); margin-top: 6px; }
 
 /* Mensagens antigas */
@@ -515,7 +532,7 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
 .msg-card em { padding: 2px 10px 0; font-style: normal; font-size: 12px; color: var(--sinal-texto); align-self: end; }
 
 /* Temperatura do lead */
-.temp { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.6; vertical-align: 2px; border: 1px solid; }
+.temp { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 1.6; vertical-align: 2px; border: 1px solid; }
 .temp.temp-quente { color: var(--quente); border-color: rgba(247, 150, 107, 0.45); background: rgba(247, 150, 107, 0.1); }
 .temp.temp-morno { color: var(--alerta); border-color: rgba(242, 182, 90, 0.4); background: rgba(242, 182, 90, 0.08); }
 .temp.temp-frio { color: var(--frio); border-color: rgba(141, 191, 245, 0.35); background: rgba(141, 191, 245, 0.07); }
@@ -572,8 +589,8 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
 .cartao-razao { color: var(--mudo); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cartao-marcas, .cartao-cnpj, .cartao-numeros, .cartao-implantacao { grid-column: 1 / -1; }
 .cartao-marcas, .identidade-marcas { display: flex; gap: 6px; flex-wrap: wrap; }
-.marca-segmento { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--seg); background: color-mix(in srgb, var(--seg) 14%, transparent); }
-.marca-situacao { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--linha-forte); color: var(--mudo); font-size: 12px; font-weight: 500; }
+.marca-segmento { padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--seg); background: color-mix(in srgb, var(--seg) 14%, transparent); }
+.marca-situacao { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 6px; border: 1px solid var(--linha-forte); color: var(--mudo); font-size: 12px; font-weight: 500; }
 .marca-situacao::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--sit); }
 .cartao-cnpj { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--mudo); font-size: 13px; font-variant-numeric: tabular-nums; }
 .cartao-cnpj b { color: var(--texto); font-weight: 500; }
@@ -680,8 +697,38 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
   .acessos-ficha li > span:nth-child(2) { grid-row: 2; }
   /* Com Empresas, o trilho de baixo passou de 9 itens: rola para o lado em vez de espremer os nomes. */
   .trilho { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
-  .trilho-item { flex: 0 0 auto; min-width: 64px; }
+  .trilho-item { flex: 1 0 auto; min-width: 58px; }
 }
 
 .botao-perigo { color: var(--erro); border-color: color-mix(in srgb, var(--erro) 40%, transparent); background: transparent; }
 .botao-perigo:hover { background: color-mix(in srgb, var(--erro) 12%, transparent); }
+
+/* ---------- Filtro da lista: um controle segmentado (raio por papel: controles 8px, etiquetas 6px, contadores redondos) ---------- */
+.segmentos { display: flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--painel2); border: 1px solid var(--linha); }
+.segmentos button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--mudo); font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.segmentos button:hover { color: var(--texto); }
+.segmentos button[aria-pressed='true'] { background: var(--painel3); color: var(--texto); }
+.segmento-num { min-width: 18px; padding: 0 5px; border-radius: 9px; background: color-mix(in srgb, var(--alerta) 22%, transparent); color: var(--alerta); font-size: 11px; line-height: 18px; text-align: center; }
+
+/* ---------- Trilho dentro de uma empresa ---------- */
+.trilho-voltar { color: var(--mudo); }
+.trilho-empresa { padding: 6px 0 10px; margin-bottom: 6px; border-bottom: 1px solid var(--linha); }
+.trilho-empresa-link { display: grid; justify-items: center; gap: 5px; padding: 6px 2px; border-radius: 10px; color: var(--texto); text-decoration: none; }
+a.trilho-empresa-link:hover { background: var(--painel); }
+.selo-trilho { width: 44px; height: 44px; border-radius: 10px; font-size: 16px; }
+.trilho-empresa-nome { font-size: 11px; font-weight: 600; line-height: 1.25; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+
+/* ---------- Fila nos cartões da Visão geral ---------- */
+.cartao-fila { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.cartao-fila span { padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+.fila-esperando { color: var(--alerta); background: color-mix(in srgb, var(--alerta) 14%, transparent); }
+.fila-quentes { color: var(--quente); background: color-mix(in srgb, var(--quente) 14%, transparent); }
+
+@media (max-width: 860px) {
+  /* No celular a barra de baixo não tem lugar para o selo: quem está dentro de uma empresa volta por "Empresas". */
+  .trilho-empresa { display: none; }
+  .conversa-acoes { width: 100%; }
+  /* Embaixo ficam a barra e a caixa de resposta: o aviso desce do topo para não cobrir nenhuma das duas. */
+  .aviso { top: calc(12px + env(safe-area-inset-top)); bottom: auto; left: 16px; right: 16px; max-width: none; transform: translateY(-20px); }
+  .aviso.visivel { transform: translateY(0); }
+}

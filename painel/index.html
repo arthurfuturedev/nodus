@@ -10,10 +10,10 @@
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="preload" href="fontes/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=202612181745">
-  <script src="config.js?v=202612181745"></script>
-  <script src="demo.js?v=202612181745"></script>
-  <script src="app.js?v=202612181745" type="module"></script>
+  <link rel="stylesheet" href="app.css?v=202612182130">
+  <script src="config.js?v=202612182130"></script>
+  <script src="demo.js?v=202612182130"></script>
+  <script src="app.js?v=202612182130" type="module"></script>
 </head>
 <body>
   <svg width="0" height="0" class="sprites" aria-hidden="true">
@@ -29,6 +29,7 @@
     <symbol id="i-eventos" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-empresa" viewBox="0 0 24 24"><path d="M4.5 20V6.5A1.5 1.5 0 0 1 6 5h6.5A1.5 1.5 0 0 1 14 6.5V20M14 10h4a1.5 1.5 0 0 1 1.5 1.5V20M3 20h18M7.5 9h3.5M7.5 12.5h3.5M7.5 16h3.5M16.5 14h.5M16.5 17h.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-empresas" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="6" y="8.5" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13.5 9.5h4.5M13.5 12.5h3M6 16.5h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-visao" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
     <symbol id="i-conta" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 20c.8-3.7 3.8-6 7.5-6s6.7 2.3 7.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-ondas" viewBox="0 0 16 16"><circle cx="4" cy="8" r="2" fill="currentColor"/><path class="onda1" d="M8 4.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="onda2" d="M11 2a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
   </svg>
@@ -59,7 +60,9 @@
   <div id="app" class="app" hidden>
     <nav class="trilho" aria-label="Seções">
       <a class="trilho-marca" href="#conversas" aria-label="Início do painel" id="trilho-marca"><svg aria-hidden="true"><use href="#logo"/></svg></a>
-      <a class="trilho-item" href="#empresas" data-aba="empresas" data-so-dono><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresas"/></svg></span><span>Empresas</span></a>
+      <a class="trilho-item" href="#empresas" data-aba="empresas"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-visao"/></svg></span><span>Visão geral</span></a>
+      <a class="trilho-item trilho-voltar" href="#empresas" id="trilho-voltar" hidden><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-visao"/></svg></span><span>Empresas</span></a>
+      <div class="trilho-empresa" id="trilho-empresa" hidden></div>
       <a class="trilho-item" href="#conversas" data-aba="conversas">
         <span class="trilho-icone"><svg aria-hidden="true"><use href="#i-conversas"/></svg><b class="contador" id="contador" hidden></b></span>
         <span>Conversas</span>
@@ -71,8 +74,8 @@
       </a>
       <a class="trilho-item" href="#empresa" data-aba="empresa"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresa"/></svg></span><span id="rotulo-empresa">Empresa</span></a>
       <a class="trilho-item" href="#posts" data-aba="posts"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-posts"/></svg></span><span>Posts</span></a>
+      <a class="trilho-item" href="#cadastro" data-aba="cadastro"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresas"/></svg></span><span>Cadastro</span></a>
       <a class="trilho-item" href="#custos" data-aba="custos" data-so-nodus><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-custos"/></svg></span><span>Custos</span></a>
-      <a class="trilho-item" href="#acessos" data-aba="acessos" data-so-nodus><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-acessos"/></svg></span><span>Acessos</span></a>
       <button class="trilho-item trilho-conta" id="abrir-conta" type="button"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-conta"/></svg></span><span>Conta</span></button>
     </nav>
 
@@ -92,26 +95,18 @@
           <h1 class="titulo-aba">Conversas</h1>
           <select id="filtro-agente" class="campo" aria-label="Agente"></select>
           <input type="search" id="busca" class="campo" placeholder="Buscar por nome ou mensagem" aria-label="Buscar conversas">
-          <div class="pilulas" id="filtro-canais" aria-label="Filtrar por canal"></div>
-          <div class="pilulas" id="filtro-fila" aria-label="Quem está atendendo">
-            <button type="button" class="pilula" data-fila="" aria-pressed="true">Todas</button>
-            <button type="button" class="pilula" data-fila="ia" aria-pressed="false">Com a IA</button>
-            <button type="button" class="pilula" data-fila="humano" aria-pressed="false">Precisa de humano<b class="pilula-num" id="num-humano" hidden></b></button>
-          </div>
-          <div class="pilulas" id="filtro-temp" aria-label="Temperatura do lead">
-            <button type="button" class="pilula" data-temp="" aria-pressed="true">Todos</button>
-            <button type="button" class="pilula" data-temp="QUENTE" aria-pressed="false"><span class="temp-ponto temp-quente" aria-hidden="true"></span>Quentes<b class="pilula-num" data-num-temp="QUENTE" hidden></b></button>
-            <button type="button" class="pilula" data-temp="MORNO" aria-pressed="false"><span class="temp-ponto temp-morno" aria-hidden="true"></span>Mornos<b class="pilula-num" data-num-temp="MORNO" hidden></b></button>
-            <button type="button" class="pilula" data-temp="FRIO" aria-pressed="false"><span class="temp-ponto temp-frio" aria-hidden="true"></span>Frios<b class="pilula-num" data-num-temp="FRIO" hidden></b></button>
+          <select id="filtro-pagina" class="campo" aria-label="Página" hidden></select>
+          <div class="segmentos" id="filtro-lista" role="group" aria-label="Mostrar">
+            <button type="button" data-filtro="" aria-pressed="true">Todas</button>
+            <button type="button" data-filtro="humano" aria-pressed="false">Precisa de você <b class="segmento-num" id="num-humano" hidden></b></button>
+            <button type="button" data-filtro="QUENTE" aria-pressed="false">Quentes <b class="segmento-num" id="num-quentes" hidden></b></button>
           </div>
         </header>
         <ul id="lista-conversas" class="lista-itens"></ul>
       </aside>
       <article class="conversa" id="conversa" aria-live="polite">
         <div class="vazio">
-          <svg class="vazio-marca" aria-hidden="true"><use href="#logo"/></svg>
-          <p>Escolha uma conversa para ler e responder.</p>
-          <p class="mudo">Quando alguém da equipe responde, o agente para de responder naquela conversa até ser devolvida a ele.</p>
+          <p class="mudo">Escolha uma conversa.</p>
         </div>
       </article>
       <aside class="lado" id="lado" aria-label="Dados do cliente e notas internas" hidden></aside>
@@ -121,8 +116,8 @@
       <div id="empresas-vista">
         <header class="aba-topo">
           <div>
-            <h1 class="titulo-aba">Empresas</h1>
-            <p class="mudo">Clientes da Nodus, seus agentes, acessos e documentos. Só os donos veem esta área.</p>
+            <h1 class="titulo-aba">Visão geral</h1>
+            <p class="mudo">As empresas clientes da Nodus. Clique numa para abrir o painel dela.</p>
           </div>
           <div class="aba-topo-acoes">
             <input type="search" id="empresas-busca" class="campo campo-curto" placeholder="Buscar por nome ou CNPJ" aria-label="Buscar empresa">
@@ -140,7 +135,6 @@
       </div>
 
       <div id="empresa-ficha" hidden>
-        <a class="voltar-empresas" href="#empresas">Todas as empresas</a>
         <section class="identidade" id="identidade" aria-labelledby="identidade-nome"></section>
         <section class="implantacao" id="implantacao" aria-label="Implantação"></section>
         <div class="ficha-grade">
@@ -514,6 +508,7 @@
       </header>
       <p id="conta-quem"></p>
       <p class="pequeno mudo" id="conta-nodus" hidden>Painel feito pela Nodus.</p>
+      <button type="button" class="botao botao-pequeno" id="ir-acessos" hidden>Acessos da equipe Nodus</button>
       <h3 class="subtitulo">Avisos neste navegador</h3>
       <label class="marcar"><input type="checkbox" id="avisos-ligados"> Som e notificação quando um lead fica quente, quando um cliente é passado para a equipe ou chega chamado urgente</label>
       <p class="pequeno mudo" id="avisos-estado"></p>

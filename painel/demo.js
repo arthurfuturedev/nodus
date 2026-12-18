@@ -37,7 +37,8 @@
       posts: null,
     },
   ];
-  const meusAgentes = () => (papel === 'nodus' ? agentes : agentes.filter((a) => a.id === 'bia'));
+  let escopo = ''; // empresa em que a equipe está "dentro" (cabeçalho x-empresa no servidor de verdade)
+  const meusAgentes = () => (papel === 'nodus' ? agentes.filter((a) => !escopo || empresaDoAgente[a.id] === escopo) : agentes.filter((a) => a.id === 'bia'));
   const vejo = (agente_id) => meusAgentes().some((a) => a.id === agente_id);
   const nomeAgente = (id) => agentes.find((a) => a.id === id).nome;
   const nomeCanal = (id) => agentes.flatMap((a) => a.canais).find((c) => c.id === id).nome;
@@ -199,7 +200,9 @@
   const mesDe = (e) => (agentesDe(e.id).length ? { ia: e.id === 'sabor-da-serra' ? 31.4 : 58.9, sobra: e.id === 'sabor-da-serra' ? 318.2 : 401.6, conversas: 40 } : null);
   const resumoEmpresa = (e) => {
     const p = passosDe(e);
-    return { ...baseEmpresa(e), agentes: agentesDe(e.id).map((a) => ({ id: a.id, nome: a.nome })), acessos: acessosDe(e.id).length, mes: mesDe(e), implantacao: { feitos: p.filter((x) => x.feito).length, total: p.length } };
+    const doEmpresa = conversas.filter((c) => empresaDoAgente[c.agente_id] === e.id);
+    const fila = { esperando: doEmpresa.filter((c) => c.humano_em || !c.agente_ativo).length, quentes: doEmpresa.filter((c) => c.lead_temperatura === 'QUENTE').length };
+    return { ...baseEmpresa(e), agentes: agentesDe(e.id).map((a) => ({ id: a.id, nome: a.nome })), acessos: acessosDe(e.id).length, mes: mesDe(e), fila, implantacao: { feitos: p.filter((x) => x.feito).length, total: p.length } };
   };
   const fichaEmpresa = (e) => ({
     empresa: baseEmpresa(e),
@@ -315,17 +318,23 @@
     `${i.motivos.includes('Minha Casa Minha Vida') ? 'Dá para financiar pelo Minha Casa Minha Vida, com a menor taxa do mercado. ' : 'Aceita financiamento. '}` +
     `Chama aqui no Messenger que eu simulo a parcela pra você.\n\nFotos e detalhes: ${i.url}\n\nCRECI 00000-F (${pagina})`;
 
-  async function pedir(caminho, { metodo = 'GET', corpo = {} } = {}) {
+  async function pedir(caminho, { metodo = 'GET', corpo = {}, empresa = '' } = {}) {
     await new Promise((ok) => setTimeout(ok, 120));
+    escopo = papel === 'nodus' ? empresa : '';
     const url = new URL(caminho, 'https://demo');
     const p = url.pathname;
     const q = (k) => url.searchParams.get(k);
     const rota = `${metodo} ${p}`;
 
     if (rota === 'GET /api/eu') {
+      const comEmpresa = (lista) => lista.map((a) => ({ ...a, empresa_id: empresaDoAgente[a.id] || null }));
+      const resumo = (id) => {
+        const e = empresas.find((x) => x.id === id);
+        return e ? { id: e.id, nome: e.nome, segmento: e.segmento, tem_logo: false, atualizado_em: e.atualizado_em } : null;
+      };
       return papel === 'nodus'
-        ? { usuario: { id: 1, nome: 'Você (demonstração)', email: 'voce@nodus.exemplo', papel: 'nodus', dono: true }, agentes }
-        : { usuario: { id: 2, nome: 'Rafael', email: 'rafael@horizonte.exemplo', papel: 'cliente', dono: false }, agentes: meusAgentes() };
+        ? { usuario: { id: 1, nome: 'Você (demonstração)', email: 'voce@nodus.exemplo', papel: 'nodus', dono: true }, agentes: comEmpresa(meusAgentes()), empresa: escopo ? resumo(escopo) : null }
+        : { usuario: { id: 2, nome: 'Rafael', email: 'rafael@horizonte.exemplo', papel: 'cliente', dono: false }, agentes: comEmpresa(meusAgentes()), empresa: resumo('imobiliaria-horizonte') };
     }
     if (/^\/api\/(custos|usuarios)/.test(p) && papel !== 'nodus') throw erro(403, 'Só a equipe Nodus pode ver isto.');
     if (rota === 'POST /api/sair' || rota === 'POST /api/senha') return { ok: true };
