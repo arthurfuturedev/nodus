@@ -155,7 +155,7 @@ async function comBotao(botao, fn) {
 function opcoesDeAgente(select, lista, { todos = false, valor = '' } = {}) {
   select.innerHTML = [
     todos ? `<option value="">Todos os clientes</option>` : '',
-    ...lista.map((a) => `<option value="${esc(a.id)}">${esc(identTexto(a))} (${esc(a.nome)})</option>`),
+    ...lista.map((a) => `<option value="${esc(a.id)}">${esc(a.nome)}, ${esc(a.cliente || identTexto(a))}</option>`),
   ].join('');
   select.value = valor;
 }
@@ -1951,7 +1951,7 @@ function desenharLigarPagina() {
   }
   el.hidden = false;
   el.innerHTML = estado.usuario.dono
-    ? `<p class="pequeno">Ligue a ${esc(canal.nome)} ao painel para ver curtidas e comentários e responder as conversas por aqui. Cole um token de Página dela (começa com EA).</p>
+    ? `<p class="pequeno">Ligue a ${esc(canal.nome)} ao painel para ver curtidas e comentários e responder as conversas por aqui. Cole o token dela (começa com EA).</p>
       <form class="ligar-linha" id="form-ligar-pagina">
         <input type="password" class="campo" id="token-pagina" autocomplete="off" spellcheck="false" placeholder="Token da ${esc(canal.nome)}" aria-label="Token da ${esc(canal.nome)}" required>
         <button type="submit" class="botao botao-principal">Ligar Página</button>
@@ -2797,7 +2797,7 @@ $('#ficha-agentes').addEventListener('click', (ev) => {
     empresas.canal = a.canais.find((c) => c.id === colar.dataset.colarToken);
     $('#form-token').reset();
     $('#token-erro').textContent = '';
-    $('#token-texto').textContent = `Cole um token de Página da ${empresas.canal.nome} (começa com EA). Com ele, a equipe responde as conversas pelo painel e vê curtidas e comentários. O token fica só no servidor.`;
+    $('#token-texto').textContent = `Cole o token da ${empresas.canal.nome} (começa com EA). Com ele, a equipe responde as conversas pelo painel e vê curtidas e comentários. O token fica só no servidor.`;
     $('#dialogo-token').showModal();
   }
 });
