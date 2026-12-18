@@ -56,7 +56,25 @@ Se a VPS não tiver Traefik, o painel fica em `127.0.0.1:3210` (a 3000 é do WAH
 
 Em **Acessos**, **Novo acesso** gera uma senha provisória, que aparece uma vez para você mandar à pessoa. Login com limite de 8 tentativas em 15 minutos, senha guardada com scrypt e sessão de 12 horas (30 dias com "Manter conectado").
 
-## 3. agentes.json: um bloco por agente
+## Empresas (só os donos)
+
+A aba **Empresas** é a primeira tela dos donos. Nela ficam as empresas clientes, cada uma com um cartão de identidade
+(logo, nome, razão social, CNPJ, segmento, situação), os agentes, os acessos do cliente e os documentos (cartão CNPJ,
+contrato social). Tudo muda na hora, sem reiniciar.
+
+- **Nova empresa**: digite o CNPJ e use **Buscar dados** (BrasilAPI, dados públicos da Receita). Confira e salve.
+- **Implantação**: a ficha mostra o que falta (dados, agente, fluxo do n8n, token da Página, acesso, primeira conversa).
+- **Agentes**: nome, mensalidade, WhatsApp dos resumos, link do fluxo no n8n e canais (ID da Página ou do número).
+  O token da Página é colado depois, em **Colar token** no cartão do agente; ele nunca volta para a tela.
+- **Situação**: *pausada* faz o painel responder `agente_deve_responder: false` ao n8n (o agente para de responder,
+  as mensagens continuam chegando); *arquivada* faz o mesmo e desconecta e bloqueia os acessos do cliente.
+- **Documentos e logo**: PDF, JPG ou PNG até 15 MB; logo PNG, JPG ou WebP até 2 MB. O tipo é conferido pelo conteúdo.
+  Os arquivos ficam em `ARQUIVOS_DIR` (padrão: `dados/arquivos`, junto do banco), então entram no mesmo backup.
+
+Os agentes ficam no banco. Na primeira vez que esta versão sobe, o `agentes.json` é copiado para lá (uma empresa por
+`cliente`, já ativa) e não é mais lido depois disso: edite pela aba Empresas.
+
+## 3. agentes.json (só para a primeira cópia)
 
 ```json
 {

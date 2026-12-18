@@ -566,10 +566,11 @@ $('#sair').addEventListener('click', async () => {
 
 // ---------- Navegação ----------
 function irPara(hash) {
-  const [aba, id] = (hash || '#conversas').slice(1).split('/');
-  const permitidas = ['conversas', 'eventos', 'chamados', ...(estado.agentes.length ? ['empresa'] : []), ...(estado.agentes.some((a) => a.temPaginas) ? ['posts'] : []), ...(nodus() ? ['custos', 'acessos'] : [])];
+  // Donos começam pela aba Empresas; o resto, por Conversas.
+  const [aba, id] = (hash && hash !== '#' ? hash : dono() ? '#empresas' : '#conversas').slice(1).split('/');
+  const permitidas = [...(dono() ? ['empresas'] : []), 'conversas', 'eventos', 'chamados', ...(estado.agentes.length ? ['empresa'] : []), ...(estado.agentes.some((a) => a.temPaginas) ? ['posts'] : []), ...(nodus() ? ['custos', 'acessos'] : [])];
   estado.aba = permitidas.includes(aba) ? aba : 'conversas';
-  for (const nome of ['conversas', 'eventos', 'chamados', 'empresa', 'posts', 'custos', 'acessos']) $(`#aba-${nome}`).hidden = nome !== estado.aba;
+  for (const nome of ['empresas', 'conversas', 'eventos', 'chamados', 'empresa', 'posts', 'custos', 'acessos']) $(`#aba-${nome}`).hidden = nome !== estado.aba;
   if (estado.aba !== 'conversas') sairDaConversa();
   document.querySelectorAll('.trilho-item[data-aba]').forEach((a) => {
     a.hidden = !permitidas.includes(a.dataset.aba);
@@ -586,6 +587,7 @@ function irPara(hash) {
     if (id) abrirChamado(Number(id));
     else $('#aba-chamados').dataset.detalhe = 'nao';
   }
+  if (estado.aba === 'empresas') carregarEmpresas(id ? decodeURIComponent(id) : '');
   if (estado.aba === 'empresa') carregarEmpresa();
   if (estado.aba === 'posts') carregarPosts();
   if (estado.aba === 'custos') carregarCustos();
@@ -2032,11 +2034,12 @@ async function carregarAcessos() {
     .join('')}</tbody>`;
 }
 
-function abrirAcesso(u = null) {
+function abrirAcesso(u = null, empresa = null) {
   estado.editando = u;
+  estado.acessoEmpresa = empresa;
   const f = $('#form-acesso');
   f.reset();
-  $('#acesso-titulo').textContent = u ? `Editar ${u.nome}` : 'Novo acesso';
+  $('#acesso-titulo').textContent = u ? `Editar ${u.nome}` : empresa ? `Acesso para ${empresa.nome}` : 'Novo acesso';
   $('#acesso-salvar').textContent = u ? 'Salvar' : 'Criar acesso';
   $('#acesso-nova-senha').hidden = !u;
   $('#acesso-erro').textContent = '';
@@ -2050,6 +2053,9 @@ function abrirAcesso(u = null) {
     .map((a) => `<label class="marcar"><input type="checkbox" value="${esc(a.id)}" ${u?.agentes.includes(a.id) ? 'checked' : ''}> ${esc(a.nome)}${a.cliente ? ` (${esc(a.cliente)})` : ''}</label>`)
     .join('')}`;
   atualizarCampoAgentes();
+  // Acesso criado na ficha da empresa: é de cliente e vê todos os agentes dela.
+  f.querySelector('.escolha').hidden = Boolean(empresa);
+  if (empresa) $('#acesso-agentes').hidden = true;
   $('#dialogo-acesso').showModal();
 }
 
@@ -2092,7 +2098,7 @@ $('#form-acesso').addEventListener('submit', async (e) => {
   const agentesMarcados = [...$('#acesso-agentes').querySelectorAll('input:checked')].map((i) => i.value);
   const nome = $('#acesso-nome').value.trim();
   $('#acesso-erro').textContent = '';
-  if (papel === 'cliente' && !agentesMarcados.length) {
+  if (papel === 'cliente' && !agentesMarcados.length && !estado.acessoEmpresa) {
     $('#acesso-erro').textContent = 'Marque pelo menos um agente para o cliente ver.';
     return;
   }
@@ -2103,7 +2109,8 @@ $('#form-acesso').addEventListener('submit', async (e) => {
         $('#dialogo-acesso').close();
         aviso('Acesso salvo.');
       } else {
-        const r = await api('/api/usuarios', { metodo: 'POST', corpo: { nome, email: $('#acesso-email').value, papel, agentes: agentesMarcados } });
+        const empresa = estado.acessoEmpresa;
+        const r = await api('/api/usuarios', { metodo: 'POST', corpo: empresa ? { nome, email: $('#acesso-email').value, papel: 'cliente', empresa_id: empresa.id } : { nome, email: $('#acesso-email').value, papel, agentes: agentesMarcados } });
         mostrarSenha(r.senhaProvisoria, nome);
         $('#acesso-salvar').hidden = true;
       }
@@ -2125,6 +2132,582 @@ $('#acesso-nova-senha').addEventListener('click', async (e) => {
     mostrarSenha(r.senhaProvisoria, u.nome);
   });
 });
+
+// ---------- Empresas (só donos) ----------
+const SEGMENTOS = { imobiliaria: 'Imobiliária', alimentacao: 'Alimentação', madeireira: 'Madeireira', comercio: 'Comércio', servicos: 'Serviços', saude: 'Saúde', outro: 'Outro' };
+const SITUACOES = { implantacao: 'Em implantação', ativa: 'Ativa', pausada: 'Pausada', arquivada: 'Arquivada' };
+const TIPOS_DOC = { cnpj: 'Cartão CNPJ', contrato: 'Contrato social', outro: 'Documento' };
+const LIMITE_DOCUMENTO = 15 * 1024 * 1024;
+const LIMITE_LOGO = 2 * 1024 * 1024;
+const dono = () => Boolean(estado.usuario?.dono);
+const empresas = { lista: [], ficha: null, logos: new Map(), editando: null, editandoAgente: null, arquivo: null, canal: null };
+const caminhoEmpresa = (id) => `/api/empresas/${encodeURIComponent(id)}`;
+
+const PALAVRAS_PEQUENAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o']);
+function iniciais(nome) {
+  const partes = String(nome || '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((p) => p && !PALAVRAS_PEQUENAS.has(p.toLowerCase()));
+  return `${partes[0]?.[0] || ''}${partes[1]?.[0] || ''}`.toUpperCase() || '?';
+}
+const tamanho = (b) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+const desde = (ms) => new Date(ms).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+const reais = (n) => (n == null ? '—' : brl(n, Math.abs(n) >= 100 || Number.isInteger(n) ? 0 : 2));
+
+async function baixarArquivo(caminho) {
+  if (estado.demo) throw new Error('Na demonstração os arquivos não abrem.');
+  let r;
+  try {
+    r = await fetch(API + caminho, { headers: { authorization: `Bearer ${estado.token}` } });
+  } catch {
+    throw new Error('Não consegui falar com o servidor do painel. Confira a internet.');
+  }
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) {
+      esquecerToken();
+      mostrarEntrar();
+    }
+    throw new Error(d.erro || `Erro ${r.status}`);
+  }
+  return r.blob();
+}
+
+async function enviarArquivo(caminho, arquivo) {
+  if (estado.demo) return window.NODUS_DEMO.pedir(caminho, { metodo: 'POST', corpo: { arquivo: { nome: arquivo.name, tamanho: arquivo.size, tipo: arquivo.type } } });
+  let r;
+  try {
+    r = await fetch(API + caminho, { method: 'POST', headers: { 'content-type': arquivo.type || 'application/octet-stream', authorization: `Bearer ${estado.token}` }, body: arquivo });
+  } catch {
+    throw new Error('Não consegui enviar o arquivo. Confira a internet e tente de novo.');
+  }
+  const dados = await r.json().catch(() => ({}));
+  if (r.status === 401) {
+    esquecerToken();
+    mostrarEntrar();
+  }
+  if (!r.ok) throw new Error(dados.erro || `Erro ${r.status}`);
+  return dados;
+}
+
+// A logo vem com o login, então vira um endereço blob: guardado por empresa e versão.
+function urlDaLogo(e) {
+  if (!e?.tem_logo || estado.demo) return Promise.resolve(null);
+  const chave = `${e.id}:${e.atualizado_em}`;
+  if (!empresas.logos.has(chave)) {
+    empresas.logos.set(chave, baixarArquivo(`${caminhoEmpresa(e.id)}/logo`).then((b) => URL.createObjectURL(b)).catch(() => null));
+  }
+  return empresas.logos.get(chave);
+}
+
+const htmlSelo = (e, classe = '') =>
+  `<span class="selo-empresa ${classe}" data-segmento="${esc(e.segmento)}" data-logo-de="${esc(e.id)}" aria-hidden="true">${esc(iniciais(e.nome))}</span>`;
+
+async function pintarLogos(raiz, fonte) {
+  for (const el of raiz.querySelectorAll('[data-logo-de]')) {
+    const e = fonte.find((x) => x.id === el.dataset.logoDe);
+    const url = await urlDaLogo(e);
+    if (url && el.isConnected) {
+      el.innerHTML = `<img src="${url}" alt="">`;
+      el.classList.add('com-logo');
+    }
+  }
+}
+
+const htmlMarcas = (e) =>
+  `<span class="marca-segmento" data-segmento="${esc(e.segmento)}">${esc(SEGMENTOS[e.segmento] || 'Outro')}</span><span class="marca-situacao" data-situacao="${esc(e.status)}">${esc(SITUACOES[e.status] || e.status)}</span>`;
+
+const lugar = (e) => [e.cidade, e.uf].filter(Boolean).join('/');
+
+// ---- Lista ----
+async function carregarEmpresasLista() {
+  $('#empresas-vista').hidden = false;
+  $('#empresa-ficha').hidden = true;
+  empresas.ficha = null;
+  try {
+    empresas.lista = await api('/api/empresas');
+  } catch (e) {
+    return aviso(e.message, { erro: true });
+  }
+  desenharEmpresas();
+}
+
+function desenharEmpresas() {
+  const busca = $('#empresas-busca').value.trim().toLowerCase();
+  const soDigitos = busca.replace(/\D/g, '');
+  const situacao = $('#empresas-situacao').value;
+  const lista = empresas.lista.filter((e) => {
+    if (situacao ? e.status !== situacao : e.status === 'arquivada') return false;
+    if (!busca) return true;
+    return [e.nome, e.razao_social, e.cidade].some((t) => String(t || '').toLowerCase().includes(busca)) || (soDigitos.length >= 3 && String(e.cnpj || '').includes(soDigitos));
+  });
+  const grade = $('#empresas-grade');
+  if (!empresas.lista.length) {
+    grade.innerHTML = '<p class="vazio-empresas">Nenhuma empresa ainda. Com o CNPJ em mãos, use "Nova empresa": o painel busca os dados na Receita.</p>';
+    return;
+  }
+  if (!lista.length) {
+    grade.innerHTML = '<p class="vazio-empresas">Nenhuma empresa com esse filtro.</p>';
+    return;
+  }
+  grade.innerHTML = lista
+    .map((e) => {
+      const progresso =
+        e.status === 'implantacao'
+          ? `<span class="cartao-implantacao"><span class="barra" aria-hidden="true">${Array.from({ length: e.implantacao.total }, (_, i) => `<i${i < e.implantacao.feitos ? ' data-ok' : ''}></i>`).join('')}</span><span>Implantação: ${e.implantacao.feitos} de ${e.implantacao.total} prontos</span></span>`
+          : '';
+      return `<a class="cartao-empresa" href="#empresas/${esc(e.id)}" data-segmento="${esc(e.segmento)}" data-situacao="${esc(e.status)}">
+        ${htmlSelo(e)}
+        <span class="cartao-cabeca">
+          <strong class="cartao-nome">${esc(e.nome)}</strong>
+          <span class="cartao-razao">${esc(e.razao_social || 'Razão social não informada')}</span>
+        </span>
+        <span class="cartao-marcas">${htmlMarcas(e)}</span>
+        <span class="cartao-cnpj">${e.cnpj_formatado ? `<span>CNPJ <b>${esc(e.cnpj_formatado)}</b></span>` : '<span class="falta">CNPJ não informado</span>'}${lugar(e) ? `<span>${esc(lugar(e))}</span>` : ''}</span>
+        <span class="cartao-numeros">
+          <span><b>${reais(e.mensalidade)}</b><small>por mês</small></span>
+          <span><b class="${e.mes && e.mes.sobra < 0 ? 'negativo' : ''}">${e.mes ? reais(e.mes.sobra) : '—'}</b><small>sobra no mês</small></span>
+          <span><b>${e.agentes.length}</b><small>${e.agentes.length === 1 ? 'agente' : 'agentes'}</small></span>
+          <span><b>${e.acessos}</b><small>${e.acessos === 1 ? 'acesso' : 'acessos'}</small></span>
+        </span>
+        ${progresso}
+      </a>`;
+    })
+    .join('');
+  pintarLogos(grade, empresas.lista);
+}
+$('#empresas-busca').addEventListener('input', () => desenharEmpresas());
+$('#empresas-situacao').addEventListener('change', () => desenharEmpresas());
+
+// ---- Ficha ----
+async function abrirFichaEmpresa(id) {
+  $('#empresas-vista').hidden = true;
+  $('#empresa-ficha').hidden = false;
+  if (empresas.ficha?.empresa.id !== id) $('#identidade').innerHTML = '<p class="mudo">Carregando…</p>';
+  try {
+    empresas.ficha = await api(caminhoEmpresa(id));
+  } catch (e) {
+    aviso(e.message, { erro: true });
+    location.hash = '#empresas';
+    return;
+  }
+  desenharFicha();
+}
+
+function aplicarFicha(f) {
+  empresas.ficha = f;
+  const i = empresas.lista.findIndex((e) => e.id === f.empresa.id);
+  if (i >= 0) empresas.lista[i] = { ...empresas.lista[i], ...f.empresa };
+  desenharFicha();
+}
+
+function desenharFicha() {
+  const { empresa: e, agentes, acessos, documentos, implantacao, mes } = empresas.ficha;
+  const ficha = $('#empresa-ficha');
+  ficha.dataset.segmento = e.segmento;
+  $('#identidade').innerHTML = `
+    <div class="identidade-selo">
+      <button type="button" class="selo-botao" id="trocar-logo" title="${e.tem_logo ? 'Trocar a logo' : 'Enviar a logo'}">${htmlSelo(e, 'selo-grande')}<span class="selo-dica">${e.tem_logo ? 'Trocar logo' : 'Enviar logo'}</span></button>
+    </div>
+    <div class="identidade-texto">
+      <p class="identidade-marcas">${htmlMarcas(e)}</p>
+      <h1 class="identidade-nome" id="identidade-nome">${esc(e.nome)}</h1>
+      <p class="identidade-razao">${esc(e.razao_social || 'Razão social não informada')}</p>
+      <p class="identidade-linha">
+        <span>${e.cnpj_formatado ? `CNPJ <b>${esc(e.cnpj_formatado)}</b>` : '<span class="falta">CNPJ não informado</span>'}</span>
+        ${lugar(e) ? `<span>${esc(lugar(e))}</span>` : ''}
+        <span>No painel desde ${esc(desde(e.criado_em))}</span>
+      </p>
+    </div>
+    <dl class="identidade-numeros">
+      <div><dt>Mensalidade</dt><dd>${reais(e.mensalidade)}</dd></div>
+      <div><dt>IA no mês</dt><dd>${mes ? reais(mes.ia) : '—'}</dd></div>
+      <div><dt>Sobra no mês</dt><dd class="${!mes ? '' : mes.sobra < 0 ? 'negativo' : 'positivo'}">${mes ? reais(mes.sobra) : '—'}</dd></div>
+      <div><dt>Vencimento</dt><dd>${e.vencimento ? `Dia ${e.vencimento}` : '—'}</dd></div>
+    </dl>`;
+  pintarLogos($('#identidade'), [e]);
+  $('#trocar-logo').addEventListener('click', () => $('#arquivo-logo').click());
+
+  const feitos = implantacao.filter((p) => p.feito).length;
+  const blocoImpl = $('#implantacao');
+  blocoImpl.hidden = feitos === implantacao.length && e.status !== 'implantacao';
+  blocoImpl.innerHTML = `<div class="implantacao-topo"><h2>Implantação</h2><span class="mudo pequeno">${feitos} de ${implantacao.length} prontos</span></div>
+    <ol class="passos">${implantacao.map((p) => `<li data-feito="${p.feito}"><span class="passo-marca" aria-hidden="true"></span>${esc(p.rotulo)}<span class="sr-only">${p.feito ? ': pronto' : ': falta'}</span></li>`).join('')}</ol>
+    ${e.status === 'implantacao' && feitos === implantacao.length ? '<p class="pequeno">Tudo pronto. Mude a situação para Ativa em "Editar".</p>' : ''}`;
+
+  $('#novo-agente').disabled = e.status === 'arquivada';
+  $('#ficha-agentes').innerHTML = agentes.length
+    ? agentes
+        .map(
+          (a) => `<article class="agente-ficha">
+        <div class="agente-topo">
+          <strong>${esc(a.nome)}</strong>
+          <span class="mudo pequeno">${reais(a.assinatura)} por mês</span>
+          <button type="button" class="botao botao-pequeno botao-fantasma" data-editar-agente="${esc(a.id)}">Editar</button>
+        </div>
+        <ul class="canais-ficha">${
+          a.canais.length
+            ? a.canais
+                .map(
+                  (c) => `<li>
+              <span class="canal-tipo">${c.tipo === 'whatsapp' ? 'WhatsApp' : 'Messenger'}</span>
+              <span class="canal-nome">${esc(c.nome)}</span>
+              ${
+                c.tipo === 'messenger'
+                  ? c.temToken
+                    ? '<span class="token-ok">Token no painel</span>'
+                    : `<button type="button" class="botao botao-pequeno" data-colar-token="${esc(c.id)}" data-agente="${esc(a.id)}">Colar token</button>`
+                  : ''
+              }
+            </li>`,
+                )
+                .join('')
+            : '<li class="mudo">Nenhum canal ainda.</li>'
+        }</ul>
+        <p class="agente-rodape pequeno">
+          ${a.fluxo ? `<a href="${esc(linkSeguro(a.fluxo))}" target="_blank" rel="noopener noreferrer">Abrir o fluxo no n8n</a>` : '<span class="falta">Fluxo do n8n não ligado</span>'}
+          ${a.numero ? `<span class="mudo">Resumos no WhatsApp ${esc(fone(a.numero))}</span>` : ''}
+        </p>
+      </article>`,
+        )
+        .join('')
+    : '<p class="vazio-bloco">Nenhum agente ainda. Cadastre o primeiro com o nome, os canais e o link do fluxo no n8n.</p>';
+
+  $('#ficha-acessos').innerHTML = acessos.length
+    ? `<ul class="acessos-ficha">${acessos
+        .map(
+          (u) => `<li>
+        <span><b>${esc(u.nome)}</b><span class="mudo pequeno">${esc(u.email)}</span></span>
+        <span class="mudo pequeno">${u.ultimo_acesso ? `Entrou ${esc(dataHora(u.ultimo_acesso))}` : 'Nunca entrou'}</span>
+        <span class="acoes"><button type="button" class="botao botao-pequeno botao-fantasma" data-editar-acesso="${u.id}">Editar</button></span>
+      </li>`,
+        )
+        .join('')}</ul>`
+    : '<p class="vazio-bloco">Ninguém da empresa entra no painel ainda. "Criar acesso" gera uma senha provisória para mandar ao cliente.</p>';
+  $('#novo-acesso-empresa').disabled = e.status === 'arquivada' || !agentes.length;
+  $('#novo-acesso-empresa').title = agentes.length ? '' : 'Cadastre um agente antes: o acesso mostra as conversas dele.';
+
+  const dado = (rotulo, valor, { inteiro = false } = {}) =>
+    `<div class="${inteiro ? 'dado-inteiro' : ''}"><dt>${rotulo}</dt><dd>${valor ? esc(valor) : '<span class="mudo">Não informado</span>'}</dd></div>`;
+  $('#ficha-dados').innerHTML = [
+    dado('Responsável', e.responsavel),
+    dado('Telefone', e.telefone),
+    dado('E-mail', e.email, { inteiro: true }),
+    dado('Endereço', [e.endereco, lugar(e), e.cep].filter(Boolean).join(', '), { inteiro: true }),
+    e.observacoes ? dado('Observações internas', e.observacoes, { inteiro: true }) : '',
+  ].join('');
+
+  $('#ficha-documentos').innerHTML = documentos.length
+    ? documentos
+        .map(
+          (d) => `<li>
+        <span class="doc-icone" data-tipo="${d.mime === 'application/pdf' ? 'pdf' : 'imagem'}" aria-hidden="true">${d.mime === 'application/pdf' ? 'PDF' : 'IMG'}</span>
+        <span class="doc-info"><b>${esc(d.nome)}</b><span class="mudo pequeno">${d.nome === TIPOS_DOC[d.tipo] ? '' : `${esc(TIPOS_DOC[d.tipo] || 'Documento')}, `}${esc(tamanho(d.tamanho))}, ${esc(dataHora(d.criado_em))}${d.usuario_nome ? ` por ${esc(primeiroNome(d.usuario_nome))}` : ''}</span></span>
+        <span class="acoes">
+          <button type="button" class="botao botao-pequeno" data-abrir-doc="${d.id}">Abrir</button>
+          <button type="button" class="botao botao-pequeno botao-fantasma" data-baixar-doc="${d.id}">Baixar</button>
+          <button type="button" class="botao botao-pequeno botao-fantasma" data-apagar-doc="${d.id}">Apagar</button>
+        </span>
+      </li>`,
+        )
+        .join('')
+    : '<li class="vazio-bloco">Nenhum documento ainda. Guarde aqui o cartão CNPJ e o contrato social.</li>';
+}
+
+$('#arquivo-logo').addEventListener('change', async (ev) => {
+  const arquivo = ev.target.files[0];
+  ev.target.value = '';
+  if (!arquivo || !empresas.ficha) return;
+  if (arquivo.size > LIMITE_LOGO) return aviso('A logo pode ter até 2 MB.', { erro: true });
+  try {
+    aplicarFicha(await enviarArquivo(`${caminhoEmpresa(empresas.ficha.empresa.id)}/logo`, arquivo));
+    aviso('Logo salva.');
+  } catch (e) {
+    aviso(e.message, { erro: true });
+  }
+});
+
+// ---- Documentos ----
+$('#enviar-documento').addEventListener('click', () => $('#arquivo-documento').click());
+$('#arquivo-documento').addEventListener('change', (ev) => {
+  const arquivo = ev.target.files[0];
+  ev.target.value = '';
+  if (!arquivo) return;
+  if (arquivo.size > LIMITE_DOCUMENTO) return aviso('O documento pode ter até 15 MB.', { erro: true });
+  empresas.arquivo = arquivo;
+  const nome = arquivo.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim();
+  const tipo = /cnpj/i.test(arquivo.name) ? 'cnpj' : /contrato/i.test(arquivo.name) ? 'contrato' : 'outro';
+  $('#form-documento').reset();
+  $('#form-documento').querySelector(`input[name="tipo-doc"][value="${tipo}"]`).checked = true;
+  $('#documento-nome').value = tipo === 'outro' ? nome : TIPOS_DOC[tipo];
+  $('#documento-arquivo').textContent = `${arquivo.name} (${tamanho(arquivo.size)})`;
+  $('#documento-erro').textContent = '';
+  $('#dialogo-documento').showModal();
+});
+$('#form-documento').addEventListener('change', (ev) => {
+  if (ev.target.name !== 'tipo-doc') return;
+  const campo = $('#documento-nome');
+  if (!campo.value.trim() || Object.values(TIPOS_DOC).includes(campo.value.trim())) campo.value = ev.target.value === 'outro' ? '' : TIPOS_DOC[ev.target.value];
+});
+$('#form-documento').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const tipo = $('#form-documento').querySelector('input[name="tipo-doc"]:checked').value;
+  const nome = $('#documento-nome').value.trim();
+  await comBotao($('#documento-salvar'), async () => {
+    try {
+      const id = empresas.ficha.empresa.id;
+      await enviarArquivo(`${caminhoEmpresa(id)}/documentos?nome=${encodeURIComponent(nome)}&tipo=${tipo}`, empresas.arquivo);
+      $('#dialogo-documento').close();
+      aviso(`"${nome}" guardado.`);
+      abrirFichaEmpresa(id);
+    } catch (e) {
+      $('#documento-erro').textContent = e.message;
+    }
+  });
+});
+
+$('#ficha-documentos').addEventListener('click', async (ev) => {
+  const botao = ev.target.closest('[data-abrir-doc],[data-baixar-doc],[data-apagar-doc]');
+  if (!botao) return;
+  const id = empresas.ficha.empresa.id;
+  const docId = Number(botao.dataset.abrirDoc || botao.dataset.baixarDoc || botao.dataset.apagarDoc);
+  const doc = empresas.ficha.documentos.find((d) => d.id === docId);
+  if (botao.dataset.apagarDoc) {
+    if (!confirm(`Apagar "${doc.nome}"? O arquivo sai do servidor e não volta.`)) return;
+    return comBotao(botao, async () => {
+      await api(`${caminhoEmpresa(id)}/documentos/${docId}/apagar`, { metodo: 'POST' });
+      aviso(`"${doc.nome}" apagado.`);
+      abrirFichaEmpresa(id);
+    });
+  }
+  await comBotao(botao, async () => {
+    try {
+      const url = URL.createObjectURL(await baixarArquivo(`${caminhoEmpresa(id)}/documentos/${docId}`));
+      if (botao.dataset.abrirDoc) {
+        window.open(url, '_blank', 'noopener');
+      } else {
+        const a = Object.assign(document.createElement('a'), { href: url, download: `${doc.nome}.${doc.mime === 'application/pdf' ? 'pdf' : doc.mime === 'image/png' ? 'png' : 'jpg'}` });
+        document.body.append(a);
+        a.click();
+        a.remove();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      aviso(e.message, { erro: true });
+    }
+  });
+});
+
+// ---- Cadastro e edição da empresa ----
+const mascaraCnpj = (v) => {
+  const d = v.replace(/\D/g, '').slice(0, 14);
+  return d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
+};
+$('#empresa-cnpj').addEventListener('input', (ev) => {
+  ev.target.value = mascaraCnpj(ev.target.value);
+});
+$('#empresa-segmento').innerHTML = Object.entries(SEGMENTOS).map(([v, r]) => `<option value="${v}">${r}</option>`).join('');
+
+const CAMPOS_EMPRESA = { nome: 'empresa-nome', razao_social: 'empresa-razao', responsavel: 'empresa-responsavel', telefone: 'empresa-telefone', email: 'empresa-email', endereco: 'empresa-endereco', cidade: 'empresa-cidade', uf: 'empresa-uf', cep: 'empresa-cep', vencimento: 'empresa-vencimento', observacoes: 'empresa-observacoes' };
+
+function abrirFormEmpresa(e = null) {
+  empresas.editando = e;
+  $('#form-empresa').reset();
+  $('#empresa-titulo').textContent = e ? `Editar ${e.nome}` : 'Nova empresa';
+  $('#empresa-salvar').textContent = e ? 'Salvar' : 'Cadastrar empresa';
+  $('#grupo-situacao').hidden = !e;
+  $('#empresa-erro').textContent = '';
+  $('#cnpj-dica').textContent = 'Com o CNPJ, o painel preenche o resto com os dados da Receita. Confira antes de salvar.';
+  $('#empresa-cnpj').value = e?.cnpj ? mascaraCnpj(e.cnpj) : '';
+  for (const [k, id] of Object.entries(CAMPOS_EMPRESA)) $(`#${id}`).value = e?.[k] ?? '';
+  $('#empresa-segmento').value = e?.segmento || 'imobiliaria';
+  $('#empresa-situacao').value = e?.status || 'implantacao';
+  $('#dialogo-empresa').showModal();
+  (e ? $('#empresa-nome') : $('#empresa-cnpj')).focus();
+}
+$('#nova-empresa').addEventListener('click', () => abrirFormEmpresa());
+$('#editar-empresa').addEventListener('click', () => abrirFormEmpresa(empresas.ficha.empresa));
+
+$('#buscar-cnpj').addEventListener('click', async (ev) => {
+  const cnpj = $('#empresa-cnpj').value.replace(/\D/g, '');
+  $('#empresa-erro').textContent = '';
+  if (cnpj.length !== 14) {
+    $('#empresa-erro').textContent = 'Digite os 14 números do CNPJ.';
+    return;
+  }
+  await comBotao(ev.currentTarget, async () => {
+    try {
+      const d = await api(`/api/cnpj/${cnpj}`);
+      const editando = Boolean(empresas.editando);
+      // Na edição, só preenche o que está vazio: o que a equipe escreveu à mão fica.
+      for (const [k, id] of Object.entries(CAMPOS_EMPRESA)) {
+        const campo = $(`#${id}`);
+        if (d[k] && (!editando || !campo.value.trim())) campo.value = d[k];
+      }
+      if (!editando) $('#empresa-segmento').value = d.segmento;
+      $('#cnpj-dica').textContent = `Receita: ${d.situacao || 'situação não informada'}${d.atividade ? `. Atividade: ${d.atividade}` : ''}. Confira e ajuste o nome.`;
+      if (d.ja_cadastrada && d.ja_cadastrada.id !== empresas.editando?.id) $('#empresa-erro').textContent = `Este CNPJ já está cadastrado: ${d.ja_cadastrada.nome}.`;
+    } catch (e) {
+      $('#empresa-erro').textContent = e.message;
+    }
+  });
+});
+
+$('#form-empresa').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const e = empresas.editando;
+  const corpo = { cnpj: $('#empresa-cnpj').value, segmento: $('#empresa-segmento').value };
+  for (const [k, id] of Object.entries(CAMPOS_EMPRESA)) corpo[k] = $(`#${id}`).value;
+  if (!corpo.nome.trim()) {
+    $('#empresa-erro').textContent = 'Falta o nome da empresa.';
+    return $('#empresa-nome').focus();
+  }
+  if (e) {
+    corpo.status = $('#empresa-situacao').value;
+    const avisos = { pausada: `Pausar ${e.nome}? O agente para de responder os clientes até você ativar de novo.`, arquivada: `Arquivar ${e.nome}? O agente para de responder e ninguém da empresa entra mais no painel. Os dados e as conversas ficam guardados.` };
+    if (corpo.status !== e.status && avisos[corpo.status] && !confirm(avisos[corpo.status])) return;
+  }
+  await comBotao($('#empresa-salvar'), async () => {
+    try {
+      const f = await api(e ? caminhoEmpresa(e.id) : '/api/empresas', { metodo: 'POST', corpo });
+      $('#dialogo-empresa').close();
+      aviso(e ? 'Empresa salva.' : `${f.empresa.nome} cadastrada. Agora o agente e o acesso do cliente.`);
+      if (e) {
+        aplicarFicha(f);
+        recarregarAgentes().catch(() => {});
+      } else {
+        empresas.lista.push({ ...f.empresa, agentes: [], acessos: 0, implantacao: { feitos: 0, total: f.implantacao.length }, mes: null, mensalidade: 0 });
+        location.hash = `#empresas/${f.empresa.id}`;
+      }
+    } catch (err) {
+      $('#empresa-erro').textContent = err.message;
+    }
+  });
+});
+
+// ---- Agentes ----
+function linhaDeCanal(c = {}) {
+  const imob = empresas.ficha?.empresa.segmento === 'imobiliaria';
+  const linha = document.createElement('div');
+  linha.className = 'canal-linha';
+  linha.innerHTML = `
+    <select class="campo" data-c="tipo" aria-label="Tipo do canal"><option value="messenger">Messenger</option><option value="whatsapp">WhatsApp</option></select>
+    <input class="campo" data-c="id" placeholder="ID da Página" aria-label="ID da Página ou do número" maxlength="64" value="${esc(c.id || '')}" ${c.id ? 'readonly title="O ID não muda depois de salvo"' : ''}>
+    <input class="campo" data-c="nome" placeholder="Nome (ex.: Página do Keni)" aria-label="Nome do canal" maxlength="60" value="${esc(c.nome || '')}">
+    ${imob ? `<input class="campo" data-c="creci" placeholder="CRECI" aria-label="CRECI" maxlength="30" value="${esc(c.creci || '')}">` : ''}
+    <button type="button" class="botao botao-pequeno botao-fantasma" data-tirar-canal aria-label="Tirar este canal">Tirar</button>`;
+  linha.querySelector('[data-c="tipo"]').value = c.tipo || 'messenger';
+  linha.querySelector('[data-c="tipo"]').addEventListener('change', (ev) => {
+    linha.querySelector('[data-c="id"]').placeholder = ev.target.value === 'whatsapp' ? 'ID do número (Meta)' : 'ID da Página';
+  });
+  return linha;
+}
+
+function abrirFormAgente(a = null) {
+  empresas.editandoAgente = a;
+  $('#form-agente').reset();
+  $('#agente-titulo').textContent = a ? `Editar ${a.nome}` : `Novo agente para ${empresas.ficha.empresa.nome}`;
+  $('#agente-salvar').textContent = a ? 'Salvar' : 'Cadastrar agente';
+  $('#agente-erro').textContent = '';
+  $('#agente-nome').value = a?.nome || '';
+  $('#agente-assinatura').value = a ? a.assinatura : '';
+  $('#agente-numero').value = a?.numero || '';
+  $('#agente-fluxo').value = a?.fluxo || '';
+  $('#agente-conhecimento').checked = Boolean(a?.conhecimento);
+  const canais = $('#agente-canais');
+  canais.innerHTML = '';
+  for (const c of a?.canais?.length ? a.canais : [{}]) canais.append(linhaDeCanal(c));
+  $('#dialogo-agente').showModal();
+  $('#agente-nome').focus();
+}
+$('#novo-agente').addEventListener('click', () => abrirFormAgente());
+$('#adicionar-canal').addEventListener('click', () => $('#agente-canais').append(linhaDeCanal()));
+$('#agente-canais').addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-tirar-canal]')) ev.target.closest('.canal-linha').remove();
+});
+
+$('#form-agente').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const a = empresas.editandoAgente;
+  const canais = [...$('#agente-canais').querySelectorAll('.canal-linha')]
+    .map((l) => Object.fromEntries([...l.querySelectorAll('[data-c]')].map((x) => [x.dataset.c, x.value.trim()])))
+    .filter((c) => c.id || c.nome);
+  const corpo = {
+    nome: $('#agente-nome').value.trim(),
+    assinatura: $('#agente-assinatura').value || 0,
+    numero: $('#agente-numero').value,
+    fluxo: $('#agente-fluxo').value.trim(),
+    conhecimento: $('#agente-conhecimento').checked,
+    canais,
+  };
+  if (!corpo.nome) {
+    $('#agente-erro').textContent = 'Falta o nome do agente.';
+    return;
+  }
+  if (canais.some((c) => !c.id)) {
+    $('#agente-erro').textContent = 'Cada canal precisa do ID (da Página ou do número).';
+    return;
+  }
+  if (a && a.canais.some((c) => !canais.find((x) => x.id === c.id)) && !confirm('Você tirou um canal. As mensagens que chegarem por ele deixam de aparecer no painel. Continuar?')) return;
+  await comBotao($('#agente-salvar'), async () => {
+    try {
+      const id = empresas.ficha.empresa.id;
+      await api(a ? `/api/agentes/${encodeURIComponent(a.id)}` : `${caminhoEmpresa(id)}/agentes`, { metodo: 'POST', corpo });
+      $('#dialogo-agente').close();
+      aviso(a ? 'Agente salvo.' : `${corpo.nome} cadastrado.`);
+      await recarregarAgentes().catch(() => {});
+      desenharFiltros();
+      abrirFichaEmpresa(id);
+    } catch (err) {
+      $('#agente-erro').textContent = err.message;
+    }
+  });
+});
+
+$('#ficha-agentes').addEventListener('click', (ev) => {
+  const editar = ev.target.closest('[data-editar-agente]');
+  if (editar) return abrirFormAgente(empresas.ficha.agentes.find((a) => a.id === editar.dataset.editarAgente));
+  const colar = ev.target.closest('[data-colar-token]');
+  if (colar) {
+    const a = empresas.ficha.agentes.find((x) => x.id === colar.dataset.agente);
+    empresas.canal = a.canais.find((c) => c.id === colar.dataset.colarToken);
+    $('#form-token').reset();
+    $('#token-erro').textContent = '';
+    $('#token-texto').textContent = `Cole um token de Página da ${empresas.canal.nome} (começa com EA). Com ele, a equipe responde as conversas pelo painel e vê curtidas e comentários. O token fica só no servidor.`;
+    $('#dialogo-token').showModal();
+  }
+});
+$('#form-token').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  await comBotao($('#token-salvar'), async () => {
+    try {
+      const r = await api('/api/canais/token', { metodo: 'POST', corpo: { pagina_id: empresas.canal.id, token: $('#token-valor').value.trim() } });
+      $('#token-valor').value = '';
+      $('#dialogo-token').close();
+      aviso(`Página "${r.nome}" ligada ao painel.`);
+      await recarregarAgentes().catch(() => {});
+      abrirFichaEmpresa(empresas.ficha.empresa.id);
+    } catch (err) {
+      $('#token-erro').textContent = err.message;
+    }
+  });
+});
+
+// ---- Acessos da empresa (usa o mesmo diálogo da aba Acessos) ----
+$('#novo-acesso-empresa').addEventListener('click', () => abrirAcesso(null, empresas.ficha.empresa));
+$('#ficha-acessos').addEventListener('click', (ev) => {
+  const editar = ev.target.closest('[data-editar-acesso]');
+  if (editar) abrirAcesso(empresas.ficha.acessos.find((u) => u.id === Number(editar.dataset.editarAcesso)));
+});
+$('#dialogo-acesso').addEventListener('close', () => {
+  if (estado.aba === 'empresas' && empresas.ficha) abrirFichaEmpresa(empresas.ficha.empresa.id);
+});
+
+function carregarEmpresas(id) {
+  if (id) abrirFichaEmpresa(id);
+  else carregarEmpresasLista();
+}
 
 // ---------- Tempo real ----------
 function pararEventos() {
@@ -2279,6 +2862,9 @@ async function iniciarApp() {
   $('#faixa-demo').hidden = !estado.demo;
   if (estado.demo) $('#trocar-visao').textContent = nodus() ? 'Ver como o cliente vê' : 'Ver como a equipe Nodus vê';
   desenharFiltros();
+  // Para a equipe Nodus, a aba da base de conhecimento do agente não se confunde com Empresas.
+  $('#rotulo-empresa').textContent = nodus() ? 'Conhecimento' : 'Empresa';
+  $('#aba-empresa .titulo-aba').textContent = nodus() ? 'Conhecimento do agente' : 'Empresa';
   $('#aba-conversas').classList.toggle('lado-aberto', estado.ladoAberto);
   await carregarConversas();
   atualizarContadorChamados();

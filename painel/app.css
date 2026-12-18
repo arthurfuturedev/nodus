@@ -536,3 +536,149 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
 .lead-origem { font-size: 12px; color: var(--mudo); }
 .link-botao { border: 0; background: none; padding: 0; color: var(--sinal-texto); font: inherit; cursor: pointer; text-decoration: underline; }
 .tel-acoes { display: flex; gap: 6px; margin-top: -2px; }
+
+/* ---------- Empresas (só donos) ---------- */
+/* Cada segmento tem uma cor: é ela que deixa uma empresa diferente da outra de relance. */
+[data-segmento] { --seg: #98a2b5; }
+[data-segmento='imobiliaria'] { --seg: #8dbff5; }
+[data-segmento='alimentacao'] { --seg: #f7966b; }
+[data-segmento='madeireira'] { --seg: #d9a066; }
+[data-segmento='comercio'] { --seg: #a99cff; }
+[data-segmento='servicos'] { --seg: #62d6e3; }
+[data-segmento='saude'] { --seg: #4ade95; }
+[data-situacao='implantacao'] { --sit: var(--alerta); }
+[data-situacao='ativa'] { --sit: var(--ok); }
+[data-situacao='pausada'] { --sit: var(--violeta); }
+[data-situacao='arquivada'] { --sit: var(--mudo); }
+
+.empresas-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+.vazio-empresas { grid-column: 1 / -1; padding: 28px; border: 1px dashed var(--linha-forte); border-radius: 14px; color: var(--mudo); }
+.cartao-empresa {
+  position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px 14px; align-content: start;
+  padding: 18px 18px 16px 22px; border-radius: 14px; background: var(--painel); border: 1px solid var(--linha);
+  color: var(--texto); text-decoration: none; overflow: hidden;
+}
+.cartao-empresa::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--seg); }
+.cartao-empresa:hover { border-color: color-mix(in srgb, var(--seg) 50%, var(--linha)); }
+.cartao-empresa[data-situacao='arquivada'] { opacity: 0.62; }
+.selo-empresa {
+  width: 56px; height: 56px; border-radius: 12px; display: grid; place-items: center; overflow: hidden; flex: none;
+  background: var(--seg); color: var(--tinta); font: 800 21px/1 var(--disp); letter-spacing: -0.02em;
+}
+.selo-empresa.com-logo { background: #fff; }
+.selo-empresa img { width: 100%; height: 100%; object-fit: contain; }
+.cartao-cabeca { display: grid; gap: 3px; align-self: center; min-width: 0; }
+.cartao-nome { font: 800 20px/1.15 var(--disp); letter-spacing: -0.015em; }
+.cartao-razao { color: var(--mudo); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cartao-marcas, .cartao-cnpj, .cartao-numeros, .cartao-implantacao { grid-column: 1 / -1; }
+.cartao-marcas, .identidade-marcas { display: flex; gap: 6px; flex-wrap: wrap; }
+.marca-segmento { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--seg); background: color-mix(in srgb, var(--seg) 14%, transparent); }
+.marca-situacao { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--linha-forte); color: var(--mudo); font-size: 12px; font-weight: 500; }
+.marca-situacao::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--sit); }
+.cartao-cnpj { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--mudo); font-size: 13px; font-variant-numeric: tabular-nums; }
+.cartao-cnpj b { color: var(--texto); font-weight: 500; }
+.falta { color: var(--alerta); }
+.cartao-numeros { display: flex; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px dashed var(--linha-forte); }
+.cartao-numeros > span { display: grid; gap: 1px; }
+.cartao-numeros b { font: 600 16px/1.2 var(--disp); font-variant-numeric: tabular-nums; }
+.cartao-numeros small { color: var(--mudo); font-size: 12px; }
+.negativo { color: var(--erro); }
+.positivo { color: var(--ok); }
+.cartao-implantacao { display: grid; gap: 6px; color: var(--alerta); font-size: 12px; }
+.barra { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.barra i { height: 4px; border-radius: 2px; background: var(--painel3); }
+.barra i[data-ok] { background: var(--alerta); }
+
+.voltar-empresas { display: inline-block; margin-bottom: 14px; color: var(--mudo); text-decoration: none; font-size: 14px; }
+.voltar-empresas::before { content: '‹'; margin-right: 6px; font-size: 18px; line-height: 0; }
+.voltar-empresas:hover { color: var(--texto); }
+.identidade {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 22px 28px;
+  margin-bottom: 16px; padding: 30px 30px 24px; border-radius: 18px; background: var(--painel); border: 1px solid var(--linha); overflow: hidden;
+}
+.identidade::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 5px; background: var(--seg); }
+.selo-botao { display: grid; justify-items: center; gap: 7px; padding: 0; border: 0; background: none; color: var(--mudo); cursor: pointer; border-radius: 22px; }
+.selo-grande { width: 112px; height: 112px; border-radius: 24px; font-size: 42px; }
+.selo-dica { font-size: 12px; }
+.selo-botao:hover .selo-dica { color: var(--texto); }
+.identidade-texto { display: grid; gap: 7px; min-width: 0; }
+.identidade-nome { font: 800 clamp(28px, 3.6vw, 42px)/1.04 var(--disp); letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.identidade-razao { color: var(--mudo); font-size: 14px; }
+.identidade-linha { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--mudo); font-size: 14px; font-variant-numeric: tabular-nums; }
+.identidade-linha b { color: var(--texto); font-weight: 600; letter-spacing: 0.01em; }
+.identidade-numeros { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding-top: 18px; border-top: 1px dashed var(--linha-forte); }
+.identidade-numeros div { display: grid; gap: 2px; }
+.identidade-numeros dt { color: var(--mudo); font-size: 13px; }
+.identidade-numeros dd { margin: 0; font: 600 22px/1.15 var(--disp); font-variant-numeric: tabular-nums; }
+
+.implantacao { margin-bottom: 16px; padding: 16px 20px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--alerta) 35%, var(--linha)); background: color-mix(in srgb, var(--alerta) 5%, var(--painel)); }
+.implantacao-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.implantacao h2 { font: 600 17px/1.2 var(--disp); }
+.implantacao > p { margin-top: 10px; color: var(--ok); }
+.passos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; }
+.passos li { display: flex; align-items: center; gap: 9px; color: var(--mudo); font-size: 14px; }
+.passos li[data-feito='true'] { color: var(--texto); }
+.passo-marca { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--linha-forte); }
+.passos li[data-feito='true'] .passo-marca { background: var(--ok); border-color: var(--ok); }
+.passos li[data-feito='true'] .passo-marca::after { content: ''; width: 8px; height: 4px; border: solid var(--tinta); border-width: 0 0 2px 2px; transform: translate(0, -1px) rotate(-45deg); }
+
+.ficha-grade { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ficha-coluna { display: grid; gap: 16px; min-width: 0; }
+.agente-ficha { display: grid; gap: 9px; padding: 14px 0; border-top: 1px solid var(--linha); }
+.agente-ficha:first-child { padding-top: 2px; border-top: 0; }
+.agente-topo { display: flex; align-items: baseline; gap: 10px; }
+.agente-topo strong { font: 600 18px/1.2 var(--disp); }
+.agente-topo button { margin-left: auto; }
+.canais-ficha { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.canais-ficha li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 10px; border-radius: 10px; background: var(--painel2); font-size: 14px; }
+.canal-tipo { min-width: 76px; color: var(--mudo); font-size: 12px; }
+.canal-nome { font-weight: 500; }
+.canais-ficha .token-ok, .canais-ficha button { margin-left: auto; }
+.token-ok { color: var(--ok); font-size: 12px; }
+.agente-rodape { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.acessos-ficha { list-style: none; margin: 0; padding: 0; }
+.acessos-ficha li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--linha); }
+.acessos-ficha li:first-child { border-top: 0; padding-top: 2px; }
+.acessos-ficha li > span:first-child { display: grid; min-width: 0; }
+.dados { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; margin: 0; }
+.dados div { display: grid; gap: 2px; min-width: 0; }
+.dados .dado-inteiro { grid-column: 1 / -1; }
+.dados dt { color: var(--mudo); font-size: 13px; }
+.dados dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.documentos { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.documentos li { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 10px; border-radius: 10px; background: var(--painel2); }
+.documentos li.vazio-bloco { display: block; padding: 10px 2px; background: none; }
+.documentos .acoes { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; }
+.doc-icone { grid-row: span 2; display: grid; place-items: center; width: 38px; height: 46px; border-radius: 6px; font-size: 11px; font-weight: 700; color: var(--erro); background: color-mix(in srgb, var(--erro) 16%, var(--painel3)); }
+.doc-icone[data-tipo='imagem'] { color: var(--frio); background: color-mix(in srgb, var(--frio) 16%, var(--painel3)); }
+.doc-info { display: grid; min-width: 0; }
+.doc-info b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.dialogo-largo { width: min(720px, calc(100vw - 24px)); }
+.campos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+.campo-grupo { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.campo-inteiro { grid-column: 1 / -1; }
+.campo-duplo { display: grid; grid-template-columns: 76px 1fr; gap: 10px; }
+.campo-duplo > div { display: grid; gap: 4px; }
+.canais-campo { gap: 8px; }
+.canais-linhas { display: grid; gap: 8px; }
+.canal-linha { display: flex; gap: 8px; align-items: center; }
+.canal-linha .campo { min-width: 0; flex: 1; }
+.canal-linha select.campo { flex: 0 0 132px; }
+.canal-linha [data-c='creci'] { flex: 0 0 110px; }
+
+@media (max-width: 860px) {
+  .empresas-grade { grid-template-columns: 1fr; }
+  .identidade { grid-template-columns: 1fr; padding: 24px 18px 18px; }
+  .selo-grande { width: 84px; height: 84px; border-radius: 18px; font-size: 32px; }
+  .selo-botao { justify-items: start; }
+  .identidade-numeros { grid-template-columns: 1fr 1fr; }
+  .ficha-grade, .campos, .dados { grid-template-columns: 1fr; }
+  .canal-linha { flex-wrap: wrap; }
+  .canal-linha .campo, .canal-linha select.campo, .canal-linha [data-c='creci'] { flex: 1 1 100%; }
+  .acessos-ficha li { grid-template-columns: 1fr auto; }
+  .acessos-ficha li > span:nth-child(2) { grid-row: 2; }
+  /* Com Empresas, o trilho de baixo passou de 9 itens: rola para o lado em vez de espremer os nomes. */
+  .trilho { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .trilho-item { flex: 0 0 auto; min-width: 64px; }
+}

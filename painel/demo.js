@@ -167,6 +167,50 @@
     { id: 3, nome: 'Seu Zé (dono)', email: 'ze@saborda.exemplo', papel: 'cliente', agentes: ['ana'], criado_em: agora - 10 * dia, ultimo_acesso: null },
   ];
 
+
+  // Empresas (área dos donos).
+  const empresas = [
+    { id: 'imobiliaria-horizonte', nome: 'Imobiliária Horizonte', razao_social: 'HORIZONTE NEGOCIOS IMOBILIARIOS LTDA', cnpj: '11222333000181', segmento: 'imobiliaria', status: 'ativa', responsavel: 'Carla Mendes', telefone: '(11) 3333-0000', email: 'contato@horizonte.exemplo', endereco: 'Rua das Acácias, 120, Centro', cidade: 'Campinas', uf: 'SP', cep: '13010-000', vencimento: 10, observacoes: '', criado_em: agora - 95 * dia, atualizado_em: agora - 3 * dia },
+    { id: 'sabor-da-serra', nome: 'Sabor da Serra Delivery', razao_social: 'SABOR DA SERRA ALIMENTOS LTDA', cnpj: null, segmento: 'alimentacao', status: 'ativa', responsavel: 'José Ramos', telefone: '(19) 99000-0002', email: null, endereco: null, cidade: 'Holambra', uf: 'SP', cep: null, vencimento: 5, observacoes: '', criado_em: agora - 40 * dia, atualizado_em: agora - 9 * dia },
+    { id: 'madeireira-pinheiro', nome: 'Madeireira Pinheiro', razao_social: 'MADEIREIRA PINHEIRO LTDA', cnpj: null, segmento: 'madeireira', status: 'implantacao', responsavel: null, telefone: null, email: null, endereco: null, cidade: 'Tangará da Serra', uf: 'MT', cep: null, vencimento: null, observacoes: 'Quer atendimento no WhatsApp e orçamento de tábuas.', criado_em: agora - 2 * dia, atualizado_em: agora - 2 * dia },
+  ];
+  const empresaDoAgente = { bia: 'imobiliaria-horizonte', ana: 'sabor-da-serra' };
+  const empresaDoUsuario = { 2: 'imobiliaria-horizonte', 3: 'sabor-da-serra' };
+  const documentos = [
+    { id: 1, empresa_id: 'imobiliaria-horizonte', nome: 'Cartão CNPJ', tipo: 'cnpj', mime: 'application/pdf', tamanho: 108400, criado_em: agora - 90 * dia, usuario_nome: 'Você' },
+    { id: 2, empresa_id: 'imobiliaria-horizonte', nome: 'Contrato social', tipo: 'contrato', mime: 'application/pdf', tamanho: 1320000, criado_em: agora - 90 * dia, usuario_nome: 'Você' },
+  ];
+  const SEG = { imobiliaria: 'Imobiliária', alimentacao: 'Alimentação', madeireira: 'Madeireira', comercio: 'Comércio', servicos: 'Serviços', saude: 'Saúde', outro: 'Outro' };
+  const fmtCnpj = (c) => (c ? c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : '');
+  const agentesDe = (id) => agentes.filter((a) => empresaDoAgente[a.id] === id);
+  const acessosDe = (id) => usuarios.filter((u) => empresaDoUsuario[u.id] === id).map((u) => ({ ...u, empresa_id: id }));
+  function passosDe(e) {
+    const ags = agentesDe(e.id);
+    return [
+      { chave: 'dados', rotulo: 'Dados da empresa e CNPJ', feito: Boolean(e.cnpj && e.responsavel) },
+      { chave: 'agente', rotulo: 'Agente cadastrado', feito: ags.length > 0 },
+      { chave: 'fluxo', rotulo: 'Fluxo do n8n ligado', feito: ags.length > 0 && ags.every((a) => a.fluxo) },
+      { chave: 'pagina', rotulo: 'Canal com token no painel', feito: ags.some((a) => a.canais.some((c) => c.temToken !== false)) },
+      { chave: 'acesso', rotulo: 'Acesso do cliente criado', feito: acessosDe(e.id).length > 0 },
+      { chave: 'conversa', rotulo: 'Primeira conversa recebida', feito: conversas.some((c) => empresaDoAgente[c.agente_id] === e.id) },
+    ];
+  }
+  const baseEmpresa = (e) => ({ ...e, tem_logo: false, cnpj_formatado: fmtCnpj(e.cnpj), segmento_nome: SEG[e.segmento], mensalidade: agentesDe(e.id).reduce((n, a) => n + a.assinatura, 0) });
+  const mesDe = (e) => (agentesDe(e.id).length ? { ia: e.id === 'sabor-da-serra' ? 31.4 : 58.9, sobra: e.id === 'sabor-da-serra' ? 318.2 : 401.6, conversas: 40 } : null);
+  const resumoEmpresa = (e) => {
+    const p = passosDe(e);
+    return { ...baseEmpresa(e), agentes: agentesDe(e.id).map((a) => ({ id: a.id, nome: a.nome })), acessos: acessosDe(e.id).length, mes: mesDe(e), implantacao: { feitos: p.filter((x) => x.feito).length, total: p.length } };
+  };
+  const fichaEmpresa = (e) => ({
+    empresa: baseEmpresa(e),
+    agentes: agentesDe(e.id).map((a) => ({ ...a, fluxo: a.fluxo || 'https://n8n.exemplo/workflow/demo', canais: a.canais.map((c) => ({ ...c, temToken: c.temToken !== false })) })),
+    acessos: acessosDe(e.id),
+    documentos: documentos.filter((d) => d.empresa_id === e.id).sort((a, b) => b.criado_em - a.criado_em),
+    implantacao: passosDe(e),
+    mes: mesDe(e),
+  });
+  const slugDemo = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'empresa';
+
   const CATEGORIAS = { problema: 'Problema no agente', alteracao: 'Pedido de alteração', duvida: 'Dúvida', financeiro: 'Financeiro' };
   const chamados = [
     {
@@ -285,6 +329,56 @@
     }
     if (/^\/api\/(custos|usuarios)/.test(p) && papel !== 'nodus') throw erro(403, 'Só a equipe Nodus pode ver isto.');
     if (rota === 'POST /api/sair' || rota === 'POST /api/senha') return { ok: true };
+    if (/^\/api\/(empresas|agentes|cnpj)/.test(p) && papel !== 'nodus') throw erro(403, 'Só os donos da Nodus veem e mexem nas empresas.');
+    if (rota === 'GET /api/empresas') return empresas.map(resumoEmpresa);
+    if (rota === 'POST /api/empresas') {
+      if (!String(corpo.nome || '').trim()) throw erro(400, 'Falta o nome da empresa.');
+      const e = { id: slugDemo(corpo.nome), nome: corpo.nome, razao_social: corpo.razao_social || null, cnpj: String(corpo.cnpj || '').replace(/\D/g, '') || null, segmento: corpo.segmento || 'outro', status: 'implantacao', responsavel: corpo.responsavel || null, telefone: corpo.telefone || null, email: corpo.email || null, endereco: corpo.endereco || null, cidade: corpo.cidade || null, uf: (corpo.uf || '').toUpperCase() || null, cep: corpo.cep || null, vencimento: Number(corpo.vencimento) || null, observacoes: corpo.observacoes || '', criado_em: Date.now(), atualizado_em: Date.now() };
+      if (empresas.some((x) => x.id === e.id)) e.id += '-2';
+      empresas.push(e);
+      return fichaEmpresa(e);
+    }
+    if (/^\/api\/cnpj\/\d{14}$/.test(p)) return { cnpj: p.slice(-14), razao_social: 'EMPRESA DE EXEMPLO LTDA', nome: 'Empresa de Exemplo', segmento: 'comercio', atividade: 'Comércio varejista (exemplo)', endereco: 'Avenida Brasil, 100, Centro', cidade: 'Tangará da Serra', uf: 'MT', cep: '78300-000', telefone: '(65) 3326-0000', email: null, situacao: 'ATIVA', ja_cadastrada: null };
+    const mEmpresa = /^\/api\/empresas\/([a-z0-9-]+)(\/agentes|\/logo|\/documentos(?:\/(\d+)\/apagar)?)?$/.exec(p);
+    if (mEmpresa) {
+      const e = empresas.find((x) => x.id === mEmpresa[1]);
+      if (!e) throw erro(404, 'Empresa não encontrada.');
+      const sub = mEmpresa[2] || '';
+      if (!sub && metodo === 'GET') return fichaEmpresa(e);
+      if (!sub) {
+        for (const k of ['nome', 'razao_social', 'segmento', 'status', 'responsavel', 'telefone', 'email', 'endereco', 'cidade', 'uf', 'cep', 'observacoes']) if (corpo[k] !== undefined) e[k] = corpo[k] || null;
+        if (corpo.cnpj !== undefined) e.cnpj = String(corpo.cnpj || '').replace(/\D/g, '') || null;
+        if (corpo.vencimento !== undefined) e.vencimento = Number(corpo.vencimento) || null;
+        e.atualizado_em = Date.now();
+        return fichaEmpresa(e);
+      }
+      if (sub === '/agentes') {
+        const id = slugDemo(corpo.nome);
+        agentes.push({ id, nome: corpo.nome, cliente: e.nome, numero: corpo.numero || '', assinatura: Number(corpo.assinatura) || 0, fluxo: corpo.fluxo || '', canais: (corpo.canais || []).map((c) => ({ ...c, temToken: false })), temPosts: false, temPaginas: (corpo.canais || []).some((c) => c.tipo === 'messenger'), conhecimento: Boolean(corpo.conhecimento), posts: null });
+        empresaDoAgente[id] = e.id;
+        return { agente: agentes.at(-1), ...fichaEmpresa(e) };
+      }
+      if (sub === '/logo') throw erro(400, 'Na demonstração a logo não é guardada.');
+      if (sub === '/documentos') {
+        const a = corpo.arquivo || {};
+        documentos.push({ id: documentos.length + 1, empresa_id: e.id, nome: q('nome') || 'Documento', tipo: q('tipo') || 'outro', mime: a.tipo || 'application/pdf', tamanho: a.tamanho || 0, criado_em: Date.now(), usuario_nome: 'Você' });
+        return { documento: documentos.at(-1) };
+      }
+      if (mEmpresa[3]) {
+        documentos.splice(documentos.findIndex((d) => d.id === Number(mEmpresa[3])), 1);
+        return { ok: true };
+      }
+    }
+    const mAgente = /^\/api\/agentes\/([a-z0-9-]+)$/.exec(p);
+    if (mAgente && metodo === 'POST') {
+      const a = agentes.find((x) => x.id === mAgente[1]);
+      if (!a) throw erro(404, 'Agente não encontrado.');
+      Object.assign(a, { nome: corpo.nome ?? a.nome, numero: corpo.numero ?? a.numero, assinatura: corpo.assinatura !== undefined ? Number(corpo.assinatura) : a.assinatura, fluxo: corpo.fluxo ?? a.fluxo, conhecimento: corpo.conhecimento ?? a.conhecimento });
+      if (corpo.canais) a.canais = corpo.canais.map((c) => ({ ...c, temToken: a.canais.find((x) => x.id === c.id)?.temToken ?? false }));
+      return { agente: a };
+    }
+    if (rota === 'POST /api/canais/token') throw erro(400, 'Na demonstração não dá para ligar Páginas.');
+
 
     if (rota === 'GET /api/conversas') {
       const busca = (q('busca') || '').toLowerCase();
@@ -457,8 +551,11 @@
     if (rota === 'GET /api/usuarios') return usuarios;
     if (rota === 'POST /api/usuarios') {
       if (usuarios.some((u) => u.email === String(corpo.email).toLowerCase())) throw erro(409, 'Já existe um acesso com esse e-mail.');
-      usuarios.push({ id: usuarios.length + 1, nome: corpo.nome, email: String(corpo.email).toLowerCase(), papel: corpo.papel, agentes: corpo.papel === 'nodus' ? [] : corpo.agentes, criado_em: Date.now(), ultimo_acesso: null });
-      return { id: usuarios.length, senhaProvisoria: 'demo-sem-senha' };
+      const novoId = Math.max(...usuarios.map((u) => u.id)) + 1;
+      const agentesDoNovo = corpo.empresa_id ? agentesDe(corpo.empresa_id).map((a) => a.id) : corpo.papel === 'nodus' ? [] : corpo.agentes;
+      usuarios.push({ id: novoId, nome: corpo.nome, email: String(corpo.email).toLowerCase(), papel: corpo.papel, agentes: agentesDoNovo, criado_em: Date.now(), ultimo_acesso: null });
+      if (corpo.empresa_id) empresaDoUsuario[novoId] = corpo.empresa_id;
+      return { id: novoId, senhaProvisoria: 'demo-sem-senha' };
     }
     const mUsuario = /^\/api\/usuarios\/(\d+)(\/remover)?$/.exec(p);
     if (mUsuario && metodo === 'POST') {

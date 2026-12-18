@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0B0E14">
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self'; font-src 'self'; connect-src 'self' https:; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data: blob:; style-src 'self'; font-src 'self'; connect-src 'self' https:; base-uri 'none'; form-action 'self'">
   <title>Painel Nodus</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="preload" href="fontes/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=202612181337">
-  <script src="config.js?v=202612181337"></script>
-  <script src="demo.js?v=202612181337"></script>
-  <script src="app.js?v=202612181337" type="module"></script>
+  <link rel="stylesheet" href="app.css?v=202612181620">
+  <script src="config.js?v=202612181620"></script>
+  <script src="demo.js?v=202612181620"></script>
+  <script src="app.js?v=202612181620" type="module"></script>
 </head>
 <body>
   <svg width="0" height="0" class="sprites" aria-hidden="true">
@@ -28,6 +28,7 @@
     <symbol id="i-chamados" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5V10a2 2 0 0 0 0 4v2.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5V14a2 2 0 0 0 0-4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14.5 5v14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2 2.2"/></symbol>
     <symbol id="i-eventos" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 5 12 2.5-6h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-empresa" viewBox="0 0 24 24"><path d="M4.5 20V6.5A1.5 1.5 0 0 1 6 5h6.5A1.5 1.5 0 0 1 14 6.5V20M14 10h4a1.5 1.5 0 0 1 1.5 1.5V20M3 20h18M7.5 9h3.5M7.5 12.5h3.5M7.5 16h3.5M16.5 14h.5M16.5 17h.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-empresas" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="6" y="8.5" width="5" height="5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13.5 9.5h4.5M13.5 12.5h3M6 16.5h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-conta" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 20c.8-3.7 3.8-6 7.5-6s6.7 2.3 7.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-ondas" viewBox="0 0 16 16"><circle cx="4" cy="8" r="2" fill="currentColor"/><path class="onda1" d="M8 4.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="onda2" d="M11 2a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
   </svg>
@@ -58,6 +59,7 @@
   <div id="app" class="app" hidden>
     <nav class="trilho" aria-label="Seções">
       <a class="trilho-marca" href="#conversas" aria-label="Início do painel" id="trilho-marca"><svg aria-hidden="true"><use href="#logo"/></svg></a>
+      <a class="trilho-item" href="#empresas" data-aba="empresas" data-so-dono><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresas"/></svg></span><span>Empresas</span></a>
       <a class="trilho-item" href="#conversas" data-aba="conversas">
         <span class="trilho-icone"><svg aria-hidden="true"><use href="#i-conversas"/></svg><b class="contador" id="contador" hidden></b></span>
         <span>Conversas</span>
@@ -67,7 +69,7 @@
         <span class="trilho-icone"><svg aria-hidden="true"><use href="#i-chamados"/></svg><b class="contador" id="contador-chamados" hidden></b></span>
         <span>Chamados</span>
       </a>
-      <a class="trilho-item" href="#empresa" data-aba="empresa"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresa"/></svg></span><span>Empresa</span></a>
+      <a class="trilho-item" href="#empresa" data-aba="empresa"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresa"/></svg></span><span id="rotulo-empresa">Empresa</span></a>
       <a class="trilho-item" href="#posts" data-aba="posts"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-posts"/></svg></span><span>Posts</span></a>
       <a class="trilho-item" href="#custos" data-aba="custos" data-so-nodus><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-custos"/></svg></span><span>Custos</span></a>
       <a class="trilho-item" href="#acessos" data-aba="acessos" data-so-nodus><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-acessos"/></svg></span><span>Acessos</span></a>
@@ -113,6 +115,59 @@
         </div>
       </article>
       <aside class="lado" id="lado" aria-label="Dados do cliente e notas internas" hidden></aside>
+    </section>
+
+    <section id="aba-empresas" class="aba aba-larga" hidden>
+      <div id="empresas-vista">
+        <header class="aba-topo">
+          <div>
+            <h1 class="titulo-aba">Empresas</h1>
+            <p class="mudo">Clientes da Nodus, seus agentes, acessos e documentos. Só os donos veem esta área.</p>
+          </div>
+          <div class="aba-topo-acoes">
+            <input type="search" id="empresas-busca" class="campo campo-curto" placeholder="Buscar por nome ou CNPJ" aria-label="Buscar empresa">
+            <select id="empresas-situacao" class="campo campo-curto" aria-label="Situação">
+              <option value="">Todas, menos arquivadas</option>
+              <option value="implantacao">Em implantação</option>
+              <option value="ativa">Ativas</option>
+              <option value="pausada">Pausadas</option>
+              <option value="arquivada">Arquivadas</option>
+            </select>
+            <button type="button" class="botao botao-principal" id="nova-empresa">Nova empresa</button>
+          </div>
+        </header>
+        <div class="empresas-grade" id="empresas-grade" aria-live="polite"></div>
+      </div>
+
+      <div id="empresa-ficha" hidden>
+        <a class="voltar-empresas" href="#empresas">Todas as empresas</a>
+        <section class="identidade" id="identidade" aria-labelledby="identidade-nome"></section>
+        <section class="implantacao" id="implantacao" aria-label="Implantação"></section>
+        <div class="ficha-grade">
+          <div class="ficha-coluna">
+            <section class="bloco" aria-labelledby="titulo-agentes">
+              <div class="bloco-topo"><h2 id="titulo-agentes">Agentes</h2><button type="button" class="botao botao-pequeno" id="novo-agente">Novo agente</button></div>
+              <div id="ficha-agentes"></div>
+            </section>
+            <section class="bloco" aria-labelledby="titulo-acessos-empresa">
+              <div class="bloco-topo"><h2 id="titulo-acessos-empresa">Acessos do cliente</h2><button type="button" class="botao botao-pequeno" id="novo-acesso-empresa">Criar acesso</button></div>
+              <div id="ficha-acessos"></div>
+            </section>
+          </div>
+          <div class="ficha-coluna">
+            <section class="bloco" aria-labelledby="titulo-dados">
+              <div class="bloco-topo"><h2 id="titulo-dados">Dados cadastrais</h2><button type="button" class="botao botao-pequeno" id="editar-empresa">Editar</button></div>
+              <dl class="dados" id="ficha-dados"></dl>
+            </section>
+            <section class="bloco" aria-labelledby="titulo-documentos">
+              <div class="bloco-topo"><h2 id="titulo-documentos">Documentos</h2><button type="button" class="botao botao-pequeno" id="enviar-documento">Enviar documento</button></div>
+              <ul class="documentos" id="ficha-documentos"></ul>
+            </section>
+          </div>
+        </div>
+      </div>
+      <input type="file" id="arquivo-logo" accept="image/png,image/jpeg,image/webp" hidden>
+      <input type="file" id="arquivo-documento" accept="application/pdf,image/png,image/jpeg" hidden>
     </section>
 
     <section id="aba-empresa" class="aba aba-larga" hidden>
@@ -316,6 +371,111 @@
         <button type="button" class="botao botao-fantasma" id="acesso-nova-senha" hidden>Gerar nova senha</button>
         <button type="submit" class="botao botao-principal" id="acesso-salvar">Criar acesso</button>
       </footer>
+    </form>
+  </dialog>
+
+
+  <dialog id="dialogo-empresa" class="dialogo dialogo-largo" aria-labelledby="empresa-titulo">
+    <form class="dialogo-corpo" id="form-empresa" novalidate>
+      <header class="dialogo-topo">
+        <h2 id="empresa-titulo">Nova empresa</h2>
+        <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
+      </header>
+      <div class="campos">
+        <div class="campo-grupo campo-inteiro">
+          <label for="empresa-cnpj" class="pequeno mudo">CNPJ</label>
+          <div class="ligar-linha">
+            <input id="empresa-cnpj" class="campo" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00" autocomplete="off">
+            <button type="button" class="botao" id="buscar-cnpj">Buscar dados</button>
+          </div>
+          <p class="pequeno mudo" id="cnpj-dica">Com o CNPJ, o painel preenche o resto com os dados da Receita. Confira antes de salvar.</p>
+        </div>
+        <div class="campo-grupo"><label for="empresa-nome" class="pequeno mudo">Nome (como o cliente é chamado)</label><input id="empresa-nome" class="campo" maxlength="80" required></div>
+        <div class="campo-grupo"><label for="empresa-segmento" class="pequeno mudo">Segmento</label><select id="empresa-segmento" class="campo"></select></div>
+        <div class="campo-grupo campo-inteiro"><label for="empresa-razao" class="pequeno mudo">Razão social</label><input id="empresa-razao" class="campo" maxlength="120"></div>
+        <div class="campo-grupo"><label for="empresa-responsavel" class="pequeno mudo">Responsável</label><input id="empresa-responsavel" class="campo" maxlength="80"></div>
+        <div class="campo-grupo"><label for="empresa-telefone" class="pequeno mudo">Telefone</label><input id="empresa-telefone" class="campo" maxlength="30" inputmode="tel"></div>
+        <div class="campo-grupo campo-inteiro"><label for="empresa-email" class="pequeno mudo">E-mail</label><input id="empresa-email" type="email" class="campo" maxlength="120"></div>
+        <div class="campo-grupo campo-inteiro"><label for="empresa-endereco" class="pequeno mudo">Endereço</label><input id="empresa-endereco" class="campo" maxlength="200"></div>
+        <div class="campo-grupo"><label for="empresa-cidade" class="pequeno mudo">Cidade</label><input id="empresa-cidade" class="campo" maxlength="60"></div>
+        <div class="campo-grupo campo-duplo">
+          <div><label for="empresa-uf" class="pequeno mudo">UF</label><input id="empresa-uf" class="campo" maxlength="2" autocapitalize="characters"></div>
+          <div><label for="empresa-cep" class="pequeno mudo">CEP</label><input id="empresa-cep" class="campo" maxlength="9" inputmode="numeric"></div>
+        </div>
+        <div class="campo-grupo"><label for="empresa-vencimento" class="pequeno mudo">Vencimento (dia do mês)</label><input id="empresa-vencimento" type="number" min="1" max="31" class="campo"></div>
+        <div class="campo-grupo" id="grupo-situacao"><label for="empresa-situacao" class="pequeno mudo">Situação</label>
+          <select id="empresa-situacao" class="campo">
+            <option value="implantacao">Em implantação</option>
+            <option value="ativa">Ativa</option>
+            <option value="pausada">Pausada: o agente para de responder</option>
+            <option value="arquivada">Arquivada: o cliente não entra mais</option>
+          </select>
+        </div>
+        <div class="campo-grupo campo-inteiro"><label for="empresa-observacoes" class="pequeno mudo">Observações internas</label><textarea id="empresa-observacoes" class="campo" rows="3" maxlength="2000"></textarea></div>
+      </div>
+      <p class="erro" id="empresa-erro" role="alert"></p>
+      <footer class="dialogo-acoes">
+        <button type="submit" class="botao botao-principal" id="empresa-salvar">Cadastrar empresa</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-agente" class="dialogo dialogo-largo" aria-labelledby="agente-titulo">
+    <form class="dialogo-corpo" id="form-agente" novalidate>
+      <header class="dialogo-topo">
+        <h2 id="agente-titulo">Novo agente</h2>
+        <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
+      </header>
+      <div class="campos">
+        <div class="campo-grupo"><label for="agente-nome" class="pequeno mudo">Nome do agente</label><input id="agente-nome" class="campo" maxlength="60" required placeholder="Telles"></div>
+        <div class="campo-grupo"><label for="agente-assinatura" class="pequeno mudo">Mensalidade (R$)</label><input id="agente-assinatura" type="number" min="0" step="0.01" class="campo" placeholder="500"></div>
+        <div class="campo-grupo campo-inteiro"><label for="agente-numero" class="pequeno mudo">WhatsApp que recebe os resumos</label><input id="agente-numero" class="campo" maxlength="20" inputmode="tel" placeholder="5565999999999"></div>
+        <div class="campo-grupo campo-inteiro"><label for="agente-fluxo" class="pequeno mudo">Link do fluxo no n8n</label><input id="agente-fluxo" class="campo" maxlength="300" placeholder="https://n8n…/workflow/…"></div>
+        <label class="marcar campo-inteiro"><input type="checkbox" id="agente-conhecimento"> O fluxo já lê os dados da empresa editados no painel</label>
+      </div>
+      <fieldset class="escolha canais-campo">
+        <legend class="pequeno mudo">Canais (Página do Facebook ou número do WhatsApp)</legend>
+        <div id="agente-canais" class="canais-linhas"></div>
+        <button type="button" class="botao botao-pequeno" id="adicionar-canal">Adicionar canal</button>
+        <p class="pequeno mudo">O token da Página não vai aqui: depois de salvar, use "Colar token" no cartão do agente.</p>
+      </fieldset>
+      <p class="erro" id="agente-erro" role="alert"></p>
+      <footer class="dialogo-acoes">
+        <button type="submit" class="botao botao-principal" id="agente-salvar">Cadastrar agente</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-documento" class="dialogo" aria-labelledby="documento-titulo">
+    <form class="dialogo-corpo" id="form-documento">
+      <header class="dialogo-topo">
+        <h2 id="documento-titulo">Guardar documento</h2>
+        <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
+      </header>
+      <p class="pequeno mudo" id="documento-arquivo"></p>
+      <fieldset class="escolha">
+        <legend class="pequeno mudo">Que documento é</legend>
+        <label class="marcar"><input type="radio" name="tipo-doc" value="cnpj" checked> Cartão CNPJ</label>
+        <label class="marcar"><input type="radio" name="tipo-doc" value="contrato"> Contrato social</label>
+        <label class="marcar"><input type="radio" name="tipo-doc" value="outro"> Outro</label>
+      </fieldset>
+      <label for="documento-nome" class="pequeno mudo">Nome na lista</label>
+      <input id="documento-nome" class="campo" maxlength="120" required>
+      <p class="erro" id="documento-erro" role="alert"></p>
+      <footer class="dialogo-acoes"><button type="submit" class="botao botao-principal" id="documento-salvar">Guardar</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-token" class="dialogo" aria-labelledby="token-titulo">
+    <form class="dialogo-corpo" id="form-token">
+      <header class="dialogo-topo">
+        <h2 id="token-titulo">Colar token</h2>
+        <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
+      </header>
+      <p class="pequeno" id="token-texto"></p>
+      <input type="password" class="campo" id="token-valor" autocomplete="off" spellcheck="false" required aria-label="Token da Página">
+      <p class="erro" id="token-erro" role="alert"></p>
+      <footer class="dialogo-acoes"><button type="submit" class="botao botao-principal" id="token-salvar">Ligar Página</button></footer>
     </form>
   </dialog>
 
