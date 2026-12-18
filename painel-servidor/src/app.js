@@ -475,6 +475,8 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       };
       const r = repo.leadDoFluxo(conversa.id, { temperatura, motivo: campo('motivo', 160), orcamento: campo('orcamento', 120), interesse: campo('interesse', 300) });
       repo.dadosDoFluxo(conversa.id, { telefone: telefoneDoFluxo(corpo.telefone) });
+      // Custo da leitura (Haiku) entra como custo da conversa, com o nome do modelo.
+      registrarUsoDaConversa(conversa, corpo.modelo, corpo.uso);
       avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
       if (r.virouQuente) {
         evento({ agente_id: conversa.agente_id, tipo: 'lead', nivel: 'info', conversa_id: conversa.id, texto: `Lead quente: ${nomeDoContato(conversa)}${r.conversa.lead_motivo ? ` (${r.conversa.lead_motivo})` : ''}.` });

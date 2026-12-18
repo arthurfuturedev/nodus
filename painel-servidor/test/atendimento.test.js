@@ -303,6 +303,14 @@ test('lead: leitura automática, ajuste manual que a leitura respeita, e aviso s
   assert.equal(c.lead_temperatura, 'FRIO');
   assert.equal(c.lead_manual, false);
 
+  // O custo da leitura com o Haiku entra na conversa.
+  const antesUso = repo.db.prepare('SELECT COUNT(*) n FROM uso WHERE conversa_id = ?').get(conversa_id).n;
+  await lead({ temperatura: 'FRIO', modelo: 'claude-haiku-5-5', uso: { input_tokens: 3000, output_tokens: 120 } });
+  const uso = repo.db.prepare('SELECT * FROM uso WHERE conversa_id = ? ORDER BY id DESC LIMIT 1').get(conversa_id);
+  assert.equal(repo.db.prepare('SELECT COUNT(*) n FROM uso WHERE conversa_id = ?').get(conversa_id).n, antesUso + 1);
+  assert.equal(uso.modelo, 'claude-haiku-5-5');
+  assert.ok(Math.abs(uso.custo_usd - (3000 * 0.1 + 120 * 0.5) / 1e6) < 1e-9, uso.custo_usd);
+
   // Validação e permissão.
   assert.equal((await lead({ temperatura: 'FERVENDO' })).status, 400);
   assert.equal((await pedir(B, `/api/conversas/${conversa_id}/lead`, { metodo: 'POST', quem: 'rafael', corpo: { temperatura: 'X' } })).status, 400);
