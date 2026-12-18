@@ -359,6 +359,8 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       return {
         conversa_id: conversa.id,
         agente_id: conversa.agente_id,
+        // Sem nome: o fluxo busca o nome do perfil (com o token da Página, que fica no n8n) e manda em /api/n8n/contato.
+        contato_nome: conversa.contato_nome || null,
         duplicada: false,
         agente_deve_responder: conversa.agente_ativo,
         historico: historicoParaClaude(repo.mensagens(conversa.id, 40)),

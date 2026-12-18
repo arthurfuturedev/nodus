@@ -93,7 +93,9 @@ test('notas internas: a equipe do cliente e a Nodus escrevem; só o autor (ou a 
 });
 
 test('dados do contato: a equipe edita; o fluxo preenche sem passar por cima do que a equipe escreveu', async () => {
-  const { conversa_id } = await novaConversa('d1', 'Procuro casa até 300 mil');
+  const primeira = await novaConversa('d1', 'Procuro casa até 300 mil');
+  const { conversa_id } = primeira;
+  assert.equal(primeira.contato_nome, null); // o fluxo sabe que precisa buscar o nome
   await pedir(I, '/api/n8n/contato', { metodo: 'POST', corpo: { pagina_id: PAGINA, contato_id: 'd1', telefone: '65 99999-0000', resumo: 'Casa até R$ 300 mil, MCMV', nome: 'Joana' } });
   let c = (await pedir(B, `/api/conversas/${conversa_id}`, { quem: 'rafael' })).dados.conversa;
   assert.equal(c.telefone, '65 99999-0000');

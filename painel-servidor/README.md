@@ -116,7 +116,7 @@ Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`)
 
 | Chamada (pela porta interna, ou com o cabeçalho `x-api-key` de fora) | Manda | Recebe |
 | --- | --- | --- |
-| `POST /api/n8n/mensagem-recebida` | `pagina_id`, `contato_id`, `texto`, `mid` | `conversa_id`, `agente_id`, `agente_deve_responder`, `historico` e `conhecimento` (os dados da empresa editados pelo cliente, prontos para o prompt; vazio se nada foi preenchido) |
+| `POST /api/n8n/mensagem-recebida` | `pagina_id`, `contato_id`, `texto`, `mid` | `conversa_id`, `agente_id`, `agente_deve_responder`, `historico`, `contato_nome` (null quando o painel ainda não sabe o nome: o fluxo busca no perfil e manda em `/api/n8n/contato`) e `conhecimento` (os dados da empresa editados pelo cliente, prontos para o prompt; vazio se nada foi preenchido) |
 | `POST /api/n8n/resposta-enviada` | `conversa_id`, `texto`, `mid`, `modelo`, `uso` | só registra |
 | `POST /api/n8n/responder` | `conversa_id`, `texto`, `modelo`, `uso` | o painel envia (até 3 balões) e registra |
 | `POST /api/n8n/eco` | `pagina_id`, `contato_id`, `texto`, `mid` | resposta dada pelo app da Meta aparece no painel e o agente pausa |
