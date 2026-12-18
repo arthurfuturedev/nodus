@@ -115,6 +115,14 @@ test('dados do contato: a equipe edita; o fluxo preenche sem passar por cima do 
   c = (await pedir(B, `/api/conversas/${nova.conversa_id}`, { quem: 'rafael' })).dados.conversa;
   assert.equal(c.resumo, 'Visita sexta às 9h');
   assert.equal(c.telefone, '65 97777-2222');
+  // Com o resumo completo que foi ao corretor, ele vai para o painel no lugar da frase do evento.
+  const outra = await novaConversa('d3', 'Quero financiar');
+  await pedir(I, '/api/n8n/evento', { metodo: 'POST', corpo: { pagina_id: PAGINA, contato_id: 'd3', tipo: 'resumo', texto: 'Telles passou Bruna para Keni.', nome: 'Bruna', resumo: 'Nome: Bruna\nRenda familiar: R$ 4.000\nFGTS: sim' } });
+  c = (await pedir(B, `/api/conversas/${outra.conversa_id}`, { quem: 'rafael' })).dados.conversa;
+  assert.equal(c.resumo, 'Nome: Bruna\nRenda familiar: R$ 4.000\nFGTS: sim');
+  assert.equal(c.contato_nome, 'Bruna');
+  const ev = (await pedir(B, '/api/atividade?agente_id=telles', { quem: 'rafael' })).dados.itens.find((e) => e.conversa_id === outra.conversa_id && e.tipo === 'resumo');
+  assert.equal(ev.texto, 'Telles passou Bruna para Keni.');
 });
 
 test('aguardando humano: passado para a equipe conta até alguém responder ou assumir', async () => {

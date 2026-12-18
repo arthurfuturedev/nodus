@@ -403,7 +403,13 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, e
       const mensagem = texto(corpo.texto, 'texto', { max: 600 });
       if (conversa && (tipo === 'visita' || tipo === 'resumo')) {
         repo.marcarHumano(conversa.id);
-        repo.dadosDoFluxo(conversa.id, { resumo: mensagem, telefone: telefoneDoFluxo(corpo.telefone) });
+        // resumo: o resumo completo que o fluxo mandou ao corretor (se vier); senão, o texto do evento.
+        const nome = texto(corpo.nome, 'nome', { max: 120, obrigatorio: false });
+        repo.dadosDoFluxo(conversa.id, {
+          resumo: texto(corpo.resumo, 'resumo', { max: 1500, obrigatorio: false }) || mensagem,
+          telefone: telefoneDoFluxo(corpo.telefone),
+          contato_nome: nome && nome !== '-' ? nome : null,
+        });
         avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
       }
       evento({ agente_id, tipo, nivel: tipo === 'erro' ? 'erro' : 'info', conversa_id: conversa?.id || null, texto: mensagem });
