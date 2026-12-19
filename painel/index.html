@@ -10,10 +10,10 @@
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="preload" href="fontes/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=202612182230">
-  <script src="config.js?v=202612182230"></script>
-  <script src="demo.js?v=202612182230"></script>
-  <script src="app.js?v=202612182230" type="module"></script>
+  <link rel="stylesheet" href="app.css?v=202612191600">
+  <script src="config.js?v=202612191600"></script>
+  <script src="demo.js?v=202612191600"></script>
+  <script src="app.js?v=202612191600" type="module"></script>
 </head>
 <body>
   <svg width="0" height="0" class="sprites" aria-hidden="true">
@@ -38,7 +38,7 @@
     <div class="entrar-cartao">
       <svg class="entrar-marca" aria-hidden="true"><use href="#logo"/></svg>
       <h1>Painel Nodus</h1>
-      <p class="entrar-sub">Conversas, posts e custos dos agentes de IA da Nodus.</p>
+      <p class="entrar-sub">Conversas, chamados e posts dos agentes de IA da Nodus.</p>
       <form id="form-entrar" class="entrar-form">
         <label for="email">E-mail</label>
         <input id="email" name="email" type="email" class="campo" autocomplete="username" required>
@@ -96,15 +96,15 @@
           <select id="filtro-agente" class="campo" aria-label="Agente"></select>
           <input type="search" id="busca" class="campo" placeholder="Buscar por nome ou mensagem" aria-label="Buscar conversas">
           <select id="filtro-pagina" class="campo" aria-label="Página" hidden></select>
-          <div class="segmentos" id="filtro-lista" role="group" aria-label="Mostrar">
-            <button type="button" data-filtro="" aria-pressed="true">Todas</button>
-            <button type="button" data-filtro="humano" aria-pressed="false">Precisa de você <b class="segmento-num" id="num-humano" hidden></b></button>
-            <button type="button" data-filtro="QUENTE" aria-pressed="false">Quentes <b class="segmento-num" id="num-quentes" hidden></b></button>
+          <div class="pilulas" id="filtro-lista" role="group" aria-label="Mostrar">
+            <button type="button" class="pilula" data-filtro="" aria-pressed="true">Todas</button>
+            <button type="button" class="pilula" data-filtro="humano" aria-pressed="false">Precisa de você<b class="pilula-num" id="num-humano" hidden></b></button>
+            <button type="button" class="pilula" data-filtro="QUENTE" aria-pressed="false">Quentes<b class="pilula-num" id="num-quentes" hidden></b></button>
           </div>
         </header>
         <ul id="lista-conversas" class="lista-itens"></ul>
       </aside>
-      <article class="conversa" id="conversa" aria-live="polite">
+      <article class="conversa" id="conversa">
         <div class="vazio">
           <p class="mudo">Escolha uma conversa.</p>
         </div>
@@ -122,7 +122,7 @@
           <div class="aba-topo-acoes">
             <input type="search" id="empresas-busca" class="campo campo-curto" placeholder="Buscar por nome ou CNPJ" aria-label="Buscar empresa">
             <select id="empresas-situacao" class="campo campo-curto" aria-label="Situação">
-              <option value="">Todas, menos arquivadas</option>
+              <option value="">Sem as arquivadas</option>
               <option value="implantacao">Em implantação</option>
               <option value="ativa">Ativas</option>
               <option value="pausada">Pausadas</option>
@@ -131,7 +131,7 @@
             <button type="button" class="botao botao-principal" id="nova-empresa">Nova empresa</button>
           </div>
         </header>
-        <div class="empresas-grade" id="empresas-grade" aria-live="polite"></div>
+        <div class="empresas-grade" id="empresas-grade"></div>
       </div>
 
       <div id="empresa-ficha" hidden>
@@ -237,7 +237,7 @@
         </header>
         <ul id="lista-chamados" class="lista-itens"></ul>
       </aside>
-      <article class="conversa" id="chamado" aria-live="polite">
+      <article class="conversa" id="chamado">
         <div class="vazio">
           <svg class="vazio-marca" aria-hidden="true"><use href="#logo"/></svg>
           <p id="chamado-vazio-texto">Escolha um chamado para ver a conversa.</p>
@@ -284,29 +284,37 @@
     </section>
 
     <section id="aba-custos" class="aba aba-larga" hidden>
+      <a class="voltar-empresas" id="custos-voltar" href="#custos" hidden>Todos os custos</a>
       <header class="aba-topo">
-        <div>
-          <h1 class="titulo-aba">Custos</h1>
-          <p class="mudo" id="custos-sub"></p>
+        <div class="custos-titulo">
+          <span id="custos-selo" class="custos-selo" hidden></span>
+          <div>
+            <h1 class="titulo-aba" id="custos-h1">Custos</h1>
+            <p class="mudo" id="custos-sub"></p>
+          </div>
         </div>
         <div class="aba-topo-acoes">
-          <select id="custos-agente" class="campo campo-curto" aria-label="Agente"></select>
+          <select id="custos-agente" class="campo campo-curto" aria-label="Agente" hidden></select>
           <input type="month" id="mes" class="campo campo-curto" aria-label="Mês">
         </div>
       </header>
       <div class="cotacao" id="cotacao"></div>
       <div class="ligar" id="ligar-anthropic" hidden></div>
+      <section class="bloco-empresas-custo" id="bloco-por-empresa" aria-labelledby="titulo-por-empresa">
+        <h2 id="titulo-por-empresa" class="titulo-secao">Por empresa</h2>
+        <div class="empresas-grade" id="custos-empresas"></div>
+      </section>
       <div class="custos-grade">
         <section class="conta" aria-label="Conta do mês" id="conta"></section>
         <section class="indicadores" id="indicadores"></section>
       </div>
       <section class="bloco custos-clientes" id="bloco-por-agente">
-        <div class="bloco-topo"><h2>Por cliente</h2></div>
-        <div class="tabela-rolagem"><table id="por-agente"></table></div>
+        <div class="bloco-topo"><h2>Por agente</h2></div>
+        <div class="tabela-rolagem" role="region" aria-label="Custos por agente" tabindex="0"><table id="por-agente"></table></div>
       </section>
       <div class="custos-grade custos-tabelas">
-        <section class="bloco"><div class="bloco-topo"><h2>Por modelo</h2></div><div class="tabela-rolagem"><table id="por-modelo"></table></div></section>
-        <section class="bloco"><div class="bloco-topo"><h2>Por dia</h2></div><div class="tabela-rolagem"><table id="por-dia"></table></div></section>
+        <section class="bloco"><div class="bloco-topo"><h2>Por modelo</h2></div><div class="tabela-rolagem" role="region" aria-label="Custos por modelo" tabindex="0"><table id="por-modelo"></table></div></section>
+        <section class="bloco"><div class="bloco-topo"><h2>Por dia</h2></div><div class="tabela-rolagem" role="region" aria-label="Custos por dia" tabindex="0"><table id="por-dia"></table></div></section>
       </div>
     </section>
 
@@ -319,7 +327,7 @@
         <button type="button" class="botao botao-principal" id="novo-acesso">Novo acesso</button>
       </header>
       <section class="bloco">
-        <div class="tabela-rolagem"><table id="tabela-acessos" class="tabela-acessos"></table></div>
+        <div class="tabela-rolagem" role="region" aria-label="Acessos" tabindex="0"><table id="tabela-acessos" class="tabela-acessos"></table></div>
       </section>
     </section>
   </div>
@@ -538,5 +546,6 @@
   </dialog>
 
   <div class="aviso" id="aviso" role="status" aria-live="polite"></div>
+  <div class="sr-only" id="anuncio" role="status" aria-live="polite"></div>
 </body>
 </html>

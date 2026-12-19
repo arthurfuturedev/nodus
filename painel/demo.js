@@ -281,15 +281,18 @@
       lead_temperatura, lead_motivo, lead_orcamento, lead_interesse, lead_manual, lead_em,
       id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
   }
-  function custos(agente_id) {
-    const lista = agente_id ? agentes.filter((a) => a.id === agente_id) : agentes;
-    const fator = agente_id === 'bia' ? 0.62 : agente_id === 'ana' ? 0.38 : 1;
+  function custos(agente_id, empresa_id) {
+    let lista = empresa_id ? agentesDe(empresa_id) : agentes;
+    if (agente_id) lista = agentes.filter((a) => a.id === agente_id);
+    const pesos = { bia: 0.62, ana: 0.38 };
+    const fator = lista.length === agentes.length ? 1 : lista.reduce((s, a) => s + (pesos[a.id] || 0), 0);
+    agente_id = lista.length === 1 ? lista[0].id : agente_id;
     const assinatura = lista.reduce((s, a) => s + a.assinatura, 0);
     const taxa = assinatura * 0.0499;
     const vps = (42.99 * lista.length) / agentes.length;
     const ia = 61.4 * fator;
     const porDia = Array.from({ length: 16 }, (_, n) => ({ dia: new Date(agora - n * dia).toISOString().slice(0, 10), reais: (2.1 + (n % 4) * 0.35) * fator, conversas: Math.round((9 + (n % 5)) * fator), chamadasPost: agente_id === 'ana' ? 0 : 2 }));
-    const realUsd = agente_id ? null : 5.62;
+    const realUsd = lista.length === agentes.length ? 5.62 : null;
     return {
       mes: new Date().toISOString().slice(0, 7),
       mesEmAndamento: true,
@@ -306,6 +309,16 @@
       conversas: { quantidade: Math.round(172 * fator), custoMedio: 0.2075 },
       posts: { publicados: agente_id === 'ana' ? 0 : 32, custoMedio: agente_id === 'ana' ? null : 0.0066 },
       assinatura: { valor: assinatura, taxaCobranca: taxa, vps, ia, sobra: assinatura - taxa - vps - ia },
+      empresa: empresa_id ? (({ id, nome, segmento, status, atualizado_em }) => ({ id, nome, segmento, status, atualizado_em, tem_logo: false }))(empresas.find((e) => e.id === empresa_id)) : undefined,
+      porEmpresa: empresas
+        .map((e) => {
+          const meus = lista.filter((a) => empresaDoAgente[a.id] === e.id);
+          if (!meus.length) return null;
+          const f = meus.reduce((s, a) => s + (pesos[a.id] || 0), 0);
+          const assinatura = meus.reduce((s, a) => s + a.assinatura, 0);
+          return { id: e.id, nome: e.nome, segmento: e.segmento, status: e.status, tem_logo: false, atualizado_em: e.atualizado_em, agentes: meus.map((a) => a.id), assinatura, ia: 35.9 * f, sobra: assinatura * (1 - 0.0499) - (42.99 * meus.length) / agentes.length - 61.4 * f, conversas: Math.round(172 * f), posts: meus.some((a) => a.id === 'bia') ? 32 : 0 };
+        })
+        .filter(Boolean),
       porModelo: [
         { modelo: 'claude-sonnet-5-5', chamadas: Math.round(390 * fator), entrada: Math.round(585000 * fator), cache_leitura: Math.round(3120000 * fator), saida: Math.round(46800 * fator), reais: 30.2 * fator },
         { modelo: 'claude-haiku-5-5', chamadas: Math.round(610 * fator), entrada: Math.round(915000 * fator), cache_leitura: Math.round(4880000 * fator), saida: Math.round(73200 * fator), reais: 5.7 * fator },
@@ -509,7 +522,7 @@
       return { id: posts.length, fb_post_id: null, ref: corpo.ref };
     }
 
-    if (rota === 'GET /api/custos') return custos(q('agente_id'));
+    if (rota === 'GET /api/custos') return custos(q('agente_id'), q('empresa_id'));
     if (rota === 'POST /api/custos/atualizar') return { ok: true };
 
     if (rota === 'GET /api/atividade') {

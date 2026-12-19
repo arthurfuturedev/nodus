@@ -346,6 +346,40 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     ];
   }
 
+  // Soma as linhas por agente em uma linha por empresa (agente sem empresa fica em "Sem empresa").
+  function porEmpresa(linhasPorAgente, lista) {
+    const doAgente = new Map(lista.map((a) => [a.id, a.empresa_id || '']));
+    const grupos = new Map();
+    for (const l of linhasPorAgente) {
+      const id = doAgente.get(l.id) || '';
+      if (!grupos.has(id)) {
+        const e = id ? repo.empresa(id) : null;
+        grupos.set(id, {
+          id,
+          nome: e?.nome || 'Sem empresa',
+          segmento: e?.segmento || 'outro',
+          status: e?.status || 'ativa',
+          tem_logo: Boolean(e?.logo),
+          atualizado_em: e?.atualizado_em || null,
+          agentes: [],
+          assinatura: 0,
+          ia: 0,
+          sobra: 0,
+          conversas: 0,
+          posts: 0,
+        });
+      }
+      const g = grupos.get(id);
+      g.agentes.push(l.id);
+      g.assinatura += l.assinatura;
+      g.ia += l.ia;
+      g.sobra += l.sobra;
+      g.conversas += l.conversas;
+      g.posts += l.posts;
+    }
+    return [...grupos.values()].sort((a, b) => b.assinatura - a.assinatura || a.nome.localeCompare(b.nome, 'pt-BR'));
+  }
+
   const empresaBase = (e) => ({ ...e, logo: undefined, tem_logo: Boolean(e.logo), cnpj_formatado: e.cnpj ? formatarCnpj(e.cnpj) : '', segmento_nome: SEGMENTOS[e.segmento] || SEGMENTOS.outro });
 
   function mesDaEmpresa(lista) {
@@ -1135,11 +1169,20 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       return { posts_ativos: repo.ajuste(`posts_ativos:${agente.id}`, true) };
     },
 
+    // Custos: no topo, todas as empresas, com uma linha por empresa; com empresa_id, só os agentes dela.
     'GET /api/custos': async ({ usuario, url }) => {
       exigirNodus(usuario);
       const agente_id = url.searchParams.get('agente_id');
-      const lista = agente_id ? [exigirAgente(usuario, agente_id)] : [...agentes.values()];
-      return resumoDoMes({
+      const empresa_id = url.searchParams.get('empresa_id');
+      let empresa = null;
+      let lista = [...agentes.values()];
+      if (empresa_id) {
+        empresa = repo.empresa(empresa_id);
+        if (!empresa) throw new ErroHttp(404, 'Empresa não encontrada.');
+        lista = lista.filter((a) => a.empresa_id === empresa_id);
+      }
+      if (agente_id) lista = [exigirAgente(usuario, agente_id)];
+      const resumo = resumoDoMes({
         repo,
         config,
         agentes: lista,
@@ -1148,6 +1191,9 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         cambio: atualizacoes?.cambio() || { dolar: config.custos.dolar, iof: config.custos.iof, fonte: 'valor fixo do .env', em: null },
         custoReal: atualizacoes?.custoReal() || null,
       });
+      if (empresa) resumo.empresa = { id: empresa.id, nome: empresa.nome, segmento: empresa.segmento, status: empresa.status, tem_logo: Boolean(empresa.logo), atualizado_em: empresa.atualizado_em };
+      resumo.porEmpresa = porEmpresa(resumo.porAgente, lista);
+      return resumo;
     },
 
     // Só os donos colam tokens. Eles ficam no banco da VPS e nunca voltam para a tela.

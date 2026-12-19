@@ -461,6 +461,30 @@ describe('rotas de empresas', () => {
     assert.equal((await baixar('/api/empresas/sabor-da-serra/logo', 'rafael')).status, 403);
   });
 
+  test('custos: o topo traz uma linha por empresa e o filtro por empresa soma só os agentes dela', async () => {
+    const todos = await pedir(B, '/api/custos', { quem: 'arthur' });
+    assert.equal(todos.status, 200);
+    const edna = todos.dados.porEmpresa.find((e) => e.id === 'edna-telles-imoveis');
+    assert.equal(edna.nome, 'Edna Telles Imóveis');
+    assert.equal(edna.segmento, 'imobiliaria');
+    const ficha = (await pedir(B, '/api/empresas', { quem: 'arthur' })).dados.find((e) => e.id === 'edna-telles-imoveis');
+    assert.equal(edna.assinatura, ficha.mensalidade, 'mensalidade da empresa = soma dos agentes dela');
+    assert.deepEqual([...edna.agentes].sort(), ficha.agentes.map((a) => a.id).sort());
+    for (const campo of ['ia', 'sobra', 'conversas', 'posts', 'status', 'tem_logo']) assert.ok(campo in edna, campo);
+    const soma = todos.dados.porEmpresa.reduce((s, e) => s + e.assinatura, 0);
+    assert.equal(soma, todos.dados.assinatura.valor, 'as empresas somam o total');
+
+    const so = await pedir(B, '/api/custos?empresa_id=edna-telles-imoveis', { quem: 'arthur' });
+    assert.equal(so.status, 200);
+    assert.deepEqual(so.dados.porAgente.map((a) => a.id).sort(), ficha.agentes.map((a) => a.id).sort());
+    assert.equal(so.dados.empresa.id, 'edna-telles-imoveis');
+    assert.equal(so.dados.empresa.nome, 'Edna Telles Imóveis');
+    assert.equal(so.dados.assinatura.valor, ficha.mensalidade);
+    assert.equal(so.dados.porEmpresa.length, 1);
+    assert.equal((await pedir(B, '/api/custos?empresa_id=nao-existe', { quem: 'arthur' })).status, 404);
+    assert.equal((await pedir(B, '/api/custos?empresa_id=edna-telles-imoveis', { quem: 'rafael' })).status, 403);
+  });
+
   test('visão geral: cada empresa diz quantas conversas esperam a equipe e quantos leads quentes', async () => {
     const { conversa_id } = (await mensagem('p1', 'c-quente')).dados;
     await pedir(I, '/api/n8n/lead', { metodo: 'POST', corpo: { conversa_id, temperatura: 'QUENTE', motivo: 'quer visitar' } });

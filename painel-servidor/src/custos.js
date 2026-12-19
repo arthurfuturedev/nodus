@@ -66,8 +66,15 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, mes, cambio
   // Valor real da Anthropic: o total da organização, ou o do workspace do agente (se cada cliente tiver o seu).
   let real = null;
   if (custoReal?.ligado && custoReal.mes === mesTexto) {
-    const umAgente = agentes.length === 1 ? agentes[0] : null;
-    const usd = umAgente ? (umAgente.workspace ? custoReal.porWorkspace?.[umAgente.workspace] ?? 0 : null) : custoReal.usd;
+    // O total da organização só descreve todos os agentes juntos. Um grupo (uma empresa) só tem valor real
+    // se cada agente dele tiver o próprio workspace na Anthropic.
+    const todos = agentes.length >= totalDeAgentes;
+    const comWorkspace = agentes.every((a) => a.workspace);
+    const usd = todos
+      ? custoReal.usd
+      : comWorkspace
+        ? agentes.reduce((s, a) => s + (custoReal.porWorkspace?.[a.workspace] ?? 0), 0)
+        : null;
     if (usd != null) {
       const [ano, mesNum] = mesTexto.split('-').map(Number);
       const diasCompletos = custoReal.ate ? Math.max(0, Math.round((custoReal.ate - Date.UTC(ano, mesNum - 1, 1)) / DIA)) : 0;

@@ -253,3 +253,35 @@ Tema escuro permanente, fundo quase preto e um só ciano: são sinais Tier 2 e 3
   - F3: se haverá paleta de categoria separada;
   - NEEDS INTENT: o tema escuro.
 - **Bucket 3 (candidate, reported only):** F1. Ao trocar de contexto de dono dos dados (empresa, conta), todo painel que mostra dado desse contexto volta ao estado vazio, e não só o estado em memória. Não registrado.
+
+## Re-check (19/12, depois das correções)
+
+Mesma cobertura da primeira passada: 41 telas, 1440×900 e 375×812, as mesmas medições.
+- Nenhum texto ficou abaixo do mínimo. O aviso foi medido parado na tela, porque em transição de opacidade a leitura sai falsa.
+- Nenhum controle sem nome.
+- Nenhuma rolagem lateral na página.
+
+| Finding | Estado | Prova |
+|---|---|---|
+| F1 | resolvido | `vazia-d`: o Restaurante mostra "Escolha uma conversa.", sem a conversa da Edna e sem a caixa de resposta. |
+| F2 | resolvido | Token `--borda-campo #6b7489`, calculado entre 3,03 e 4,13:1 nas quatro superfícies. A borda renderizada não foi medida por script. |
+| F3 | resolvido | Sem faixa lateral, sem barra de topo, selo e chip neutros. As cores de estado ficam só para estado. |
+| F4 | resolvido | Em 375, o item ativo fica dentro de 0–375 nas seis abas da empresa. A borda esmaece quando há mais itens. |
+| F5 | resolvido | Custos: o lado direito dos controles fica em 359 de 375. Filtro de situação sem corte (texto encurtado para "Sem as arquivadas"). |
+| F6 | resolvido para os erros vistos | O cliente lê "Sem conexão agora…" no lugar de "fetch failed" e "ENOTFOUND". A equipe vê o detalhe. O caminho do erro #10 foi testado só pelo mapa, não renderizado aqui. |
+| F7 | resolvido | Conversas usa as mesmas pílulas de Chamados, Eventos e Posts. `.segmentos` saiu do CSS. |
+| F8 | resolvido | "Conhecimento" para a equipe; título "O que o agente sabe". |
+| F9 | parcial | Tamanhos de fonte de 17 para 10; raios em 6 / 8 / 12 / 999, mais as exceções do selo e da barra de 2px. `painel/DESIGN.md` foi criado como PROVISÓRIO. Faltam o z-index por papel e a decisão sobre 13/14. |
+| F10 | resolvido no código | As regiões grandes não são mais "ao vivo". Uma região escondida anuncia só a mensagem nova do cliente. Não testado com leitor de tela. |
+
+Notas:
+- Feitas: números dos cartões alinhados no pé, eixo esquerdo da ficha em 18px, metadado do chamado como texto, Eventos em 2 colunas no celular, aviso com "Agora não", tabelas com nome e foco, título por tela e foco no h1 ao trocar de aba, sombra do lado com 16px, subtítulo do login e rótulos nos campos do canal.
+- "Editar" com dois visuais ficou como está, por decisão: ação de linha é mais discreta que ação de seção. A regra está no `DESIGN.md`.
+
+Introduzido e resolvido nesta passada: o rótulo "Conhecimento" cortava no trilho de 84px. O trilho passou a 96px, e nenhum rótulo corta mais.
+
+Novo nesta passada: Custos por empresa. O topo traz um cartão por empresa; clicar abre o detalhe (agentes, modelo, dia) com "Todos os custos" para voltar. Testado em 1440 e 375 e pela suíte (`custos: o topo traz uma linha por empresa…` e `custos: o total real da organização não é atribuído a um grupo de agentes`).
+
+**Verdict after fixes: MINOR FIXES.** As falhas de correção foram resolvidas. O que resta é limitado e está registrado:
+- F9 parcial;
+- a pergunta do tema.
