@@ -376,6 +376,7 @@ function criarRepositorio(db) {
     sessao: q('SELECT * FROM sessoes WHERE token_hash = ? AND expira_em > ?'),
     apagarSessao: q('DELETE FROM sessoes WHERE token_hash = ?'),
     apagarSessoesDoUsuario: q('DELETE FROM sessoes WHERE usuario_id = ?'),
+    apagarOutrasSessoes: q('DELETE FROM sessoes WHERE usuario_id = ? AND token_hash <> ?'),
     limparSessoesVencidas: q('DELETE FROM sessoes WHERE expira_em <= ?'),
   };
 
@@ -839,6 +840,11 @@ function criarRepositorio(db) {
 
     apagarSessoesDoUsuario(usuario_id) {
       sql.apagarSessoesDoUsuario.run(Number(usuario_id));
+    },
+
+    /** Troca de senha: derruba os outros aparelhos e mantém só a sessão de quem trocou. */
+    apagarOutrasSessoes(usuario_id, token_hash) {
+      return sql.apagarOutrasSessoes.run(Number(usuario_id), String(token_hash)).changes;
     },
 
     // ---------- Empresas ----------

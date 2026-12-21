@@ -60,9 +60,13 @@ export function criarLimitador({ maximo = 8, janelaMs = 15 * 60 * 1000 } = {}) {
       tentativas.set(chave, t);
       return t.length >= maximo;
     },
+    /** Devolve quantas falhas a chave tem na janela, contando esta. */
     falhou(chave, agora = Date.now()) {
-      tentativas.set(chave, [...(tentativas.get(chave) || []), agora]);
+      const t = [...(tentativas.get(chave) || []).filter((x) => agora - x < janelaMs), agora];
+      tentativas.set(chave, t);
+      return t.length;
     },
+    maximo,
     limpar(chave) {
       tentativas.delete(chave);
     },

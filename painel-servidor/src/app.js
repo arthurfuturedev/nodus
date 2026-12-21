@@ -575,6 +575,13 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     if (!u || acessoEncerrado(u)) return null;
     let lista = agentesDe(u);
     let empresa_id = u.papel === 'cliente' ? u.empresa_id || null : null;
+    // Defesa extra: um acesso de cliente nunca vê agente de outra empresa, nem se o cadastro errar.
+    if (u.papel === 'cliente' && u.empresa_id) {
+      lista = lista.filter((id) => {
+        const dona = agentes.get(id)?.empresa_id;
+        return !dona || dona === u.empresa_id;
+      });
+    }
     // A equipe Nodus trabalha "dentro" de uma empresa mandando o cabeçalho x-empresa: só os agentes dela.
     const escopo = String(req.headers['x-empresa'] || '').trim().slice(0, 60);
     if (escopo && u.papel === 'nodus') {
@@ -872,7 +879,10 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       const nova = texto(corpo.nova, 'nova senha', { max: 200 });
       if (nova.length < 10) throw new ErroHttp(400, 'A nova senha precisa de pelo menos 10 caracteres.');
       repo.trocarSenha(usuario.id, hashSenha(nova));
-      return { ok: true };
+      // Quem roubou uma sessão perde o acesso quando a pessoa troca a senha. Este aparelho continua entrando.
+      const encerradas = repo.apagarOutrasSessoes(usuario.id, usuario.tokenHash);
+      evento({ tipo: 'sistema', texto: `${usuario.nome} trocou a própria senha${encerradas ? ` e ${encerradas === 1 ? '1 sessão aberta em outro aparelho foi encerrada' : `${encerradas} sessões abertas em outros aparelhos foram encerradas`}` : ''}.` });
+      return { ok: true, sessoes_encerradas: encerradas };
     },
 
     'GET /api/conversas': async ({ usuario, url }) => {
@@ -1418,9 +1428,12 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       }
       let lista = papel === 'cliente' ? validarAgentes(corpo.agentes) : [];
       if (empresa_id && !lista.length) lista = agentesDaEmpresa(empresa_id).map((a) => a.id);
+      if (papel === 'cliente') exigirUmaEmpresa(lista, empresa_id);
       if (papel === 'cliente' && !empresa_id) empresa_id = lista.map((id) => agentes.get(id)?.empresa_id).find(Boolean) || null;
       const senha = senhaProvisoria();
-      const id = repo.criarUsuario({ nome: texto(corpo.nome, 'nome', { max: 80 }), email, senha_hash: hashSenha(senha), papel, agentes: lista, empresa_id });
+      const nome = texto(corpo.nome, 'nome', { max: 80 });
+      const id = repo.criarUsuario({ nome, email, senha_hash: hashSenha(senha), papel, agentes: lista, empresa_id });
+      evento({ tipo: 'sistema', texto: `${usuario.nome} criou o acesso de ${nome} (${email}, ${papel === 'nodus' ? 'equipe Nodus' : 'cliente'}).` });
       return { id, senhaProvisoria: senha };
     },
 
@@ -1431,16 +1444,19 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       const papel = corpo.papel === undefined ? undefined : corpo.papel === 'nodus' ? 'nodus' : 'cliente';
       exigirPodeMexer(usuario, alvo, papel);
       if (alvo.id === usuario.id && papel === 'cliente') throw new ErroHttp(400, 'Você não pode tirar o seu próprio acesso da equipe Nodus.');
-      repo.atualizarUsuario(alvo.id, {
-        nome: corpo.nome === undefined ? undefined : texto(corpo.nome, 'nome', { max: 80 }),
-        papel,
-        agentes: corpo.agentes === undefined ? undefined : validarAgentes(corpo.agentes),
-      });
+      const listaNova = corpo.agentes === undefined ? undefined : validarAgentes(corpo.agentes);
+      if (listaNova && (papel ?? alvo.papel) === 'cliente') exigirUmaEmpresa(listaNova, alvo.empresa_id);
+      const nomeNovo = corpo.nome === undefined ? undefined : texto(corpo.nome, 'nome', { max: 80 });
+      repo.atualizarUsuario(alvo.id, { nome: nomeNovo, papel, agentes: listaNova });
+      if (nomeNovo !== undefined || papel !== undefined || listaNova !== undefined) {
+        evento({ tipo: 'sistema', texto: `${usuario.nome} mudou o acesso de ${alvo.nome} (${alvo.email}).` });
+      }
       let senhaNova = null;
       if (corpo.novaSenha === true) {
         senhaNova = senhaProvisoria();
         repo.trocarSenha(alvo.id, hashSenha(senhaNova));
         repo.apagarSessoesDoUsuario(alvo.id);
+        evento({ tipo: 'sistema', nivel: 'aviso', texto: `${usuario.nome} gerou uma senha nova para ${alvo.nome} (${alvo.email}). As sessões abertas dele foram encerradas.` });
       }
       return { ok: true, senhaProvisoria: senhaNova };
     },
@@ -1452,6 +1468,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       if (!alvo) throw new ErroHttp(404, 'Acesso não encontrado.');
       exigirPodeMexer(usuario, alvo);
       repo.apagarUsuario(alvo.id);
+      evento({ tipo: 'sistema', texto: `${usuario.nome} removeu o acesso de ${alvo.nome} (${alvo.email}).` });
       return { ok: true };
     },
   };
@@ -1460,6 +1477,13 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     const ids = Array.isArray(lista) ? lista.map(String) : [];
     for (const id of ids) if (!agentes.has(id)) throw new ErroHttp(400, `Agente ${id} não existe.`);
     return [...new Set(ids)];
+  }
+
+  /** Acesso de cliente: todos os agentes que ele vê são de uma empresa só (a do acesso, quando ele já tem uma). */
+  function exigirUmaEmpresa(lista, empresa_id) {
+    const empresas = new Set(lista.map((id) => agentes.get(id)?.empresa_id).filter(Boolean));
+    if (empresa_id) empresas.add(empresa_id);
+    if (empresas.size > 1) throw new ErroHttp(400, 'Um acesso de cliente só pode ver agentes de uma empresa.');
   }
 
   function casar(tabela, metodo, caminho) {
@@ -1570,7 +1594,11 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
           const u = repo.usuarioPorEmail(email);
           if (!senhaConfere(corpo.senha || '', u?.senha_hash) || !u) {
             limitador.falhou(`ip:${ip}`);
-            limitador.falhou(`email:${email}`);
+            const falhas = limitador.falhou(`email:${email}`);
+            // Conta que existe chegou no limite: a equipe fica sabendo (pode ser alguém tentando adivinhar a senha).
+            if (u && falhas === limitador.maximo) {
+              evento({ tipo: 'sistema', nivel: 'aviso', texto: `Login de ${u.email} bloqueado por 15 minutos: ${falhas} senhas erradas seguidas (último IP ${ip.slice(0, 64) || 'desconhecido'}).` });
+            }
             throw new ErroHttp(401, 'E-mail ou senha errados.');
           }
           limitador.limpar(`ip:${ip}`);
@@ -1619,7 +1647,9 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       // ErroHttp: status próprio. Regra do negócio (ex.: sábado): 409. Erro da Meta ou do Claude: 502.
       const status = e instanceof ErroHttp ? e.status : e.regra ? 409 : e.externo ? 502 : 500;
       if (status >= 500) console.error(`[erro] ${req.method} ${caminho}: ${e.stack || e.message}`);
-      if (!res.headersSent) return json(res, status, { erro: e.message || 'Erro inesperado.' });
+      // Erro que ninguém previu (banco, disco, bug): o detalhe fica só no log do servidor, nunca vai para a tela.
+      const inesperado = status === 500 && !(e instanceof ErroHttp);
+      if (!res.headersSent) return json(res, status, { erro: inesperado ? 'Erro inesperado no servidor. Tente de novo; se continuar, avise a Nodus.' : e.message || 'Erro inesperado.' });
       res.end();
     }
   }

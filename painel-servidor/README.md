@@ -163,13 +163,22 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 55 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
+npm test           # 91 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
 ```
 
 > **Ao mudar as telas (pasta `painel/`):** troque o `?v=` dos quatro arquivos no `painel/index.html` (app.css, config.js, demo.js, app.js) por um valor novo, por exemplo a data e hora. O GitHub Pages deixa o navegador guardar cada arquivo por alguns minutos; com o `?v=` novo, o HTML novo sempre carrega o JavaScript novo, e ninguém fica com metade de cada versão.
 
 Sem dependências: Node 22 puro, banco SQLite num arquivo só.
 
-Backup: `docker cp painel-nodus:/app/painel-servidor/dados/painel.db ./backup-$(date +%F).db`
+Backup: o painel faz uma cópia por dia em `dados/backups`, mas no mesmo disco da VPS. A cópia que vale é a de fora: `backup-externo.sh` (veja abaixo).
+
+## 8. Segurança
+
+- **Cópia fora da VPS:** `backup-externo.sh` pega a cópia diária, confere o banco (`PRAGMA integrity_check`), junta `.env` e `agentes.json`, criptografa (AES-256, senha só de vocês) e manda para a nuvem pelo rclone. As instruções de preparar, agendar e **restaurar** estão no começo do arquivo. Teste a restauração uma vez.
+- **Porta interna do n8n:** a 3001 aceita `/api/n8n` sem chave para qualquer container na rede do n8n. Ponha o cabeçalho `x-api-key` em todos os nós "Painel:" (apontando para `http://painel-nodus:3000/api/n8n/...`) e depois desligue com `PORTA_INTERNA=0` no `.env`.
+- **Trocar a senha** derruba as sessões abertas nos outros aparelhos.
+- **Acessos de cliente** só veem agentes de uma empresa, mesmo se o cadastro errar.
+- **Trilha de auditoria** (aba Eventos, só a equipe vê): criar, mudar, gerar senha e remover acesso; troca de senha; login bloqueado depois de 8 senhas erradas.
+- **Erros inesperados** não mostram detalhe interno na tela; o detalhe fica no log (`docker compose logs painel-nodus`).
 
 Fontes Geist e Bricolage Grotesque servidas pelo próprio painel, licença SIL OFL (`painel/fontes`).
