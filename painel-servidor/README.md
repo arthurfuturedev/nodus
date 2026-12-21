@@ -56,7 +56,7 @@ Se a VPS não tiver Traefik, o painel fica em `127.0.0.1:3210` (a 3000 é do WAH
 
 Em **Acessos**, **Novo acesso** gera uma senha provisória, que aparece uma vez para você mandar à pessoa. Senha guardada com scrypt e sessão de 12 horas (30 dias com "Manter conectado").
 
-**Verificação em duas etapas (donos e equipe Nodus, obrigatória):** no primeiro acesso, o painel só mostra a tela de ativar. A pessoa lê o QR num app autenticador (Google Authenticator, Microsoft Authenticator, 1Password), digita o código e recebe 10 códigos de recuperação, que aparecem uma vez só. Daí em diante, o login pede senha e código. Ativar derruba as sessões abertas só com a senha.
+**Verificação em duas etapas (donos e equipe Nodus, obrigatória):** no primeiro acesso, o painel só mostra a tela de ativar. A pessoa confirma a senha (uma sessão sozinha não ativa: ativar derruba as outras sessões), lê o QR num app autenticador (Google Authenticator, Microsoft Authenticator, 1Password), digita o código e recebe 10 códigos de recuperação, que aparecem uma vez só. Daí em diante, o login pede senha e código. Ativar derruba as sessões abertas só com a senha.
 
 - Perdeu o celular: entra com um código de recuperação (cada um vale uma vez).
 - Alguém da equipe sem celular e sem códigos: um dono abre **Acessos → Editar → Zerar duas etapas**, e a pessoa ativa de novo.
@@ -176,7 +176,7 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 128 testes: duas etapas (TOTP, códigos de recuperação, QR lido de volta pelo OpenCV quando há python3 com cv2), bloqueio de login, cofre da SEGREDO_CHAVE, instalador, site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
+npm test           # 129 testes: duas etapas (TOTP, códigos de recuperação, QR lido de volta pelo OpenCV quando há python3 com cv2), bloqueio de login, cofre da SEGREDO_CHAVE, instalador, site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
 ```
 
 > **Ao mudar as telas (pasta `painel/`):** troque o `?v=` dos quatro arquivos no `painel/index.html` (app.css, config.js, demo.js, app.js) e o do `import` do `qr.js` no começo do `app.js` por um valor novo, por exemplo a data e hora. O GitHub Pages deixa o navegador guardar cada arquivo por alguns minutos; com o `?v=` novo, o HTML novo sempre carrega o JavaScript novo, e ninguém fica com metade de cada versão.
