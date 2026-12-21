@@ -284,9 +284,11 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     return { valores, atualizado_em: salvo?.atualizado_em || null, atualizado_por: salvo?.atualizado_por || null, texto: textoDoConhecimento(agente.cliente, valores) };
   }
 
+  // Aviso com agente vai para quem vê esse agente; aviso sem agente (eventos do sistema, como a trilha de
+  // acessos) vai só para a equipe Nodus.
   function avisar(evento, dados = {}) {
     const linha = `event: ${evento}\ndata: ${JSON.stringify(dados)}\n\n`;
-    for (const o of ouvintes) if (!dados.agente_id || o.agentes.has(dados.agente_id)) o.res.write(linha);
+    for (const o of ouvintes) if (dados.agente_id ? o.agentes.has(dados.agente_id) : o.equipe) o.res.write(linha);
   }
 
   const pingTimer = setInterval(() => {
@@ -1619,7 +1621,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         if (caminho === '/api/eventos' && req.method === 'GET') {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
           res.write(': conectado\n\n');
-          const ouvinte = { res, agentes: new Set(usuario.agentes) };
+          const ouvinte = { res, agentes: new Set(usuario.agentes), equipe: usuario.papel === 'nodus' };
           ouvintes.add(ouvinte);
           req.on('close', () => ouvintes.delete(ouvinte));
           return;

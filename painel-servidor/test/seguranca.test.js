@@ -173,3 +173,27 @@ test('IP do login: vale o último endereço do X-Forwarded-For (o que o proxy vi
   assert.match(aviso, /último IP 203\.0\.113\.77/);
   assert.ok(!aviso.includes('1.2.3.4'), 'o IP inventado por quem chama não vai para a trilha');
 });
+
+/** Abre o canal de avisos ao vivo (/api/eventos) e junta tudo o que chegar. */
+function ouvir(token) {
+  const recebido = [];
+  const req = http.get(`${base}/api/eventos`, { headers: { authorization: `Bearer ${token}` } }, (res) => {
+    res.setEncoding('utf8');
+    res.on('data', (parte) => recebido.push(parte));
+  });
+  req.on('error', () => {});
+  return { texto: () => recebido.join(''), fechar: () => req.destroy() };
+}
+
+test('aviso ao vivo de evento do sistema (sem agente) só vai para a equipe, nunca para o cliente', async () => {
+  const cliente = ouvir(await entrar('corretor@imob.com', 'senha-do-corretor'));
+  const arthur = await entrar('arthur@nodus.com', 'senha-do-arthur');
+  const equipe = ouvir(arthur);
+  await new Promise((ok) => setTimeout(ok, 150));
+  await pedir('/api/usuarios', { metodo: 'POST', token: arthur, corpo: { nome: 'Caio', email: 'caio@imob.com', papel: 'cliente', agentes: ['telles'] } });
+  await new Promise((ok) => setTimeout(ok, 150));
+  cliente.fechar();
+  equipe.fechar();
+  assert.match(equipe.texto(), /"tipo":"sistema"/, 'a equipe recebe o aviso da trilha');
+  assert.doesNotMatch(cliente.texto(), /"tipo":"sistema"/, 'o cliente não fica sabendo de acessos criados');
+});
