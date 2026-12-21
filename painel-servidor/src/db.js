@@ -270,6 +270,12 @@ export function abrirBanco(arquivo) {
   if (!colunas('posts').has('foto')) db.exec('ALTER TABLE posts ADD COLUMN foto TEXT');
   if (!colunas('mensagens').has('anexos')) db.exec('ALTER TABLE mensagens ADD COLUMN anexos TEXT');
   if (!colunas('usuarios').has('empresa_id')) db.exec('ALTER TABLE usuarios ADD COLUMN empresa_id TEXT');
+  // Verificação em duas etapas (equipe Nodus): segredo cifrado pelo cofre, quando ativou, último passo usado
+  // (o mesmo código não entra duas vezes) e os códigos de recuperação que sobram (só o hash, em JSON).
+  const colunasUsuario = colunas('usuarios');
+  for (const nome of ['totp_segredo TEXT', 'totp_ativo_em INTEGER', 'totp_ultimo_passo INTEGER', 'totp_recuperacao TEXT']) {
+    if (!colunasUsuario.has(nome.split(' ')[0])) db.exec(`ALTER TABLE usuarios ADD COLUMN ${nome}`);
+  }
   const colunasConversa = colunas('conversas');
   for (const [nome, tipo] of [
     ['humano_em', 'INTEGER'], ['telefone', 'TEXT'], ['resumo', 'TEXT'], ['resumo_por', 'TEXT'], ['resumo_em', 'INTEGER'],
@@ -347,7 +353,12 @@ function criarRepositorio(db) {
     agentesDoUsuario: q('SELECT agente_id FROM usuario_agentes WHERE usuario_id = ?'),
     limparAgentesDoUsuario: q('DELETE FROM usuario_agentes WHERE usuario_id = ?'),
     darAgente: q('INSERT OR IGNORE INTO usuario_agentes (usuario_id, agente_id) VALUES (?, ?)'),
-    listarUsuarios: q('SELECT id, nome, email, papel, dono, criado_em, ultimo_acesso, empresa_id FROM usuarios ORDER BY dono DESC, papel DESC, nome'),
+    listarUsuarios: q('SELECT id, nome, email, papel, dono, criado_em, ultimo_acesso, empresa_id, totp_ativo_em FROM usuarios ORDER BY dono DESC, papel DESC, nome'),
+    guardarTotpPendente: q('UPDATE usuarios SET totp_segredo = ?, totp_ativo_em = NULL, totp_ultimo_passo = NULL, totp_recuperacao = NULL WHERE id = ?'),
+    ativarTotp: q('UPDATE usuarios SET totp_ativo_em = ?, totp_ultimo_passo = ?, totp_recuperacao = ? WHERE id = ? AND totp_segredo IS NOT NULL'),
+    marcarPassoTotp: q('UPDATE usuarios SET totp_ultimo_passo = ? WHERE id = ? AND (totp_ultimo_passo IS NULL OR totp_ultimo_passo < ?)'),
+    trocarRecuperacao: q('UPDATE usuarios SET totp_recuperacao = ? WHERE id = ? AND totp_recuperacao = ?'),
+    zerarTotp: q('UPDATE usuarios SET totp_segredo = NULL, totp_ativo_em = NULL, totp_ultimo_passo = NULL, totp_recuperacao = NULL WHERE id = ?'),
     empresa: q('SELECT * FROM empresas WHERE id = ?'),
     empresaPorCnpj: q('SELECT * FROM empresas WHERE cnpj = ?'),
     listarEmpresas: q("SELECT * FROM empresas ORDER BY status = 'arquivada', nome COLLATE NOCASE"),
@@ -775,7 +786,36 @@ function criarRepositorio(db) {
     },
 
     listarUsuarios() {
-      return sql.listarUsuarios.all().map((u) => ({ ...u, dono: !!u.dono, agentes: this.agentesDoUsuario(u.id) }));
+      return sql.listarUsuarios.all().map((u) => ({ ...u, dono: !!u.dono, totp: u.papel === 'nodus' && Boolean(u.totp_ativo_em), agentes: this.agentesDoUsuario(u.id) }));
+    },
+
+    // ---------- Verificação em duas etapas ----------
+    /** Segredo novo (já cifrado) esperando o primeiro código. Desliga o que havia antes. */
+    guardarTotpPendente(id, segredoCifrado) {
+      sql.guardarTotpPendente.run(segredoCifrado, Number(id));
+    },
+
+    ativarTotp(id, { passo, recuperacao }, agora = Date.now()) {
+      return sql.ativarTotp.run(agora, passo, JSON.stringify(recuperacao), Number(id)).changes > 0;
+    },
+
+    /** Grava o passo do código aceito. false quando esse passo (ou um mais novo) já foi usado. */
+    marcarPassoTotp(id, passo) {
+      return sql.marcarPassoTotp.run(passo, Number(id), passo).changes > 0;
+    },
+
+    /** Gasta um código de recuperação. Devolve quantos sobram, ou null se o código não vale. */
+    usarCodigoRecuperacao(id, hash) {
+      const atual = sql.usuarioPorId.get(Number(id))?.totp_recuperacao;
+      const lista = atual ? JSON.parse(atual) : [];
+      if (!lista.includes(hash)) return null;
+      const resto = lista.filter((h) => h !== hash);
+      // Só troca se ninguém gastou outro código no meio (o UPDATE confere o valor antigo).
+      return sql.trocarRecuperacao.run(JSON.stringify(resto), Number(id), atual).changes > 0 ? resto.length : null;
+    },
+
+    zerarTotp(id) {
+      sql.zerarTotp.run(Number(id));
     },
 
     // ---------- Chamados ----------

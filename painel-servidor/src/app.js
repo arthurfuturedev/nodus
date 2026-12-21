@@ -11,7 +11,9 @@ import { CAMPOS_CONHECIMENTO, camposAlterados, limparAtalho, limparConhecimento,
 import { resumoDoMes } from './custos.js';
 import { REGRAS } from './ranking.js';
 import { slug } from './registro.js';
+import { criarCofre, ErroCofre } from './segredo.js';
 import { DIA } from './tempo.js';
+import { conferirCodigo, gerarCodigosRecuperacao, gerarSegredo, hashRecuperacao, uriOtpauth } from './totp.js';
 
 const TELAS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'painel');
 const HORA = 3600 * 1000;
@@ -154,7 +156,22 @@ const telefoneDoFluxo = (t) => {
   return /^[\d\s()+.-]{8,30}$/.test(s) ? s : null;
 };
 
-const usuarioPublico = (u) => ({ id: u.id, nome: u.nome, email: u.email, papel: u.papel, dono: !!u.dono });
+// Equipe Nodus (donos e equipe) entra com senha e código de 6 dígitos. Sem as duas etapas ativas, a sessão só serve para ativar.
+const exigeDuasEtapas = (u) => u.papel === 'nodus';
+const temDuasEtapas = (u) => exigeDuasEtapas(u) && Boolean(u.totp_ativo_em);
+const usuarioPublico = (u) => ({
+  id: u.id,
+  nome: u.nome,
+  email: u.email,
+  papel: u.papel,
+  dono: !!u.dono,
+  totp: temDuasEtapas(u),
+  precisa_totp: exigeDuasEtapas(u) && !temDuasEtapas(u),
+});
+// O que uma sessão da equipe ainda sem duas etapas pode fazer.
+const LIVRES_SEM_DUAS_ETAPAS = new Set(['GET /api/eu', 'POST /api/sair', 'POST /api/totp/iniciar', 'POST /api/totp/confirmar']);
+const DESAFIO_MS = 5 * 60 * 1000;
+const TENTATIVAS_DO_CODIGO = 5;
 
 const SITUACOES = ['implantacao', 'ativa', 'pausada', 'arquivada'];
 // Empresa pausada ou arquivada: o agente para de responder (as mensagens continuam chegando).
@@ -238,6 +255,9 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
   const nomeDoAgente = (id) => agentes.get(id)?.nome || 'O agente';
   const limitador = criarLimitador();
   const ouvintes = new Set();
+  const cofre = criarCofre(config.segredoChave || null);
+  // Senha certa de quem tem duas etapas: espera o código por 5 minutos (só na memória).
+  const desafios = new Map(); // hash do desafio -> { usuario_id, manter, expira, tentativas }
 
   // ---------- Presença: quem está vendo ou digitando em cada conversa (só na memória) ----------
   const VENDO_MS = 45_000;
@@ -568,6 +588,26 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
 
   const acessoEncerrado = (u) => u.papel === 'cliente' && Boolean(u.empresa_id) && repo.empresa(u.empresa_id)?.status === 'arquivada';
 
+  function criarSessaoDe(u, manter) {
+    const token = novoToken();
+    const expira_em = Date.now() + (manter ? DURACAO_LONGA : DURACAO_CURTA);
+    repo.criarSessao(hashToken(token), u.id, expira_em);
+    return { token, expira_em, usuario: usuarioPublico(u) };
+  }
+
+  /** Código de 6 dígitos do app (uma vez cada) ou código de recuperação (uma vez cada). null se não vale. */
+  function conferirSegundaEtapa(u, codigo) {
+    const digitado = String(codigo ?? '').trim();
+    if (/^[\d\s]+$/.test(digitado)) {
+      const passo = conferirCodigo(cofre.abrir(u.totp_segredo, `totp:${u.id}`), digitado, { ultimoPasso: u.totp_ultimo_passo ?? -1 });
+      return passo !== null && repo.marcarPassoTotp(u.id, passo) ? {} : null;
+    }
+    const restantes = repo.usarCodigoRecuperacao(u.id, hashRecuperacao(digitado));
+    if (restantes === null) return null;
+    evento({ tipo: 'sistema', nivel: 'aviso', texto: `${u.nome} entrou com um código de recuperação (restam ${restantes}).${restantes <= 2 ? ' Peça a um dono para zerar as duas etapas e ative de novo, para ganhar códigos novos.' : ''}` });
+    return { restantes };
+  }
+
   function usuarioDaSessao(req) {
     const token = lerBearer(req.headers.authorization);
     if (!token) return null;
@@ -590,7 +630,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       empresa_id = escopo;
       lista = lista.filter((id) => agentes.get(id)?.empresa_id === escopo);
     }
-    return { ...usuarioPublico(u), agentes: lista, empresa_id, tokenHash: hashToken(token) };
+    return { ...usuarioPublico(u), totp_ativo_em: u.totp_ativo_em, agentes: lista, empresa_id, tokenHash: hashToken(token) };
   }
 
   function conversaCompleta(c, agora = Date.now()) {
@@ -862,6 +902,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
   // ---------- Rotas do painel (Authorization: Bearer) ----------
   const painel = {
     'GET /api/eu': async ({ usuario }) => {
+      if (usuario.precisa_totp) return { usuario: usuarioPublico(usuario), agentes: [], empresa: null };
       const e = usuario.empresa_id ? repo.empresa(usuario.empresa_id) : null;
       return {
         usuario: usuarioPublico(usuario),
@@ -873,6 +914,29 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     'POST /api/sair': async ({ usuario }) => {
       repo.apagarSessao(usuario.tokenHash);
       return { ok: true };
+    },
+
+    'POST /api/totp/iniciar': async ({ usuario }) => {
+      exigirNodus(usuario);
+      if (usuario.totp) throw new ErroHttp(409, 'A verificação em duas etapas já está ativa. Para usar outro celular, peça a um dono para zerar e ative de novo.');
+      const segredo = gerarSegredo();
+      repo.guardarTotpPendente(usuario.id, cofre.cifrar(segredo, `totp:${usuario.id}`));
+      return { segredo, uri: uriOtpauth({ segredo, conta: usuario.email, emissor: 'Nodus' }) };
+    },
+
+    'POST /api/totp/confirmar': async ({ usuario, corpo }) => {
+      exigirNodus(usuario);
+      if (usuario.totp) throw new ErroHttp(409, 'A verificação em duas etapas já está ativa.');
+      const u = repo.usuarioPorId(usuario.id);
+      if (!u.totp_segredo) throw new ErroHttp(400, 'Comece pelo QR: toque em "Ativar" e leia o código no app autenticador.');
+      const passo = conferirCodigo(cofre.abrir(u.totp_segredo, `totp:${u.id}`), corpo.codigo);
+      if (passo === null) throw new ErroHttp(400, 'Código errado. Confira se o app mostra a conta Nodus e digite o código que está na tela agora.');
+      const codigos = gerarCodigosRecuperacao();
+      repo.ativarTotp(u.id, { passo, recuperacao: codigos.map(hashRecuperacao) });
+      // Sessões abertas só com a senha (talvez por quem a roubou) caem. Este aparelho segue.
+      const encerradas = repo.apagarOutrasSessoes(u.id, usuario.tokenHash);
+      evento({ tipo: 'sistema', texto: `${usuario.nome} ativou a verificação em duas etapas${encerradas ? ` e ${encerradas === 1 ? '1 sessão aberta só com senha foi encerrada' : `${encerradas} sessões abertas só com senha foram encerradas`}` : ''}.` });
+      return { ok: true, codigos_recuperacao: codigos, sessoes_encerradas: encerradas };
     },
 
     'POST /api/senha': async ({ usuario, corpo }) => {
@@ -1449,7 +1513,18 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       const listaNova = corpo.agentes === undefined ? undefined : validarAgentes(corpo.agentes);
       if (listaNova && (papel ?? alvo.papel) === 'cliente') exigirUmaEmpresa(listaNova, alvo.empresa_id);
       const nomeNovo = corpo.nome === undefined ? undefined : texto(corpo.nome, 'nome', { max: 80 });
+      if (corpo.zerarTotp === true) {
+        if (!usuario.dono) throw new ErroHttp(403, 'Só os donos zeram a verificação em duas etapas.');
+        if (alvo.papel !== 'nodus') throw new ErroHttp(400, 'Acesso de cliente não usa verificação em duas etapas.');
+      }
       repo.atualizarUsuario(alvo.id, { nome: nomeNovo, papel, agentes: listaNova });
+      // Mudou de papel: as duas etapas antigas não valem mais (se voltar para a equipe, ativa de novo).
+      if (papel !== undefined && papel !== alvo.papel) repo.zerarTotp(alvo.id);
+      if (corpo.zerarTotp === true) {
+        repo.zerarTotp(alvo.id);
+        repo.apagarSessoesDoUsuario(alvo.id);
+        evento({ tipo: 'sistema', nivel: 'aviso', texto: `${usuario.nome} zerou a verificação em duas etapas de ${alvo.nome} (${alvo.email}). As sessões abertas foram encerradas; no próximo acesso, ativa de novo.` });
+      }
       if (nomeNovo !== undefined || papel !== undefined || listaNova !== undefined) {
         evento({ tipo: 'sistema', texto: `${usuario.nome} mudou o acesso de ${alvo.nome} (${alvo.email}).` });
       }
@@ -1606,17 +1681,57 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
             }
             throw new ErroHttp(401, 'E-mail ou senha errados.');
           }
-          limitador.limpar(`ip:${ip}`);
           limitador.limpar(`email:${email}`);
           if (acessoEncerrado(u)) throw new ErroHttp(403, 'O acesso desta empresa foi encerrado. Fale com a Nodus.');
-          const token = novoToken();
-          const expira_em = Date.now() + (corpo.manter ? DURACAO_LONGA : DURACAO_CURTA);
-          repo.criarSessao(hashToken(token), u.id, expira_em);
-          return json(res, 200, { token, expira_em, usuario: usuarioPublico(u) });
+          if (temDuasEtapas(u)) {
+            // Confere já se o segredo abre (sem SEGREDO_CHAVE, ou com outra, ninguém passa daqui).
+            cofre.abrir(u.totp_segredo, `totp:${u.id}`);
+            // O contador do IP só zera depois do código certo: senha certa não dá tentativas novas de código.
+            const desafio = novoToken();
+            const agora = Date.now();
+            for (const [k, d] of desafios) if (d.expira < agora) desafios.delete(k);
+            desafios.set(hashToken(desafio), { usuario_id: u.id, manter: Boolean(corpo.manter), expira: agora + DESAFIO_MS, tentativas: 0 });
+            return json(res, 200, { precisa_codigo: true, desafio });
+          }
+          limitador.limpar(`ip:${ip}`);
+          return json(res, 200, criarSessaoDe(u, corpo.manter));
+        }
+
+        if (caminho === '/api/entrar/codigo' && req.method === 'POST') {
+          const corpo = await lerCorpo(req);
+          const ip = ipDe(req);
+          if (limitador.bloqueado(`ip:${ip}`)) throw new ErroHttp(429, 'Muitas tentativas. Espere 15 minutos.');
+          const chave = hashToken(String(corpo.desafio || ''));
+          const d = desafios.get(chave);
+          const u = d && d.expira > Date.now() ? repo.usuarioPorId(d.usuario_id) : null;
+          if (!u || !temDuasEtapas(u) || acessoEncerrado(u)) {
+            desafios.delete(chave);
+            throw new ErroHttp(401, 'O tempo para digitar o código acabou. Entre com a senha de novo.');
+          }
+          if (limitador.bloqueado(`codigo:${u.id}`)) throw new ErroHttp(429, 'Muitos códigos errados nesta conta. Espere 15 minutos.');
+          const certo = conferirSegundaEtapa(u, corpo.codigo);
+          if (!certo) {
+            limitador.falhou(`ip:${ip}`);
+            limitador.falhou(`codigo:${u.id}`);
+            d.tentativas += 1;
+            if (d.tentativas >= TENTATIVAS_DO_CODIGO) {
+              desafios.delete(chave);
+              evento({ tipo: 'sistema', nivel: 'erro', texto: `Senha certa de ${u.email}, mas o código errou ${TENTATIVAS_DO_CODIGO} vezes (IP ${ip.slice(0, 64) || 'desconhecido'}). Se não foi ${u.nome}, a senha está com outra pessoa: troque agora.` });
+              throw new ErroHttp(401, `Código errado ${TENTATIVAS_DO_CODIGO} vezes. Entre com a senha de novo.`);
+            }
+            return json(res, 401, { erro: 'Código errado. Confira o app autenticador e tente de novo.', tentativas_restantes: TENTATIVAS_DO_CODIGO - d.tentativas });
+          }
+          desafios.delete(chave);
+          limitador.limpar(`ip:${ip}`);
+          limitador.limpar(`codigo:${u.id}`);
+          return json(res, 200, { ...criarSessaoDe(u, d.manter), ...(certo.restantes !== undefined ? { recuperacao_restantes: certo.restantes } : {}) });
         }
 
         const usuario = usuarioDaSessao(req);
         if (!usuario) throw new ErroHttp(401, 'Entre com seu e-mail e senha.');
+        if (usuario.precisa_totp && !LIVRES_SEM_DUAS_ETAPAS.has(`${req.method} ${caminho}`)) {
+          return json(res, 403, { erro: 'Ative a verificação em duas etapas para usar o painel.', precisa_totp: true });
+        }
 
         if (caminho === '/api/eventos' && req.method === 'GET') {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
@@ -1650,10 +1765,11 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       throw new ErroHttp(404, 'Não encontrado.');
     } catch (e) {
       // ErroHttp: status próprio. Regra do negócio (ex.: sábado): 409. Erro da Meta ou do Claude: 502.
-      const status = e instanceof ErroHttp ? e.status : e.regra ? 409 : e.externo ? 502 : 500;
+      const publico = e instanceof ErroHttp || e instanceof ErroCofre;
+      const status = publico ? e.status : e.regra ? 409 : e.externo ? 502 : 500;
       if (status >= 500) console.error(`[erro] ${req.method} ${caminho}: ${e.stack || e.message}`);
       // Erro que ninguém previu (banco, disco, bug): o detalhe fica só no log do servidor, nunca vai para a tela.
-      const inesperado = status === 500 && !(e instanceof ErroHttp);
+      const inesperado = status === 500 && !publico;
       if (!res.headersSent) return json(res, status, { erro: inesperado ? 'Erro inesperado no servidor. Tente de novo; se continuar, avise a Nodus.' : e.message || 'Erro inesperado.' });
       res.end();
     }

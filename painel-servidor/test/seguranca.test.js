@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import { criarAgendador } from '../src/agendador.js';
 import { criarRegistroDeEventos } from '../src/atualizacoes.js';
 import { criarApp } from '../src/app.js';
+import { CHAVE_DE_TESTE, entrarNoPainel } from './apoio-duas-etapas.js';
 import { hashSenha } from '../src/auth.js';
 import { normalizarAgentes } from '../src/config.js';
 import { abrirBanco } from '../src/db.js';
@@ -13,6 +14,7 @@ import { criarPosts } from '../src/posts.js';
 
 const config = {
   n8nChave: 'chave-n8n-de-teste-com-24-chars',
+  segredoChave: CHAVE_DE_TESTE,
   anthropicChave: 'sk-teste',
   graphVersao: 'v26.0',
   humanAgentAprovado: false,
@@ -73,7 +75,7 @@ async function pedir(caminho, { metodo = 'GET', corpo, token, cabecalhos = {} } 
 }
 
 async function entrar(email, senha) {
-  const r = await pedir('/api/entrar', { metodo: 'POST', corpo: { email, senha, manter: true } });
+  const r = await entrarNoPainel(base, { email, senha, manter: true });
   assert.equal(r.status, 200, `login de ${email}`);
   return r.dados.token;
 }

@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { criarAgendador } from '../src/agendador.js';
 import { criarAtualizacoes, criarRegistroDeEventos } from '../src/atualizacoes.js';
 import { criarApp } from '../src/app.js';
+import { CHAVE_DE_TESTE, entrarNoPainel } from './apoio-duas-etapas.js';
 import { hashSenha } from '../src/auth.js';
 import { normalizarAgentes } from '../src/config.js';
 import { abrirBanco } from '../src/db.js';
@@ -17,6 +18,7 @@ const sitemap = fs.readFileSync(new URL('./fixture-sitemap.xml', import.meta.url
 
 const config = {
   n8nChave: 'chave-n8n-de-teste-com-24-chars',
+  segredoChave: CHAVE_DE_TESTE,
   anthropicChave: 'sk-teste',
   anthropicAdminChave: 'sk-ant-admin01-teste',
   graphVersao: 'v26.0',
@@ -126,7 +128,7 @@ test('login por e-mail e senha, com token', async () => {
   assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'arthur@nodus.com', senha: 'errada' } })).status, 401);
   assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'ninguem@x.com', senha: 'senha-do-arthur' } })).status, 401);
   for (const [quem, email, senha] of [['arthur', 'ARTHUR@nodus.com ', 'senha-do-arthur'], ['edna', 'edna@imob.com', 'senha-da-edna'], ['lia', 'lia@nodus.com', 'senha-da-lia-123']]) {
-    const r = await pedir('/api/entrar', { metodo: 'POST', corpo: { email, senha, manter: true } });
+    const r = await entrarNoPainel(base, { email, senha, manter: true });
     assert.equal(r.status, 200);
     tokens[quem] = r.dados.token;
   }
@@ -265,7 +267,7 @@ test('acessos: criar cliente, trocar senha provisória, remover', async () => {
   assert.match(novo.dados.senhaProvisoria, /^\w{4}-\w{4}-\w{4}$/);
   assert.equal((await pedir('/api/usuarios', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Keni', email: 'keni@nodus.com' } })).status, 409);
 
-  const login = await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'keni@nodus.com', senha: novo.dados.senhaProvisoria } });
+  const login = await entrarNoPainel(base, { email: 'keni@nodus.com', senha: novo.dados.senhaProvisoria });
   tokens.keni = login.dados.token;
   assert.equal((await pedir('/api/senha', { metodo: 'POST', quem: 'keni', corpo: { atual: novo.dados.senhaProvisoria, nova: 'curta' } })).status, 400);
   assert.equal((await pedir('/api/senha', { metodo: 'POST', quem: 'keni', corpo: { atual: novo.dados.senhaProvisoria, nova: 'senha-nova-do-keni' } })).status, 200);
@@ -294,7 +296,7 @@ test('ninguém mexe nas contas dos donos pelo painel', async () => {
   assert.equal(cliente.status, 200);
   assert.equal((await pedir(`/api/usuarios/${cliente.dados.id}`, { metodo: 'POST', quem: 'lia', corpo: { papel: 'nodus' } })).status, 403);
   // A senha do Keni continua a mesma.
-  assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'keni.dono@nodus.com', senha: 'senha-do-keni-dono' } })).status, 200);
+  assert.equal((await entrarNoPainel(base, { email: 'keni.dono@nodus.com', senha: 'senha-do-keni-dono' })).status, 200);
 });
 
 test('chamados: cliente abre, equipe é avisada e responde, cliente encerra e reabre', async () => {

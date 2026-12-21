@@ -6,6 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { criarApp } from '../src/app.js';
+import { CHAVE_DE_TESTE, entrarNoPainel } from './apoio-duas-etapas.js';
 import { criarRegistroDeEventos } from '../src/atualizacoes.js';
 import { hashSenha } from '../src/auth.js';
 import { abrirBanco } from '../src/db.js';
@@ -203,6 +204,7 @@ test('cnpj: manda User-Agent e, se a BrasilAPI recusar (429), tenta a Minha Rece
 describe('rotas de empresas', () => {
   const config = {
     n8nChave: 'chave-n8n-de-teste-com-24-chars',
+    segredoChave: CHAVE_DE_TESTE,
     anthropicAdminChave: '',
     graphVersao: 'v26.0',
     pausaHoras: 12,
@@ -226,7 +228,7 @@ describe('rotas de empresas', () => {
     return { status: r.status, dados: await r.json().catch(() => null) };
   }
   const entrar = async (quem, email, senha) => {
-    const r = await pedir(B, '/api/entrar', { metodo: 'POST', corpo: { email, senha } });
+    const r = await entrarNoPainel(B, { email, senha });
     tokens[quem] = r.dados?.token;
     return r;
   };

@@ -5,6 +5,7 @@ import http from 'node:http';
 import { after, before, test } from 'node:test';
 import { criarAtualizacoes, criarRegistroDeEventos } from '../src/atualizacoes.js';
 import { criarApp } from '../src/app.js';
+import { CHAVE_DE_TESTE, entrarNoPainel } from './apoio-duas-etapas.js';
 import { hashSenha } from '../src/auth.js';
 import { normalizarAgentes } from '../src/config.js';
 import { abrirBanco } from '../src/db.js';
@@ -15,6 +16,7 @@ const TOKEN_OUTRA = `EAA${'x'.repeat(60)}`;
 
 const config = {
   n8nChave: 'chave-n8n-de-teste-com-24-chars',
+  segredoChave: CHAVE_DE_TESTE,
   anthropicAdminChave: '',
   graphVersao: 'v26.0',
   pausaHoras: 12,
@@ -79,7 +81,7 @@ before(async () => {
   baseExterna = `http://127.0.0.1:${externo.address().port}`;
   baseInterna = `http://127.0.0.1:${interno.address().port}`;
   for (const [quem, email, senha] of [['arthur', 'arthur@nodus.com', 'senha-do-arthur'], ['lia', 'lia@nodus.com', 'senha-da-lia-123']]) {
-    tokens[quem] = (await pedir(baseExterna, '/api/entrar', { metodo: 'POST', corpo: { email, senha } })).dados.token;
+    tokens[quem] = (await entrarNoPainel(baseExterna, { email, senha })).dados.token;
   }
 });
 

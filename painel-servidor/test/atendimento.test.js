@@ -5,6 +5,7 @@ import http from 'node:http';
 import { after, before, test } from 'node:test';
 import { criarRegistroDeEventos } from '../src/atualizacoes.js';
 import { criarApp } from '../src/app.js';
+import { CHAVE_DE_TESTE, entrarNoPainel } from './apoio-duas-etapas.js';
 import { hashSenha } from '../src/auth.js';
 import { limparAtalho, limparConhecimento, LIMITE_TOTAL, textoDoConhecimento } from '../src/conhecimento.js';
 import { normalizarAgentes } from '../src/config.js';
@@ -14,6 +15,7 @@ import { criarMeta } from '../src/meta.js';
 const PAGINA = '900000000000001';
 const config = {
   n8nChave: 'chave-n8n-de-teste-com-24-chars',
+  segredoChave: CHAVE_DE_TESTE,
   anthropicAdminChave: '',
   graphVersao: 'v26.0',
   pausaHoras: 12,
@@ -50,7 +52,7 @@ before(async () => {
   B = `http://127.0.0.1:${externo.address().port}`;
   I = `http://127.0.0.1:${interno.address().port}`;
   for (const [quem, email, senha] of [['arthur', 'arthur@nodus.com', 'senha-do-arthur'], ['rafael', 'rafael@edna.com', 'senha-do-rafael'], ['ze', 'ze@sabor.com', 'senha-do-ze-123']]) {
-    tokens[quem] = (await pedir(B, '/api/entrar', { metodo: 'POST', corpo: { email, senha } })).dados.token;
+    tokens[quem] = (await entrarNoPainel(B, { email, senha })).dados.token;
   }
   after(() => app.fechar());
 });
