@@ -15,9 +15,9 @@ import { criarRegistro } from '../src/registro.js';
 
 test('repo: empresa, agente salvo, documento e acesso da empresa', () => {
   const repo = abrirBanco(':memory:');
-  const id = repo.criarEmpresa({ id: 'edna', nome: 'Edna Telles', cnpj: '57484350000198', segmento: 'imobiliaria' });
+  const id = repo.criarEmpresa({ id: 'edna', nome: 'Edna Telles', cnpj: '11444777000161', segmento: 'imobiliaria' });
   assert.equal(id, 'edna');
-  assert.equal(repo.empresaPorCnpj('57484350000198').id, 'edna');
+  assert.equal(repo.empresaPorCnpj('11444777000161').id, 'edna');
   assert.equal(repo.empresa('edna').status, 'implantacao');
 
   repo.atualizarEmpresa('edna', { status: 'pausada' });
@@ -123,12 +123,12 @@ test('registro: agente salvo vale na hora, inclusive para o meta, e o token anti
 
 // ---------- CNPJ ----------
 test('cnpj: dígitos verificadores', () => {
-  assert.equal(limparCnpj('57.484.350/0001-98'), '57484350000198');
-  assert.equal(cnpjValido('57.484.350/0001-98'), true);
-  assert.equal(cnpjValido('57.484.350/0001-99'), false);
+  assert.equal(limparCnpj('11.444.777/0001-61'), '11444777000161');
+  assert.equal(cnpjValido('11.444.777/0001-61'), true);
+  assert.equal(cnpjValido('11.444.777/0001-62'), false);
   assert.equal(cnpjValido('11111111111111'), false);
   assert.equal(cnpjValido('123'), false);
-  assert.equal(formatarCnpj('57484350000198'), '57.484.350/0001-98');
+  assert.equal(formatarCnpj('11444777000161'), '11.444.777/0001-61');
 });
 
 test('cnpj: segmento pelo CNAE', () => {
@@ -146,42 +146,42 @@ test('cnpj: busca na BrasilAPI e sugere segmento', async () => {
     pedido = String(url);
     return new Response(
       JSON.stringify({
-        cnpj: '57484350000198',
-        razao_social: 'EDNA TELLES IMOBILIARIA LTDA',
-        nome_fantasia: 'EDNA TELLES IMOBILIARIA',
+        cnpj: '11444777000161',
+        razao_social: 'IMOBILIARIA EXEMPLO LTDA',
+        nome_fantasia: 'IMOBILIARIA EXEMPLO',
         cnae_fiscal: 6822600,
         cnae_fiscal_descricao: 'Gestão e administração da propriedade imobiliária',
         descricao_tipo_de_logradouro: 'AVENIDA',
-        logradouro: 'ISMAEL JOSE DO NASCIMENTO',
-        numero: '968',
-        complemento: 'SETOR W SALA 04',
-        bairro: 'JARDIM SANTA LUCIA',
-        cep: '78304018',
+        logradouro: 'DAS FLORES',
+        numero: '100',
+        complemento: 'SALA 1',
+        bairro: 'CENTRO',
+        cep: '78300000',
         uf: 'MT',
         municipio: 'TANGARA DA SERRA',
-        ddd_telefone_1: '6599545451',
-        email: 'contatoednatelles@gmail.com',
+        ddd_telefone_1: '6533330000',
+        email: 'contato@imobiliaria.example',
         descricao_situacao_cadastral: 'ATIVA',
-        data_inicio_atividade: '2024-09-30',
+        data_inicio_atividade: '2020-01-15',
       }),
       { status: 200 },
     );
   };
-  const d = await buscarCnpj('57.484.350/0001-98', fetchFalso);
-  assert.match(pedido, /brasilapi\.com\.br\/api\/cnpj\/v1\/57484350000198$/);
-  assert.equal(d.cnpj, '57484350000198');
-  assert.equal(d.razao_social, 'EDNA TELLES IMOBILIARIA LTDA');
-  assert.equal(d.nome, 'Edna Telles Imobiliaria');
+  const d = await buscarCnpj('11.444.777/0001-61', fetchFalso);
+  assert.match(pedido, /brasilapi\.com\.br\/api\/cnpj\/v1\/11444777000161$/);
+  assert.equal(d.cnpj, '11444777000161');
+  assert.equal(d.razao_social, 'IMOBILIARIA EXEMPLO LTDA');
+  assert.equal(d.nome, 'Imobiliaria Exemplo');
   assert.equal(d.segmento, 'imobiliaria');
-  assert.equal(d.endereco, 'Avenida Ismael Jose do Nascimento, 968, Setor W Sala 04, Jardim Santa Lucia');
+  assert.equal(d.endereco, 'Avenida das Flores, 100, Sala 1, Centro');
   assert.equal(d.cidade, 'Tangara da Serra');
   assert.equal(d.uf, 'MT');
-  assert.equal(d.cep, '78304-018');
-  assert.equal(d.telefone, '(65) 9954-5451');
-  assert.equal(d.email, 'contatoednatelles@gmail.com');
+  assert.equal(d.cep, '78300-000');
+  assert.equal(d.telefone, '(65) 3333-0000');
+  assert.equal(d.email, 'contato@imobiliaria.example');
   assert.equal(d.situacao, 'ATIVA');
-  await assert.rejects(buscarCnpj('57484350000199', fetchFalso), /inválido/);
-  await assert.rejects(buscarCnpj('57484350000198', async () => new Response('{}', { status: 404 })), /não achei/i);
+  await assert.rejects(buscarCnpj('11444777000162', fetchFalso), /inválido/);
+  await assert.rejects(buscarCnpj('11444777000161', async () => new Response('{}', { status: 404 })), /não achei/i);
 });
 
 test('cnpj: manda User-Agent e, se a BrasilAPI recusar (429), tenta a Minha Receita', async () => {
@@ -189,13 +189,13 @@ test('cnpj: manda User-Agent e, se a BrasilAPI recusar (429), tenta a Minha Rece
   const fetchFalso = async (url, init) => {
     pedidos.push({ url: String(url), ua: init?.headers?.['user-agent'] });
     if (/brasilapi/.test(String(url))) return new Response('{"message":"Too Many Requests"}', { status: 429 });
-    return new Response(JSON.stringify({ razao_social: 'EDNA TELLES IMOBILIARIA LTDA', nome_fantasia: 'EDNA TELLES IMOBILIARIA', cnae_fiscal: 6822600, municipio: 'TANGARA DA SERRA', uf: 'MT' }), { status: 200 });
+    return new Response(JSON.stringify({ razao_social: 'IMOBILIARIA EXEMPLO LTDA', nome_fantasia: 'IMOBILIARIA EXEMPLO', cnae_fiscal: 6822600, municipio: 'TANGARA DA SERRA', uf: 'MT' }), { status: 200 });
   };
-  const d = await buscarCnpj('57484350000198', fetchFalso);
-  assert.equal(d.razao_social, 'EDNA TELLES IMOBILIARIA LTDA');
+  const d = await buscarCnpj('11444777000161', fetchFalso);
+  assert.equal(d.razao_social, 'IMOBILIARIA EXEMPLO LTDA');
   assert.equal(d.segmento, 'imobiliaria');
   assert.equal(pedidos.length, 2);
-  assert.match(pedidos[1].url, /^https:\/\/minhareceita\.org\/57484350000198$/);
+  assert.match(pedidos[1].url, /^https:\/\/minhareceita\.org\/11444777000161$/);
   assert.ok(pedidos.every((p) => p.ua && !/^node$/i.test(p.ua)), 'sem User-Agent próprio a BrasilAPI responde 429');
 });
 
@@ -276,7 +276,7 @@ describe('rotas de empresas', () => {
     assert.equal((await pedir(B, '/api/empresas', { quem: 'bia' })).status, 403);
     assert.equal((await pedir(B, '/api/empresas', { quem: 'rafael' })).status, 403);
     assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'rafael' })).status, 403);
-    assert.equal((await pedir(B, '/api/cnpj/57484350000198', { quem: 'bia' })).status, 403);
+    assert.equal((await pedir(B, '/api/cnpj/11444777000161', { quem: 'bia' })).status, 403);
     const r = await pedir(B, '/api/empresas', { quem: 'arthur' });
     assert.equal(r.status, 200);
     const edna = r.dados.find((e) => e.id === 'edna-telles-imoveis');
@@ -297,7 +297,7 @@ describe('rotas de empresas', () => {
     assert.equal(r.dados.empresa.cnpj_formatado, '11.222.333/0001-81');
     assert.equal(r.dados.empresa.uf, 'MT');
     assert.equal((await pedir(B, '/api/empresas', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Outra', cnpj: '11222333000181' } })).status, 409);
-    const e = await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { cnpj: '57.484.350/0001-98', razao_social: 'EDNA TELLES IMOBILIARIA LTDA', responsavel: 'Edna Telles' } });
+    const e = await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { cnpj: '11.444.777/0001-61', razao_social: 'IMOBILIARIA EXEMPLO LTDA', responsavel: 'Edna Telles' } });
     assert.equal(e.status, 200);
     assert.equal(e.dados.implantacao.find((p) => p.chave === 'dados').feito, true);
     assert.equal(e.dados.implantacao.find((p) => p.chave === 'acesso').feito, true);

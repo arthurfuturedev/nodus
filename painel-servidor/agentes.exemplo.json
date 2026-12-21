@@ -3,7 +3,7 @@
     "id": "telles",
     "nome": "Telles",
     "cliente": "Edna Telles Imóveis",
-    "numero": "5565996461328",
+    "numero": "5565999990000",
     "workspace": "",
     "assinatura": 500,
     "canais": [
@@ -26,7 +26,7 @@
         "id": "ID_DA_PAGINA_DA_EDNA",
         "nome": "Edna",
         "token": "TOKEN_DA_PAGINA",
-        "creci": "19.719"
+        "creci": "CRECI_DA_EDNA"
       }
     ],
     "posts": {

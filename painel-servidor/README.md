@@ -13,7 +13,7 @@ Painel dos agentes de IA da Nodus. Cada agente vendido (o Telles da Edna Telles 
 - **Custos** de cada cliente e da Nodus inteira: dólar do dia (atualizado sozinho), valor real cobrado pela Anthropic (com a chave de administrador), custo por conversa e por post, e quanto sobra de cada assinatura.
 - **Acessos**: login por e-mail e senha. A equipe Nodus vê tudo. O cliente vê só as conversas, os eventos, os chamados e os posts do agente dele, e nunca vê os custos.
 
-Cada cliente aparece identificado pelo número da API e o nome da empresa, por exemplo `+55 65 99646-1328 — Edna Telles Imóveis`, em cima de cada conversa, chamado e evento.
+Cada cliente aparece identificado pelo número da API e o nome da empresa, por exemplo `+55 65 99999-0000 — Edna Telles Imóveis`, em cima de cada conversa, chamado e evento.
 
 Demonstração com dados fictícios (para mostrar a clientes): https://arthurfuturedev.github.io/nodus/painel/?demo=1. Nela há o botão "Ver como o cliente vê".
 
@@ -83,7 +83,7 @@ Os agentes ficam no banco. Na primeira vez que esta versão sobe, o `agentes.jso
   "id": "telles",
   "nome": "Telles",
   "cliente": "Edna Telles Imóveis",
-  "numero": "5565996461328",
+  "numero": "5565999990000",
   "workspace": "",
   "assinatura": 500,
   "canais": [
@@ -95,7 +95,7 @@ Os agentes ficam no banco. Na primeira vez que esta versão sobe, o `agentes.jso
 }
 ```
 
-- `numero`: o número da API do cliente, com 55 e DDD. Aparece como `+55 65 99646-1328 — Edna Telles Imóveis` em todo o painel. Um canal de WhatsApp pode ter o `numero` dele.
+- `numero`: o número da API do cliente, com 55 e DDD. Aparece como `+55 65 99999-0000 — Edna Telles Imóveis` em todo o painel. Um canal de WhatsApp pode ter o `numero` dele.
 - `workspace` (opcional): o id do workspace do cliente na Anthropic. Com um workspace por cliente, a aba Custos mostra o valor real de cada um; sem isso, mostra o real só no total da Nodus.
 - `id` do canal: o id da Página (Messenger) ou o id do número no WhatsApp Cloud API. É por ele que o painel sabe de qual agente é cada mensagem que o n8n manda.
 - `token` (opcional): de preferência de um **usuário do sistema** do Meta Business, que não expira. Sem token no arquivo, um dono pode colar o token da Página na aba **Posts** (botão **Ligar Página**): o painel confere se o token é mesmo daquela Página, guarda no banco da VPS e nunca mostra de volta. Sem token nenhum, a Página aparece mesmo assim: conversas para acompanhar e os posts que o agente fez.

@@ -26,10 +26,10 @@ const config = {
       nome: 'Telles',
       cliente: 'Edna Telles Imóveis',
       assinatura: 500,
-      numero: '5565996461328',
+      numero: '5565999990000',
       canais: [
-        { tipo: 'messenger', id: '1416361251571191', nome: 'Página do Keni' },
-        { tipo: 'messenger', id: '1605327922652880', nome: 'Página do Eliel' },
+        { tipo: 'messenger', id: '900000000000001', nome: 'Página do Keni' },
+        { tipo: 'messenger', id: '900000000000002', nome: 'Página do Eliel' },
       ],
     },
   ]),
@@ -47,10 +47,10 @@ async function fetchFalso(url, init = {}) {
   }
   if (u.includes('graph.facebook.com') && u.includes('/me?')) {
     const tok = init.headers.authorization.replace('Bearer ', '');
-    return resposta(tok === TOKEN_KENI ? { id: '1416361251571191', name: 'Keni Corretor' } : { id: '555', name: 'Outra Página' });
+    return resposta(tok === TOKEN_KENI ? { id: '900000000000001', name: 'Keni Corretor' } : { id: '555', name: 'Outra Página' });
   }
   if (u.includes('/published_posts')) {
-    return resposta({ data: [{ id: '1416361251571191_77', message: 'Casa no Centro', created_time: '2026-12-16T14:00:00+0000', reactions: { summary: { total_count: 9 } } }] });
+    return resposta({ data: [{ id: '900000000000001_77', message: 'Casa no Centro', created_time: '2026-12-16T14:00:00+0000', reactions: { summary: { total_count: 9 } } }] });
   }
   return resposta({ error: { message: 'rota falsa não prevista' } }, 500);
 }
@@ -98,7 +98,7 @@ async function pedir(base, caminho, { metodo = 'GET', corpo, quem } = {}) {
 }
 
 test('porta interna: rotas do n8n sem chave, e nada além delas', async () => {
-  const msg = { pagina_id: '1416361251571191', contato_id: '900', texto: 'Oi, tem casa no Centro?' };
+  const msg = { pagina_id: '900000000000001', contato_id: '900', texto: 'Oi, tem casa no Centro?' };
   assert.equal((await pedir(baseExterna, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: msg })).status, 401);
   const r = await pedir(baseInterna, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: msg });
   assert.equal(r.status, 200);
@@ -115,13 +115,13 @@ test('post feito pelo n8n aparece em Posts e em Eventos, mesmo sem token da Pág
   assert.deepEqual(eu.agentes[0].canais.map((c) => c.temToken), [false, false]);
   const ok = await pedir(baseInterna, '/api/n8n/post', {
     metodo: 'POST',
-    corpo: { pagina_id: '1416361251571191', ref: '410', texto: 'Casa térrea perto do centro', fb_post_id: '1416361251571191_42', foto: 'https://cdn.exemplo/casa.jpg' },
+    corpo: { pagina_id: '900000000000001', ref: '410', texto: 'Casa térrea perto do centro', fb_post_id: '900000000000001_42', foto: 'https://cdn.exemplo/casa.jpg' },
   });
   assert.equal(ok.status, 200);
-  await pedir(baseInterna, '/api/n8n/post', { metodo: 'POST', corpo: { pagina_id: '1416361251571191', ref: '411', texto: 'Outro', erro: 'Token expirou' } });
-  const lista = (await pedir(baseExterna, '/api/posts/pagina?agente_id=telles&pagina_id=1416361251571191', { quem: 'arthur' })).dados;
+  await pedir(baseInterna, '/api/n8n/post', { metodo: 'POST', corpo: { pagina_id: '900000000000001', ref: '411', texto: 'Outro', erro: 'Token expirou' } });
+  const lista = (await pedir(baseExterna, '/api/posts/pagina?agente_id=telles&pagina_id=900000000000001', { quem: 'arthur' })).dados;
   assert.equal(lista.length, 1);
-  assert.equal(lista[0].link, 'https://www.facebook.com/1416361251571191_42');
+  assert.equal(lista[0].link, 'https://www.facebook.com/900000000000001_42');
   assert.equal(lista[0].foto, 'https://cdn.exemplo/casa.jpg');
   assert.equal(lista[0].reacoes, null);
   const ev = (await pedir(baseExterna, '/api/atividade?agente_id=telles', { quem: 'arthur' })).dados.itens.map((e) => e.tipo);
@@ -133,17 +133,17 @@ test('post feito pelo n8n aparece em Posts e em Eventos, mesmo sem token da Pág
 
 test('só dono cola o token da Página, e o painel confere se é desta Página', async () => {
   const caminho = '/api/canais/token';
-  assert.equal((await pedir(baseExterna, caminho, { metodo: 'POST', quem: 'lia', corpo: { pagina_id: '1416361251571191', token: TOKEN_KENI } })).status, 403);
-  assert.equal((await pedir(baseExterna, caminho, { metodo: 'POST', quem: 'arthur', corpo: { pagina_id: '1416361251571191', token: 'abc' } })).status, 400);
-  const errada = await pedir(baseExterna, caminho, { metodo: 'POST', quem: 'arthur', corpo: { pagina_id: '1416361251571191', token: TOKEN_OUTRA } });
+  assert.equal((await pedir(baseExterna, caminho, { metodo: 'POST', quem: 'lia', corpo: { pagina_id: '900000000000001', token: TOKEN_KENI } })).status, 403);
+  assert.equal((await pedir(baseExterna, caminho, { metodo: 'POST', quem: 'arthur', corpo: { pagina_id: '900000000000001', token: 'abc' } })).status, 400);
+  const errada = await pedir(baseExterna, caminho, { metodo: 'POST', quem: 'arthur', corpo: { pagina_id: '900000000000001', token: TOKEN_OUTRA } });
   assert.equal(errada.status, 409);
   assert.match(errada.dados.erro, /Outra Página/);
-  const boa = await pedir(baseExterna, caminho, { metodo: 'POST', quem: 'arthur', corpo: { pagina_id: '1416361251571191', token: TOKEN_KENI } });
+  const boa = await pedir(baseExterna, caminho, { metodo: 'POST', quem: 'arthur', corpo: { pagina_id: '900000000000001', token: TOKEN_KENI } });
   assert.equal(boa.status, 200);
   const eu = (await pedir(baseExterna, '/api/eu', { quem: 'arthur' })).dados;
   assert.deepEqual(eu.agentes[0].canais.map((c) => c.temToken), [true, false]);
   assert.ok(!JSON.stringify(eu).includes(TOKEN_KENI), 'o token nunca volta para a tela');
-  const lista = (await pedir(baseExterna, '/api/posts/pagina?agente_id=telles&pagina_id=1416361251571191', { quem: 'arthur' })).dados;
+  const lista = (await pedir(baseExterna, '/api/posts/pagina?agente_id=telles&pagina_id=900000000000001', { quem: 'arthur' })).dados;
   assert.equal(lista[0].reacoes, 9);
   assert.equal(chamadas.filter((c) => c.url.includes('/published_posts')).at(-1).auth, `Bearer ${TOKEN_KENI}`);
 });
@@ -198,7 +198,7 @@ async function esperarSse(quem, nome, filtro, gatilho) {
 }
 
 test('passado ao corretor: entra na fila "Precisa de humano" sem calar o agente, e sai quando a equipe atende', async () => {
-  const msg = { pagina_id: '1416361251571191', contato_id: '901', texto: 'Quero visitar a casa do Centro sexta de manhã' };
+  const msg = { pagina_id: '900000000000001', contato_id: '901', texto: 'Quero visitar a casa do Centro sexta de manhã' };
   const { conversa_id } = (await pedir(baseInterna, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: msg })).dados;
   const lerConversa = async () => (await pedir(baseExterna, '/api/conversas', { quem: 'arthur' })).dados.find((c) => c.id === conversa_id);
   assert.equal((await lerConversa()).precisa_humano, false);

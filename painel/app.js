@@ -180,7 +180,7 @@ function fone(numero) {
   }
   return d.length > 6 ? `+${d}` : d;
 }
-/** "Edna Telles Imóveis  +55 65 99646-1328": a empresa primeiro, o número de resumos ao lado, mais apagado. */
+/** "Edna Telles Imóveis  +55 65 99999-0000": a empresa primeiro, o número de resumos ao lado, mais apagado. */
 function ident({ numero, cliente, nome }) {
   const quem = cliente || nome;
   const tel = fone(numero);

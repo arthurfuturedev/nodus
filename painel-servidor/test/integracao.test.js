@@ -37,7 +37,7 @@ const config = {
         { tipo: 'messenger', id: '222', nome: 'Eliel', token: 'tok-eliel', creci: '22222-F' },
       ],
       posts: { ativo: true, site: 'https://ednatellesimoveis.com.br', sobre: 'corretores da Edna Telles Imóveis', fuso: 'America/Cuiaba', semSabado: true, fotos: 4 },
-      numero: '5565996461328',
+      numero: '5565999990000',
     },
     { id: 'delivery', nome: 'Ana', cliente: 'Restaurante de teste', assinatura: 400, workspace: 'wrkspc_delivery', canais: [{ tipo: 'whatsapp', id: '999', nome: 'WhatsApp', numero: '5565999990001', token: 'tok-wa' }] },
   ]),
@@ -136,7 +136,7 @@ test('login por e-mail e senha, com token', async () => {
   assert.ok(!JSON.stringify(eu.dados).includes('tok-'), 'tokens da Meta nunca vão para a tela');
   const edna = await pedir('/api/eu', { quem: 'edna' });
   assert.deepEqual(edna.dados.agentes.map((a) => a.id), ['telles']);
-  assert.equal(edna.dados.agentes[0].numero, '5565996461328');
+  assert.equal(edna.dados.agentes[0].numero, '5565999990000');
   assert.equal(eu.dados.usuario.dono, true);
 });
 
@@ -178,7 +178,7 @@ test('cliente escreve no Messenger: conversa nasce no agente certo', async () =>
   assert.equal(lista.dados[0].agente_nome, 'Telles');
   assert.equal(lista.dados[0].pagina_nome, 'Keni');
   assert.equal(lista.dados[0].cliente, 'Edna Telles Imóveis');
-  assert.equal(lista.dados[0].numero, '5565996461328', 'Página sem número usa o número do agente');
+  assert.equal(lista.dados[0].numero, '5565999990000', 'Página sem número usa o número do agente');
 });
 
 test('WhatsApp: outro agente, resposta pela Cloud API', async () => {

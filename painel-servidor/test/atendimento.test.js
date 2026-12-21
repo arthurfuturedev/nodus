@@ -11,7 +11,7 @@ import { normalizarAgentes } from '../src/config.js';
 import { abrirBanco } from '../src/db.js';
 import { criarMeta } from '../src/meta.js';
 
-const PAGINA = '1416361251571191';
+const PAGINA = '900000000000001';
 const config = {
   n8nChave: 'chave-n8n-de-teste-com-24-chars',
   anthropicAdminChave: '',
@@ -20,7 +20,7 @@ const config = {
   origens: [],
   custos: { dolar: 5.75, iof: 0.035, taxaCobranca: 0.0499, vps: 42.99 },
   agentes: normalizarAgentes([
-    { id: 'telles', nome: 'Telles', cliente: 'Edna Telles Imóveis', numero: '5565996461328', conhecimento: true, canais: [{ tipo: 'messenger', id: PAGINA, nome: 'Página do Keni' }] },
+    { id: 'telles', nome: 'Telles', cliente: 'Edna Telles Imóveis', numero: '5565999990000', conhecimento: true, canais: [{ tipo: 'messenger', id: PAGINA, nome: 'Página do Keni' }] },
     { id: 'ana', nome: 'Ana', cliente: 'Sabor da Serra', canais: [{ tipo: 'whatsapp', id: 'w1', nome: 'WhatsApp' }] },
   ]),
 };
