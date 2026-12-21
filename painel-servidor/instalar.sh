@@ -190,6 +190,8 @@ n8n na mesma VPS: chame http://painel-nodus:3000/api/n8n/... com o cabeçalho x-
   Enquanto PORTA_INTERNA não for 0 no .env, a porta 3001 aceita /api/n8n sem chave (veja o README, Segurança).
 
 Falta:
+0. Donos e equipe: no primeiro acesso, ativem a verificação em duas etapas (o painel pede).
+   Guarde a SEGREDO_CHAVE do .env no gerenciador de senhas: sem ela, ninguém da equipe entra.
 1. Cadastrar empresas, agentes e acessos no painel, aba Empresas (só os donos veem)
 2. Encaixar os ganchos no fluxo do n8n (painel-servidor/n8n/ganchos-para-fluxo-que-ja-funciona.json)
 

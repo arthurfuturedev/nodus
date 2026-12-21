@@ -24,7 +24,7 @@ if (comando === 'dono' && nome && email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ema
     repo.criarUsuario({ nome, email, senha_hash: hashSenha(senha), papel: 'nodus', dono: true });
     console.log(`Conta de dono criada para ${nome} (${email}). Senha provisória: ${senha}`);
   }
-  console.log('Entre no painel e troque a senha em Conta.');
+  console.log('Entre no painel: ele pede para ativar a verificação em duas etapas (app autenticador). Depois, troque a senha em Conta.');
 } else if (comando === 'duas-etapas' && nome) {
   // Aqui "nome" é o e-mail: node scripts/conta.js duas-etapas email@exemplo.com
   const u = repo.usuarioPorEmail(nome);
