@@ -37,12 +37,12 @@ curl -fsSL https://raw.githubusercontent.com/arthurfuturedev/nodus/main/painel-s
 O instalador:
 
 1. baixa o código em `/opt/painel-nodus`;
-2. cria o `.env` com uma chave nova para o n8n e um `agentes.json` de exemplo (com os posts desligados);
-3. acha o Traefik do n8n e põe o painel no mesmo endereço HTTPS, em `https://SEU-N8N/painel/` (sem mexer no n8n);
+2. cria o `.env` com uma chave nova para o n8n e um `agentes.json` de exemplo (com os posts desligados), e a `SEGREDO_CHAVE` das duas etapas se ela ainda não existir (nunca troca uma que já existe);
+3. acha o Traefik do n8n e põe o painel no mesmo endereço HTTPS, em `https://SEU-N8N/painel/` (sem mexer no n8n). Com `PAINEL_DOMINIO` no `.env`, o painel ganha também um endereço só dele, com as telas e a API no mesmo lugar;
 4. sobe o painel com Docker;
 5. pergunta o e-mail do Arthur e do Keni e cria as duas contas de dono, mostrando a senha provisória de cada um.
 
-Rodar de novo atualiza o código e mantém tudo o que já existe. Se o n8n roda na mesma VPS, o painel entra na rede Docker dele: o n8n chama `http://painel-nodus:3001/api/n8n/...` sem chave, e essa porta não aparece na internet.
+Rodar de novo atualiza o código e mantém tudo o que já existe. Se o n8n roda na mesma VPS, o painel entra na rede Docker dele: o n8n chama `http://painel-nodus:3000/api/n8n/...` com o cabeçalho `x-api-key`, por dentro, sem passar pela internet. A porta 3001, que aceita sem chave, continua até `PORTA_INTERNA=0` (veja Segurança).
 
 **Na VPS da Nodus (Hostinger):** o painel está em `https://n8n-osff.srv2209279.hstgr.cloud/painel/`, e o GitHub Pages já aponta para ele em `painel/config.js`.
 
@@ -54,7 +54,16 @@ Se a VPS não tiver Traefik, o painel fica em `127.0.0.1:3210` (a 3000 é do WAH
 - **Equipe Nodus**: vê tudo e cuida dos acessos dos clientes.
 - **Cliente**: vê só os agentes marcados para ele.
 
-Em **Acessos**, **Novo acesso** gera uma senha provisória, que aparece uma vez para você mandar à pessoa. Login com limite de 8 tentativas em 15 minutos, senha guardada com scrypt e sessão de 12 horas (30 dias com "Manter conectado").
+Em **Acessos**, **Novo acesso** gera uma senha provisória, que aparece uma vez para você mandar à pessoa. Senha guardada com scrypt e sessão de 12 horas (30 dias com "Manter conectado").
+
+**Verificação em duas etapas (donos e equipe Nodus, obrigatória):** no primeiro acesso, o painel só mostra a tela de ativar. A pessoa lê o QR num app autenticador (Google Authenticator, Microsoft Authenticator, 1Password), digita o código e recebe 10 códigos de recuperação, que aparecem uma vez só. Daí em diante, o login pede senha e código. Ativar derruba as sessões abertas só com a senha.
+
+- Perdeu o celular: entra com um código de recuperação (cada um vale uma vez).
+- Alguém da equipe sem celular e sem códigos: um dono abre **Acessos → Editar → Zerar duas etapas**, e a pessoa ativa de novo.
+- Dono sem celular e sem códigos: só pela VPS, `docker compose exec painel-nodus node scripts/conta.js duas-etapas seu@email.com`. `conta.js listar` mostra quem ainda não ativou.
+- Clientes continuam só com a senha.
+
+Limite de login: 8 senhas erradas em 15 minutos bloqueiam o IP. Conta sem duas etapas (clientes) também é bloqueada pelo e-mail. Conta com duas etapas não é bloqueada pelo e-mail, porque a senha sozinha não entra e o bloqueio deixaria qualquer um trancar o dono fora; a equipe recebe o aviso em Eventos. O passo do código tem limite próprio: 5 erros derrubam a tentativa (e avisam a equipe de que a senha está com outra pessoa), e 8 erros em 15 minutos param a conta nesse passo.
 
 ## Empresas (só os donos)
 
@@ -116,6 +125,10 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 | `ANTHROPIC_ADMIN_KEY` | Chave de administrador da Anthropic (`sk-ant-admin01-...`). Com ela, a aba Custos busca a cada 3 horas o valor real cobrado no mês (até o fim de ontem, que é o que a Anthropic libera). Também dá para um dono colar a chave na própria aba **Custos**, sem mexer no `.env`. |
 | `IOF`, `TAXA_COBRANCA`, `VPS_MENSAL` | Números da aba Custos. O dólar se atualiza sozinho a cada 3 horas (AwesomeAPI e, se ela recusar por limite de uso, ExchangeRate-API); `DOLAR` só vale se as duas falharem. A VPS é dividida entre os agentes. |
 | `PORTA_INTERNA` | Porta só para o n8n na rede Docker (padrão 3001; `0` desliga). |
+| `SEGREDO_CHAVE` | Cifra no banco o segredo das duas etapas (AES-256-GCM). Criada pelo instalador; guarde uma cópia no gerenciador de senhas e **nunca troque**: com outra chave, ninguém da equipe entra até zerar e ativar de novo. Vazia: a equipe fica sem acesso (só a tela de ativar, que avisa o que falta). |
+| `PROXIES_CONFIAVEIS` | Quantos proxies há na frente do painel, para achar o IP de quem chama. `1` com o Traefik (padrão). Veja Segurança antes de pôr Cloudflare. |
+| `PAINEL_DOMINIO` | Endereço só do painel (ex.: `painel.nodus.com.br`, DNS já na VPS). O instalador refaz o `docker-compose.override.yml` com ele a cada atualização. |
+| `PAINEL_ROTA_ANTIGA` | `0` tira o caminho antigo `https://SEU-N8N/painel/` depois da troca de endereço. |
 
 ## 5. Ligar no n8n
 
@@ -163,10 +176,10 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 96 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
+npm test           # 128 testes: duas etapas (TOTP, códigos de recuperação, QR lido de volta pelo OpenCV quando há python3 com cv2), bloqueio de login, cofre da SEGREDO_CHAVE, instalador, site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
 ```
 
-> **Ao mudar as telas (pasta `painel/`):** troque o `?v=` dos quatro arquivos no `painel/index.html` (app.css, config.js, demo.js, app.js) por um valor novo, por exemplo a data e hora. O GitHub Pages deixa o navegador guardar cada arquivo por alguns minutos; com o `?v=` novo, o HTML novo sempre carrega o JavaScript novo, e ninguém fica com metade de cada versão.
+> **Ao mudar as telas (pasta `painel/`):** troque o `?v=` dos quatro arquivos no `painel/index.html` (app.css, config.js, demo.js, app.js) e o do `import` do `qr.js` no começo do `app.js` por um valor novo, por exemplo a data e hora. O GitHub Pages deixa o navegador guardar cada arquivo por alguns minutos; com o `?v=` novo, o HTML novo sempre carrega o JavaScript novo, e ninguém fica com metade de cada versão.
 
 Sem dependências: Node 22 puro, banco SQLite num arquivo só.
 
@@ -176,9 +189,11 @@ Backup: o painel faz uma cópia por dia em `dados/backups`, mas no mesmo disco d
 
 - **Cópia fora da VPS:** `backup-externo.sh` pega a cópia diária, confere o banco (`PRAGMA integrity_check`), junta `.env` e `agentes.json`, criptografa (AES-256, senha só de vocês) e manda para a nuvem pelo rclone. As instruções de preparar, agendar e **restaurar** estão no começo do arquivo. `bash backup-externo.sh --verificar ARQUIVO.gpg` confere se uma cópia baixada da nuvem abre com a senha e tem o banco. Teste a restauração uma vez.
 - **Porta interna do n8n:** a 3001 aceita `/api/n8n` sem chave para qualquer container na rede do n8n. Ponha o cabeçalho `x-api-key` em todos os nós "Painel:" (apontando para `http://painel-nodus:3000/api/n8n/...`) e depois desligue com `PORTA_INTERNA=0` no `.env`.
+- **Duas etapas da equipe:** obrigatórias para quem tem papel nodus (veja Contas). O segredo de cada pessoa fica cifrado no banco com a `SEGREDO_CHAVE`, que mora no `.env`, fora do volume do banco: uma cópia do banco sozinha não serve para gerar códigos. O mesmo código não entra duas vezes. Os códigos de recuperação ficam só como hash.
+- **IP de quem chama (`PROXIES_CONFIAVEIS`):** cada proxy de confiança acrescenta um endereço no fim do `X-Forwarded-For`; o painel conta tantos do fim quantos proxies houver. Hoje é `1` (Traefik). **Com Cloudflare na frente**, o número passa a `2` e duas coisas mudam juntas: (1) o Traefik precisa de `forwardedHeaders.trustedIPs` com as faixas de IP do Cloudflare, senão ele troca o cabeçalho pelo IP do Cloudflare e todo mundo parece vir do mesmo lugar (um chute bloqueia todos); (2) feche as portas 80 e 443 da VPS para quem não é Cloudflare, senão quem falar direto com o IP da VPS pula o Cloudflare. Com `0`, o cabeçalho é ignorado (painel sem proxy na frente).
 - **Trocar a senha** derruba as sessões abertas nos outros aparelhos.
 - **Acessos de cliente** só veem agentes de uma empresa, mesmo se o cadastro errar.
-- **Trilha de auditoria** (aba Eventos e avisos ao vivo, só a equipe vê): criar, mudar, gerar senha e remover acesso; troca de senha; login bloqueado depois de 8 senhas erradas, com o IP que o proxy viu (o fim do X-Forwarded-For).
+- **Trilha de auditoria** (aba Eventos e avisos ao vivo, só a equipe vê): criar, mudar, gerar senha e remover acesso; troca de senha; ativar e zerar as duas etapas; entrada com código de recuperação; 8 senhas erradas (com bloqueio, para cliente; só o aviso, para quem tem duas etapas); senha certa com 5 códigos errados; sempre com o IP de quem chamou (`PROXIES_CONFIAVEIS`).
 - **Erros inesperados** não mostram detalhe interno na tela; o detalhe fica no log (`docker compose logs painel-nodus`).
 
 Fontes Geist e Bricolage Grotesque servidas pelo próprio painel, licença SIL OFL (`painel/fontes`).
