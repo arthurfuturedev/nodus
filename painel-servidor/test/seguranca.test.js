@@ -197,3 +197,17 @@ test('aviso ao vivo de evento do sistema (sem agente) só vai para a equipe, nun
   assert.match(equipe.texto(), /"tipo":"sistema"/, 'a equipe recebe o aviso da trilha');
   assert.doesNotMatch(cliente.texto(), /"tipo":"sistema"/, 'o cliente não fica sabendo de acessos criados');
 });
+
+test('PORTA_INTERNA=0 desliga a porta interna sem chave (passo final do checklist do n8n)', async () => {
+  const { carregarConfig } = await import('../src/config.js');
+  const antes = process.env.PORTA_INTERNA;
+  try {
+    process.env.PORTA_INTERNA = '0';
+    assert.equal(carregarConfig().portaInterna, 0);
+    delete process.env.PORTA_INTERNA;
+    assert.equal(carregarConfig().portaInterna, 3001, 'sem a linha no .env, continua ligada como hoje');
+  } finally {
+    if (antes === undefined) delete process.env.PORTA_INTERNA;
+    else process.env.PORTA_INTERNA = antes;
+  }
+});
