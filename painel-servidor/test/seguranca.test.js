@@ -155,3 +155,21 @@ test('erro inesperado não mostra detalhe interno na tela', async () => {
     console.error = erroDoConsole;
   }
 });
+
+test('IP do login: vale o último endereço do X-Forwarded-For (o que o proxy viu), não o que quem chama escreveu', async () => {
+  repo.criarUsuario({ nome: 'Vitima', email: 'vitima@imob.com', senha_hash: hashSenha('senha-da-vitima-1'), papel: 'cliente', agentes: ['telles'], empresa_id: 'edna' });
+  // Quem ataca escreve o IP da vítima no começo do cabeçalho; o proxy (Traefik) acrescenta o IP real no fim.
+  for (let i = 0; i < 8; i++) {
+    await pedir('/api/entrar', { metodo: 'POST', corpo: { email: `chute${i}@x.com`, senha: 'x' }, cabecalhos: { 'x-forwarded-for': '198.51.100.50, 203.0.113.66' } });
+  }
+  const vitima = await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'vitima@imob.com', senha: 'senha-da-vitima-1' }, cabecalhos: { 'x-forwarded-for': '198.51.100.50' } });
+  assert.equal(vitima.status, 200, 'o IP da vítima não fica bloqueado pelos chutes de outra pessoa');
+
+  for (let i = 0; i < 8; i++) {
+    await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'vitima@imob.com', senha: `errada-${i}` }, cabecalhos: { 'x-forwarded-for': `1.2.3.4, 203.0.113.${70 + i}` } });
+  }
+  const aviso = sistema().find((t) => t.startsWith('Login de vitima@imob.com bloqueado'));
+  assert.ok(aviso, 'aviso de bloqueio registrado');
+  assert.match(aviso, /último IP 203\.0\.113\.77/);
+  assert.ok(!aviso.includes('1.2.3.4'), 'o IP inventado por quem chama não vai para a trilha');
+});

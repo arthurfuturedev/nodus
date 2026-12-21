@@ -1522,8 +1522,11 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     res.end(JSON.stringify(dados));
   }
 
+  // O último endereço do X-Forwarded-For é o que o proxy (Traefik ou Caddy) viu conectar. Os anteriores vêm de
+  // quem chama e podem ser inventados: usá-los deixava qualquer um travar o login do IP de outra pessoa.
   function ipDe(req) {
-    return String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+    const lista = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+    return lista.at(-1) || req.socket.remoteAddress || '';
   }
 
   function servirTela(req, res, caminho) {
