@@ -10,10 +10,10 @@
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="preload" href="fontes/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=202612211900">
-  <script src="config.js?v=202612211900"></script>
-  <script src="demo.js?v=202612211900"></script>
-  <script src="app.js?v=202612211900" type="module"></script>
+  <link rel="stylesheet" href="app.css?v=202612212000">
+  <script src="config.js?v=202612212000"></script>
+  <script src="demo.js?v=202612212000"></script>
+  <script src="app.js?v=202612212000" type="module"></script>
 </head>
 <body>
   <svg width="0" height="0" class="sprites" aria-hidden="true">
@@ -70,11 +70,14 @@
     <div class="entrar-cartao cartao-duas-etapas">
       <svg class="entrar-marca" aria-hidden="true"><use href="#logo"/></svg>
       <h1>Verificação em duas etapas</h1>
-      <section id="de-inicio" class="de-passo">
+      <form id="de-inicio" class="de-passo entrar-form">
         <p class="entrar-sub">A equipe Nodus vê as conversas de todas as empresas. Por isso, além da senha, o painel pede um código que só o seu celular gera.</p>
         <p class="pequeno mudo">Você vai precisar de um app autenticador no celular: Google Authenticator, Microsoft Authenticator ou 1Password.</p>
-        <button type="button" class="botao botao-principal" id="de-comecar">Ativar agora</button>
-      </section>
+        <label for="de-senha">Confirme sua senha</label>
+        <input id="de-senha" type="password" class="campo" autocomplete="current-password" required>
+        <button type="submit" class="botao botao-principal" id="de-comecar">Ativar agora</button>
+        <p class="erro" id="de-erro-senha" role="alert"></p>
+      </form>
       <form id="de-ler" class="de-passo entrar-form" hidden>
         <p>No app autenticador, toque em adicionar conta e leia este QR.</p>
         <div class="qr" id="de-qr"></div>

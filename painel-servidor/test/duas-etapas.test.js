@@ -86,10 +86,13 @@ function proximoCodigo(segredo, email) {
   return codigoTotp(segredo, passo);
 }
 
+const SENHAS = { 'arthur@nodus.com': 'senha-do-arthur', 'keni@nodus.com': 'senha-do-keni-1', 'lia@nodus.com': 'senha-da-lia-123' };
+
 async function ativar(token, email) {
-  const ini = await s.pedir('/api/totp/iniciar', { metodo: 'POST', token });
+  const senha = SENHAS[email];
+  const ini = await s.pedir('/api/totp/iniciar', { metodo: 'POST', token, corpo: { senha } });
   assert.equal(ini.status, 200, JSON.stringify(ini.dados));
-  const conf = await s.pedir('/api/totp/confirmar', { metodo: 'POST', token, corpo: { codigo: proximoCodigo(ini.dados.segredo, email) } });
+  const conf = await s.pedir('/api/totp/confirmar', { metodo: 'POST', token, corpo: { senha, codigo: proximoCodigo(ini.dados.segredo, email) } });
   assert.equal(conf.status, 200, JSON.stringify(conf.dados));
   segredos.set(email, ini.dados.segredo);
   reservas.set(email, conf.dados.codigos_recuperacao.slice(5));
@@ -126,7 +129,7 @@ test('equipe sem duas etapas: entra só para ativar; o resto do painel e o aviso
 test('ativar: código errado não ativa; o certo ativa, guarda o segredo cifrado, dá 10 códigos de recuperação e derruba os outros aparelhos', async () => {
   const outro = (await entrar('arthur@nodus.com', 'senha-do-arthur')).dados.token;
   const este = (await entrar('arthur@nodus.com', 'senha-do-arthur')).dados.token;
-  const ini = await s.pedir('/api/totp/iniciar', { metodo: 'POST', token: este });
+  const ini = await s.pedir('/api/totp/iniciar', { metodo: 'POST', token: este, corpo: { senha: 'senha-do-arthur' } });
   assert.equal(ini.status, 200);
   assert.match(ini.dados.segredo, /^[A-Z2-7]{32}$/);
   segredos.set('arthur@nodus.com', ini.dados.segredo);
@@ -137,11 +140,11 @@ test('ativar: código errado não ativa; o certo ativa, guarda o segredo cifrado
   assert.ok(!guardado.totp_segredo.includes(ini.dados.segredo), 'o banco não guarda o segredo legível');
   assert.equal(guardado.totp_ativo_em, null, 'ainda não ativou');
 
-  const errado = await s.pedir('/api/totp/confirmar', { metodo: 'POST', token: este, corpo: { codigo: '000000' } });
+  const errado = await s.pedir('/api/totp/confirmar', { metodo: 'POST', token: este, corpo: { senha: 'senha-do-arthur', codigo: '000000' } });
   assert.equal(errado.status, 400);
   assert.equal((await s.pedir('/api/conversas', { token: este })).status, 403);
 
-  const conf = await s.pedir('/api/totp/confirmar', { metodo: 'POST', token: este, corpo: { codigo: proximoCodigo(ini.dados.segredo, 'arthur@nodus.com') } });
+  const conf = await s.pedir('/api/totp/confirmar', { metodo: 'POST', token: este, corpo: { senha: 'senha-do-arthur', codigo: proximoCodigo(ini.dados.segredo, 'arthur@nodus.com') } });
   assert.equal(conf.status, 200);
   assert.equal(conf.dados.codigos_recuperacao.length, 10);
   reservas.set('arthur@nodus.com', conf.dados.codigos_recuperacao.slice(5));
@@ -151,9 +154,35 @@ test('ativar: código errado não ativa; o certo ativa, guarda o segredo cifrado
   const eu = await s.pedir('/api/eu', { token: este });
   assert.equal(eu.dados.usuario.totp, true);
   assert.equal(eu.dados.usuario.precisa_totp, false);
-  assert.equal((await s.pedir('/api/totp/iniciar', { metodo: 'POST', token: este })).status, 409, 'já ativa: não troca o segredo por cima');
+  assert.equal((await s.pedir('/api/totp/iniciar', { metodo: 'POST', token: este, corpo: { senha: 'senha-do-arthur' } })).status, 409, 'já ativa: não troca o segredo por cima');
   assert.ok(s.sistema().some((t) => /^info\|Arthur ativou a verificação em duas etapas/.test(t)));
   assert.ok(!JSON.stringify(s.repo.usuarioPorId(s.ids.arthur).totp_recuperacao).includes(conf.dados.codigos_recuperacao[0]), 'os códigos de recuperação ficam só como hash');
+});
+
+test('ativar pede a senha atual: só com a sessão (aberta antes do deploy, ou roubada) não ativa nem derruba ninguém', async () => {
+  const id = s.repo.criarUsuario({ nome: 'Teo', email: 'teo@nodus.com', senha_hash: hashSenha('senha-do-teo-123'), papel: 'nodus' });
+  const roubada = (await entrar('teo@nodus.com', 'senha-do-teo-123')).dados.token;
+  const doTeo = (await entrar('teo@nodus.com', 'senha-do-teo-123')).dados.token;
+  const ip = '203.0.113.70';
+
+  const semSenha = await s.pedir('/api/totp/iniciar', { metodo: 'POST', token: roubada, ip });
+  assert.equal(semSenha.status, 400);
+  assert.match(semSenha.dados.erro, /senha/);
+  const confSemSenha = await s.pedir('/api/totp/confirmar', { metodo: 'POST', token: roubada, ip, corpo: { codigo: '123456' } });
+  assert.equal(confSemSenha.status, 400);
+  assert.equal(s.repo.usuarioPorId(id).totp_segredo, null, 'sem a senha, nem o segredo pendente é criado');
+
+  // Sem senha e com senha errada contam no limitador, como no login: 8 em 15 minutos bloqueiam o IP e a conta (sem duas etapas).
+  for (let i = 0; i < 6; i++) {
+    const r = await s.pedir('/api/totp/iniciar', { metodo: 'POST', token: roubada, ip, corpo: { senha: `chute-${i}` } });
+    assert.equal(r.status, 400);
+    assert.match(r.dados.erro, /senha atual não confere/);
+  }
+  assert.equal((await s.pedir('/api/totp/iniciar', { metodo: 'POST', token: roubada, ip, corpo: { senha: 'senha-do-teo-123' } })).status, 429, 'a oitava errada bloqueou: nem a certa passa');
+  assert.equal((await entrar('teo@nodus.com', 'senha-do-teo-123', { ip: '198.51.100.71' })).status, 429, 'o login da conta também fica bloqueado');
+  assert.ok(s.sistema().some((t) => /^aviso\|Login de teo@nodus\.com bloqueado por 15 minutos: 8 senhas erradas seguidas \(último IP 203\.0\.113\.70\)/.test(t)));
+  assert.equal((await s.pedir('/api/eu', { token: doTeo })).status, 200, 'a sessão da pessoa de verdade continua aberta');
+  assert.equal(s.repo.usuarioPorId(id).totp_ativo_em, null);
 });
 
 test('entrar com duas etapas: a senha certa pede o código; código errado conta, o certo entra e não serve de novo', async () => {
@@ -207,7 +236,7 @@ test('cliente continua só com senha e não tem duas etapas', async () => {
   assert.equal(r.dados.precisa_codigo, undefined);
   assert.equal(r.dados.usuario.precisa_totp, false);
   assert.equal((await s.pedir('/api/conversas', { token: r.dados.token })).status, 200);
-  assert.equal((await s.pedir('/api/totp/iniciar', { metodo: 'POST', token: r.dados.token })).status, 403);
+  assert.equal((await s.pedir('/api/totp/iniciar', { metodo: 'POST', token: r.dados.token, corpo: { senha: 'senha-da-edna' } })).status, 403);
 });
 
 test('zerar as duas etapas: só dono, e só de alguém da equipe (dono só pela VPS)', async () => {
@@ -253,7 +282,7 @@ test('sem SEGREDO_CHAVE: a equipe não ativa nem usa as duas etapas (fica fechad
   try {
     const lia = await sem.pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'lia@nodus.com', senha: 'senha-da-lia-123' } });
     assert.equal(lia.dados.usuario.precisa_totp, true);
-    const ini = await sem.pedir('/api/totp/iniciar', { metodo: 'POST', token: lia.dados.token });
+    const ini = await sem.pedir('/api/totp/iniciar', { metodo: 'POST', token: lia.dados.token, corpo: { senha: 'senha-da-lia-123' } });
     assert.equal(ini.status, 503);
     assert.match(ini.dados.erro, /SEGREDO_CHAVE/);
     assert.equal((await sem.pedir('/api/conversas', { token: lia.dados.token })).status, 403);

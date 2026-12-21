@@ -1,5 +1,5 @@
 // Painel Nodus: interface. JavaScript puro, sem dependências.
-import { qrSvg } from './qr.js?v=202612211900';
+import { qrSvg } from './qr.js?v=202612212000';
 
 const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
 
@@ -324,6 +324,8 @@ $('#form-codigo').addEventListener('submit', async (e) => {
 
 // ---------- Ativar as duas etapas (equipe Nodus, obrigatório) ----------
 let codigosNovos = [];
+// Senha confirmada no primeiro passo; o servidor pede de novo no confirmar. Só na memória, e só até ativar ou sair.
+let senhaDaAtivacao = '';
 function mostrarDuasEtapas() {
   pararEventos();
   $('#app').hidden = true;
@@ -331,17 +333,25 @@ function mostrarDuasEtapas() {
   $('#duas-etapas').hidden = false;
   for (const id of ['#de-ler', '#de-codigos']) $(id).hidden = true;
   $('#de-inicio').hidden = false;
+  senhaDaAtivacao = '';
+  $('#de-senha').value = '';
+  $('#de-erro-senha').textContent = '';
   $('#de-erro').textContent = '';
   $('#de-codigo').value = '';
   $('#de-guardei').checked = false;
   $('#de-entrar').disabled = true;
   $('#de-sair').hidden = false;
-  $('#de-comecar').focus();
+  $('#de-senha').focus();
 }
-$('#de-comecar').addEventListener('click', (e) =>
-  comBotao(e.currentTarget, async () => {
+$('#de-inicio').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#de-erro-senha').textContent = '';
+  await comBotao($('#de-comecar'), async () => {
     try {
-      const r = await api('/api/totp/iniciar', { metodo: 'POST' });
+      const senha = $('#de-senha').value;
+      const r = await api('/api/totp/iniciar', { metodo: 'POST', corpo: { senha } });
+      senhaDaAtivacao = senha;
+      $('#de-senha').value = '';
       $('#de-qr').innerHTML = qrSvg(r.uri, { rotulo: 'QR para o app autenticador' });
       $('#de-chave').textContent = r.segredo.match(/.{1,4}/g).join(' ');
       $('#de-chave').dataset.chave = r.segredo;
@@ -349,17 +359,19 @@ $('#de-comecar').addEventListener('click', (e) =>
       $('#de-ler').hidden = false;
       $('#de-codigo').focus();
     } catch (err) {
-      aviso(err.message, { erro: true });
+      $('#de-erro-senha').textContent = err.message;
+      $('#de-senha').select();
     }
-  }),
-);
+  });
+});
 $('#de-copiar-chave').addEventListener('click', () => navigator.clipboard?.writeText($('#de-chave').dataset.chave).then(() => aviso('Chave copiada.')));
 $('#de-ler').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('#de-erro').textContent = '';
   await comBotao($('#de-ler button[type="submit"]'), async () => {
     try {
-      const r = await api('/api/totp/confirmar', { metodo: 'POST', corpo: { codigo: $('#de-codigo').value } });
+      const r = await api('/api/totp/confirmar', { metodo: 'POST', corpo: { senha: senhaDaAtivacao, codigo: $('#de-codigo').value } });
+      senhaDaAtivacao = '';
       codigosNovos = r.codigos_recuperacao;
       $('#de-qr').innerHTML = '';
       $('#de-chave').textContent = '';
@@ -391,6 +403,7 @@ $('#de-entrar').addEventListener('click', async (e) => {
   await comBotao(e.currentTarget, () => iniciarApp().catch((err) => aviso(err.message, { erro: true })));
 });
 $('#de-sair').addEventListener('click', async () => {
+  senhaDaAtivacao = '';
   await api('/api/sair', { metodo: 'POST' }).catch(() => {});
   esquecerToken();
   mostrarEntrar();

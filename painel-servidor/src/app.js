@@ -608,6 +608,19 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     return { restantes };
   }
 
+  /** Senha atual na própria sessão. Erro conta no limitador do login (IP e e-mail) e avisa a equipe no limite. */
+  function exigirSenhaAtual(usuario, senha, ip) {
+    const chaveEmail = `email:${usuario.email}`;
+    if (limitador.bloqueado(`ip:${ip}`) || limitador.bloqueado(chaveEmail)) throw new ErroHttp(429, 'Muitas tentativas. Espere 15 minutos.');
+    if (senhaConfere(String(senha || ''), repo.usuarioPorId(usuario.id)?.senha_hash)) return;
+    limitador.falhou(`ip:${ip}`);
+    const falhas = limitador.falhou(chaveEmail);
+    if (falhas === limitador.maximo) {
+      evento({ tipo: 'sistema', nivel: 'aviso', texto: `Login de ${usuario.email} bloqueado por 15 minutos: ${falhas} senhas erradas seguidas (último IP ${ip.slice(0, 64) || 'desconhecido'}), na ativação das duas etapas.` });
+    }
+    throw new ErroHttp(400, senha ? 'A senha atual não confere.' : 'Confirme sua senha para ativar.');
+  }
+
   function usuarioDaSessao(req) {
     const token = lerBearer(req.headers.authorization);
     if (!token) return null;
@@ -916,17 +929,21 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       return { ok: true };
     },
 
-    'POST /api/totp/iniciar': async ({ usuario }) => {
+    // Ativar pede a senha atual: uma sessão sozinha (aberta antes das duas etapas existirem, ou roubada) não ativa,
+    // porque ativar é o que derruba as outras sessões, inclusive a da pessoa de verdade.
+    'POST /api/totp/iniciar': async ({ usuario, corpo, ip }) => {
       exigirNodus(usuario);
       if (usuario.totp) throw new ErroHttp(409, 'A verificação em duas etapas já está ativa. Para usar outro celular, peça a um dono para zerar e ative de novo.');
+      exigirSenhaAtual(usuario, corpo.senha, ip);
       const segredo = gerarSegredo();
       repo.guardarTotpPendente(usuario.id, cofre.cifrar(segredo, `totp:${usuario.id}`));
       return { segredo, uri: uriOtpauth({ segredo, conta: usuario.email, emissor: 'Nodus' }) };
     },
 
-    'POST /api/totp/confirmar': async ({ usuario, corpo }) => {
+    'POST /api/totp/confirmar': async ({ usuario, corpo, ip }) => {
       exigirNodus(usuario);
       if (usuario.totp) throw new ErroHttp(409, 'A verificação em duas etapas já está ativa.');
+      exigirSenhaAtual(usuario, corpo.senha, ip);
       const u = repo.usuarioPorId(usuario.id);
       if (!u.totp_segredo) throw new ErroHttp(400, 'Comece pelo QR: toque em "Ativar" e leia o código no app autenticador.');
       const passo = conferirCodigo(cofre.abrir(u.totp_segredo, `totp:${u.id}`), corpo.codigo);
@@ -1772,7 +1789,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         }
         const rota = casar(painel, req.method, caminho);
         if (!rota) throw new ErroHttp(404, 'Rota não encontrada.');
-        const resposta = await rota.fn({ usuario, corpo: await lerCorpo(req), url, params: rota.params });
+        const resposta = await rota.fn({ usuario, corpo: await lerCorpo(req), url, params: rota.params, ip: ipDe(req) });
         if (resposta instanceof RespostaArquivo) return enviarArquivo(req, res, resposta);
         return json(res, 200, resposta);
       }

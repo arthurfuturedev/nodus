@@ -33,10 +33,10 @@ export async function entrarNoPainel(base, { email, senha, manter, cabecalhos = 
     return post('/api/entrar/codigo', { desafio: r.dados.desafio, codigo: proximoCodigo(conta) });
   }
   if (r.status === 200 && r.dados?.usuario?.precisa_totp) {
-    const ini = await post('/api/totp/iniciar', null, r.dados.token);
+    const ini = await post('/api/totp/iniciar', { senha }, r.dados.token);
     if (ini.status !== 200) throw new Error(`${email}: não iniciou as duas etapas (${ini.status} ${JSON.stringify(ini.dados)})`);
     const conta = { segredo: ini.dados.segredo, ultimo: -Infinity, reservas: [] };
-    const conf = await post('/api/totp/confirmar', { codigo: proximoCodigo(conta) }, r.dados.token);
+    const conf = await post('/api/totp/confirmar', { senha, codigo: proximoCodigo(conta) }, r.dados.token);
     if (conf.status !== 200) throw new Error(`${email}: não ativou as duas etapas (${conf.status} ${JSON.stringify(conf.dados)})`);
     conta.reservas = conf.dados.codigos_recuperacao;
     contas.set(chave, conta);
