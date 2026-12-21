@@ -2,3 +2,5 @@
 agentes.json
 dados/
 node_modules/
+docker-compose.override.yml
+docker-compose.override.yml.novo

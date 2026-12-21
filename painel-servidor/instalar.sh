@@ -13,6 +13,69 @@ REPO=${REPO:-https://github.com/arthurfuturedev/nodus.git}
 passo() { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
 falha() { printf '\n\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
 perguntar() { local r=""; { read -r -p "$1" r </dev/tty; } 2>/dev/null || true; printf '%s' "$r"; }
+# Lê uma variável do .env (a última linha vale), sem aspas nem espaços.
+ler_env() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\r\"' " || true; }
+
+# docker-compose.override.yml: refeito a cada atualização, então nada nele se edita à mão.
+# Usa o que o passo 3 descobriu no Traefik do n8n (DOMINIO, REDE, REDE_N8N, RESOLVER, ENTRADA) e, do .env:
+#   PAINEL_DOMINIO=painel.seudominio.com.br  → o painel ganha esse endereço só dele (telas e API no mesmo lugar);
+#   PAINEL_ROTA_ANTIGA=0                     → tira o caminho antigo https://<domínio do n8n>/painel/.
+gerar_override() {
+  local antiga=1 redes="default"
+  if [ -n "${PAINEL_DOMINIO:-}" ]; then
+    printf '%s' "$PAINEL_DOMINIO" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' \
+      || falha "PAINEL_DOMINIO inválido: use só o nome, como painel.seudominio.com.br (minúsculas, sem https:// nem barra)."
+    [ "${PAINEL_ROTA_ANTIGA:-1}" = "0" ] && antiga=0
+  elif [ "${PAINEL_ROTA_ANTIGA:-1}" = "0" ]; then
+    echo "PAINEL_ROTA_ANTIGA=0 sem PAINEL_DOMINIO: mantive o caminho antigo, senão o painel ficaria sem endereço." >&2
+  fi
+  [ -n "${REDE_N8N:-}" ] && redes="$redes, n8n"
+  [ "$REDE" != "host" ] && [ "$REDE" != "${REDE_N8N:-}" ] && redes="$redes, traefik"
+  echo "# Gerado pelo instalar.sh a cada atualização: não edite à mão. O endereço próprio vem de PAINEL_DOMINIO no .env."
+  echo "services:"
+  echo "  painel-nodus:"
+  echo "    networks: [${redes}]"
+  echo "    labels:"
+  echo "      - traefik.enable=true"
+  [ "$REDE" != "host" ] && echo "      - traefik.docker.network=${REDE}"
+  if [ "$antiga" = 1 ]; then
+    echo "      - traefik.http.routers.painel-nodus.rule=Host(\`${DOMINIO}\`) && PathPrefix(\`/painel\`)"
+    echo "      - traefik.http.routers.painel-nodus.entrypoints=${ENTRADA:-websecure}"
+    echo "      - traefik.http.routers.painel-nodus.tls=true"
+    [ -n "${RESOLVER:-}" ] && echo "      - traefik.http.routers.painel-nodus.tls.certresolver=${RESOLVER}"
+    echo "      - traefik.http.routers.painel-nodus.service=painel-nodus"
+    echo "      - traefik.http.routers.painel-nodus.middlewares=painel-nodus-barra,painel-nodus-prefixo"
+    echo "      - traefik.http.middlewares.painel-nodus-barra.redirectregex.regex=^(https?://[^/]+/painel)\$\$"
+    echo "      - traefik.http.middlewares.painel-nodus-barra.redirectregex.replacement=\$\${1}/"
+    echo "      - traefik.http.middlewares.painel-nodus-prefixo.stripprefix.prefixes=/painel"
+  fi
+  if [ -n "${PAINEL_DOMINIO:-}" ]; then
+    echo "      - traefik.http.routers.painel-nodus-dominio.rule=Host(\`${PAINEL_DOMINIO}\`)"
+    echo "      - traefik.http.routers.painel-nodus-dominio.entrypoints=${ENTRADA:-websecure}"
+    echo "      - traefik.http.routers.painel-nodus-dominio.tls=true"
+    [ -n "${RESOLVER:-}" ] && echo "      - traefik.http.routers.painel-nodus-dominio.tls.certresolver=${RESOLVER}"
+    echo "      - traefik.http.routers.painel-nodus-dominio.service=painel-nodus"
+  fi
+  echo "      - traefik.http.services.painel-nodus.loadbalancer.server.port=3000"
+  echo "networks:"
+  echo "  default: {}"
+  if [ -n "${REDE_N8N:-}" ]; then
+    echo "  n8n:"
+    echo "    external: true"
+    echo "    name: ${REDE_N8N}"
+  fi
+  if [ "$REDE" != "host" ] && [ "$REDE" != "${REDE_N8N:-}" ]; then
+    echo "  traefik:"
+    echo "    external: true"
+    echo "    name: ${REDE}"
+  fi
+}
+
+# Para os testes e para conferir à mão: imprime o override com as variáveis do ambiente e sai.
+if [ "${1:-}" = "--gerar-override" ]; then
+  gerar_override
+  exit 0
+fi
 
 passo "1/5 Conferindo a VPS"
 command -v docker >/dev/null || falha "Docker não encontrado. O modelo de VPS com n8n da Hostinger já vem com ele."
@@ -34,6 +97,9 @@ if [ ! -f .env ]; then
   chmod 600 .env
   echo "Criei o .env com uma chave nova para o n8n."
 fi
+PAINEL_DOMINIO=${PAINEL_DOMINIO:-$(ler_env PAINEL_DOMINIO)}
+PAINEL_ROTA_ANTIGA=${PAINEL_ROTA_ANTIGA:-$(ler_env PAINEL_ROTA_ANTIGA)}
+
 if [ ! -f agentes.json ]; then
   # Instalação nova: lista vazia. Empresas e agentes são cadastrados no painel (aba Empresas).
   # O arquivo existe só porque o docker-compose o monta; ele é copiado para o banco uma única vez.
@@ -59,41 +125,15 @@ if [ -n "$TRAEFIK" ] && [ -n "$N8N" ]; then
   # Rede do n8n: o painel entra nela para o n8n falar com ele em http://painel-nodus:3001, sem passar pela internet.
   REDE_N8N=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$N8N" | grep -v '^$' | grep -v '^host$' | head -1 || true)
   if [ -n "$DOMINIO" ] && [ -n "$REDE" ]; then
-    # Na Hostinger o Traefik roda na rede do host e já alcança qualquer contêiner; nos outros casos o painel entra na rede dele.
-    REDES="default"
-    [ -n "$REDE_N8N" ] && REDES="$REDES, n8n"
-    [ "$REDE" != "host" ] && [ "$REDE" != "$REDE_N8N" ] && REDES="$REDES, traefik"
-    {
-      echo "# Gerado pelo instalar.sh: o painel responde em https://${DOMINIO}/painel/ pelo mesmo Traefik do n8n."
-      echo "services:"
-      echo "  painel-nodus:"
-      echo "    networks: [${REDES}]"
-      echo "    labels:"
-      echo "      - traefik.enable=true"
-      [ "$REDE" != "host" ] && echo "      - traefik.docker.network=${REDE}"
-      echo "      - traefik.http.routers.painel-nodus.rule=Host(\`${DOMINIO}\`) && PathPrefix(\`/painel\`)"
-      echo "      - traefik.http.routers.painel-nodus.entrypoints=${ENTRADA:-websecure}"
-      echo "      - traefik.http.routers.painel-nodus.tls=true"
-      [ -n "$RESOLVER" ] && echo "      - traefik.http.routers.painel-nodus.tls.certresolver=${RESOLVER}"
-      echo "      - traefik.http.routers.painel-nodus.middlewares=painel-nodus-barra,painel-nodus-prefixo"
-      echo "      - traefik.http.middlewares.painel-nodus-barra.redirectregex.regex=^(https?://[^/]+/painel)\$\$"
-      echo "      - traefik.http.middlewares.painel-nodus-barra.redirectregex.replacement=\$\${1}/"
-      echo "      - traefik.http.middlewares.painel-nodus-prefixo.stripprefix.prefixes=/painel"
-      echo "      - traefik.http.services.painel-nodus.loadbalancer.server.port=3000"
-      echo "networks:"
-      echo "  default: {}"
-      if [ -n "$REDE_N8N" ]; then
-        echo "  n8n:"
-        echo "    external: true"
-        echo "    name: ${REDE_N8N}"
-      fi
-      if [ "$REDE" != "host" ] && [ "$REDE" != "$REDE_N8N" ]; then
-        echo "  traefik:"
-        echo "    external: true"
-        echo "    name: ${REDE}"
-      fi
-    } > docker-compose.override.yml
-    URL="https://${DOMINIO}/painel"
+    # Escreve num arquivo novo e só troca no fim: um PAINEL_DOMINIO inválido não deixa o override pela metade.
+    gerar_override > docker-compose.override.yml.novo
+    mv docker-compose.override.yml.novo docker-compose.override.yml
+    if [ -n "$PAINEL_DOMINIO" ]; then
+      URL="https://${PAINEL_DOMINIO}"
+      [ "${PAINEL_ROTA_ANTIGA:-1}" = "0" ] || echo "O caminho antigo https://${DOMINIO}/painel/ continua até PAINEL_ROTA_ANTIGA=0 no .env."
+    else
+      URL="https://${DOMINIO}/painel"
+    fi
     echo "Achei: o painel vai responder em $URL"
   fi
 fi
@@ -124,17 +164,16 @@ else
   echo "$CONTAS"
 fi
 
-CHAVE=$(grep '^N8N_API_KEY=' .env | cut -d= -f2-)
 passo "Pronto"
 cat <<FIM
 Painel: ${URL:-http://127.0.0.1:3210}
-n8n na mesma VPS: chame http://painel-nodus:3001/api/n8n/... (sem chave, só a rede do n8n alcança)
-n8n em outro lugar: ${URL:-http://127.0.0.1:3210}/api/n8n/... com o cabeçalho x-api-key: ${CHAVE}
+n8n na mesma VPS: chame http://painel-nodus:3000/api/n8n/... com o cabeçalho x-api-key.
+  A chave fica só no .env (grep N8N_API_KEY $PASTA/painel-servidor/.env): não cole em chat nem em print.
+  Enquanto PORTA_INTERNA não for 0 no .env, a porta 3001 aceita /api/n8n sem chave (veja o README, Segurança).
 
 Falta:
 1. Cadastrar empresas, agentes e acessos no painel, aba Empresas (só os donos veem)
-2. No GitHub, trocar api: '' por api: '${URL:-https://endereço-do-painel}' em painel/config.js
-3. Encaixar os ganchos no fluxo do n8n (painel-servidor/n8n/ganchos-para-fluxo-que-ja-funciona.json)
+2. Encaixar os ganchos no fluxo do n8n (painel-servidor/n8n/ganchos-para-fluxo-que-ja-funciona.json)
 
 Para atualizar depois, rode o mesmo comando de instalação.
 FIM
