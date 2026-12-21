@@ -276,6 +276,9 @@ export function abrirBanco(arquivo) {
   for (const nome of ['totp_segredo TEXT', 'totp_ativo_em INTEGER', 'totp_ultimo_passo INTEGER', 'totp_recuperacao TEXT']) {
     if (!colunasUsuario.has(nome.split(' ')[0])) db.exec(`ALTER TABLE usuarios ADD COLUMN ${nome}`);
   }
+  // 1 = a sessão passou pelas duas etapas (login com código ou a própria ativação). Quem tem duas etapas ativas só
+  // entra com sessão marcada: uma sessão criada por outro caminho (o código antigo, depois de voltar e reaplicar) não vale.
+  if (!colunas('sessoes').has('duas_etapas')) db.exec('ALTER TABLE sessoes ADD COLUMN duas_etapas INTEGER NOT NULL DEFAULT 0');
   const colunasConversa = colunas('conversas');
   for (const [nome, tipo] of [
     ['humano_em', 'INTEGER'], ['telefone', 'TEXT'], ['resumo', 'TEXT'], ['resumo_por', 'TEXT'], ['resumo_em', 'INTEGER'],
@@ -383,7 +386,8 @@ function criarRepositorio(db) {
     statusDoChamado: q('UPDATE chamados SET status = ?, atualizado_em = ?, novo_para_cliente = CASE WHEN ? = 1 THEN 1 ELSE novo_para_cliente END WHERE id = ?'),
     lidoPelaNodus: q('UPDATE chamados SET novo_para_nodus = 0 WHERE id = ?'),
     lidoPeloCliente: q('UPDATE chamados SET novo_para_cliente = 0 WHERE id = ?'),
-    criarSessao: q('INSERT INTO sessoes (token_hash, usuario_id, expira_em, criado_em) VALUES (?, ?, ?, ?)'),
+    criarSessao: q('INSERT INTO sessoes (token_hash, usuario_id, expira_em, criado_em, duas_etapas) VALUES (?, ?, ?, ?, ?)'),
+    marcarSessaoDuasEtapas: q('UPDATE sessoes SET duas_etapas = 1 WHERE token_hash = ?'),
     sessao: q('SELECT * FROM sessoes WHERE token_hash = ? AND expira_em > ?'),
     apagarSessao: q('DELETE FROM sessoes WHERE token_hash = ?'),
     apagarSessoesDoUsuario: q('DELETE FROM sessoes WHERE usuario_id = ?'),
@@ -864,10 +868,14 @@ function criarRepositorio(db) {
       (lado === 'nodus' ? sql.lidoPelaNodus : sql.lidoPeloCliente).run(Number(id));
     },
 
-    criarSessao(token_hash, usuario_id, expira_em, agora = Date.now()) {
+    criarSessao(token_hash, usuario_id, expira_em, { duasEtapas = false, agora = Date.now() } = {}) {
       sql.limparSessoesVencidas.run(agora);
-      sql.criarSessao.run(token_hash, usuario_id, expira_em, agora);
+      sql.criarSessao.run(token_hash, usuario_id, expira_em, agora, duasEtapas ? 1 : 0);
       sql.registrarAcesso.run(agora, usuario_id);
+    },
+
+    marcarSessaoDuasEtapas(token_hash) {
+      sql.marcarSessaoDuasEtapas.run(token_hash);
     },
 
     sessao(token_hash, agora = Date.now()) {

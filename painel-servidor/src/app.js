@@ -588,10 +588,10 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
 
   const acessoEncerrado = (u) => u.papel === 'cliente' && Boolean(u.empresa_id) && repo.empresa(u.empresa_id)?.status === 'arquivada';
 
-  function criarSessaoDe(u, manter) {
+  function criarSessaoDe(u, manter, { duasEtapas = false } = {}) {
     const token = novoToken();
     const expira_em = Date.now() + (manter ? DURACAO_LONGA : DURACAO_CURTA);
-    repo.criarSessao(hashToken(token), u.id, expira_em);
+    repo.criarSessao(hashToken(token), u.id, expira_em, { duasEtapas });
     return { token, expira_em, usuario: usuarioPublico(u) };
   }
 
@@ -628,6 +628,11 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     if (!sessao) return null;
     const u = repo.usuarioPorId(sessao.usuario_id);
     if (!u || acessoEncerrado(u)) return null;
+    // Duas etapas ativas e sessão que não passou pelo código: não vale (e sai do banco).
+    if (temDuasEtapas(u) && !sessao.duas_etapas) {
+      repo.apagarSessao(sessao.token_hash);
+      return null;
+    }
     let lista = agentesDe(u);
     let empresa_id = u.papel === 'cliente' ? u.empresa_id || null : null;
     // Defesa extra: um acesso de cliente nunca vê agente de outra empresa, nem se o cadastro errar.
@@ -950,6 +955,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       if (passo === null) throw new ErroHttp(400, 'Código errado. Confira se o app mostra a conta Nodus e digite o código que está na tela agora.');
       const codigos = gerarCodigosRecuperacao();
       repo.ativarTotp(u.id, { passo, recuperacao: codigos.map(hashRecuperacao) });
+      repo.marcarSessaoDuasEtapas(usuario.tokenHash);
       // Sessões abertas só com a senha (talvez por quem a roubou) caem. Este aparelho segue.
       const encerradas = repo.apagarOutrasSessoes(u.id, usuario.tokenHash);
       evento({ tipo: 'sistema', texto: `${usuario.nome} ativou a verificação em duas etapas${encerradas ? ` e ${encerradas === 1 ? '1 sessão aberta só com senha foi encerrada' : `${encerradas} sessões abertas só com senha foram encerradas`}` : ''}.` });
@@ -1757,7 +1763,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
           desafios.delete(chave);
           limitador.limpar(`ip:${ip}`);
           limitador.limpar(`codigo:${u.id}`);
-          return json(res, 200, { ...criarSessaoDe(u, d.manter), ...(certo.restantes !== undefined ? { recuperacao_restantes: certo.restantes } : {}) });
+          return json(res, 200, { ...criarSessaoDe(u, d.manter, { duasEtapas: true }), ...(certo.restantes !== undefined ? { recuperacao_restantes: certo.restantes } : {}) });
         }
 
         const usuario = usuarioDaSessao(req);

@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { criarAgendador } from '../src/agendador.js';
 import { criarRegistroDeEventos } from '../src/atualizacoes.js';
 import { criarApp } from '../src/app.js';
-import { hashSenha } from '../src/auth.js';
+import { hashSenha, hashToken } from '../src/auth.js';
 import { normalizarAgentes } from '../src/config.js';
 import { abrirBanco } from '../src/db.js';
 import { criarMeta } from '../src/meta.js';
@@ -86,7 +86,7 @@ function proximoCodigo(segredo, email) {
   return codigoTotp(segredo, passo);
 }
 
-const SENHAS = { 'arthur@nodus.com': 'senha-do-arthur', 'keni@nodus.com': 'senha-do-keni-1', 'lia@nodus.com': 'senha-da-lia-123' };
+const SENHAS = { 'arthur@nodus.com': 'senha-do-arthur', 'keni@nodus.com': 'senha-do-keni-1', 'lia@nodus.com': 'senha-da-lia-123', 'rui@nodus.com': 'senha-do-rui-123' };
 
 async function ativar(token, email) {
   const senha = SENHAS[email];
@@ -183,6 +183,26 @@ test('ativar pede a senha atual: só com a sessão (aberta antes do deploy, ou r
   assert.ok(s.sistema().some((t) => /^aviso\|Login de teo@nodus\.com bloqueado por 15 minutos: 8 senhas erradas seguidas \(último IP 203\.0\.113\.70\)/.test(t)));
   assert.equal((await s.pedir('/api/eu', { token: doTeo })).status, 200, 'a sessão da pessoa de verdade continua aberta');
   assert.equal(s.repo.usuarioPorId(id).totp_ativo_em, null);
+});
+
+test('conta com duas etapas só aceita sessão que passou pelo código; a da ativação e a do login com código valem', async () => {
+  const id = s.repo.criarUsuario({ nome: 'Rui', email: 'rui@nodus.com', senha_hash: hashSenha('senha-do-rui-123'), papel: 'nodus' });
+  const daAtivacao = (await entrar('rui@nodus.com', 'senha-do-rui-123')).dados.token;
+  await ativar(daAtivacao, 'rui@nodus.com');
+  assert.equal((await s.pedir('/api/conversas', { token: daAtivacao })).status, 200, 'a sessão em que a pessoa ativou continua valendo');
+  const comCodigo = await entrarComCodigo('rui@nodus.com', 'senha-do-rui-123');
+  assert.equal((await s.pedir('/api/conversas', { token: comCodigo })).status, 200, 'a do login com código também');
+
+  // Sessão sem a marca: como as que o código antigo cria (ex.: depois de voltar o merge e reaplicar), ou qualquer caminho que pule o código.
+  s.repo.criarSessao(hashToken('sessao-sem-a-marca-de-duas-etapas'), id, Date.now() + 3_600_000);
+  assert.equal((await s.pedir('/api/eu', { token: 'sessao-sem-a-marca-de-duas-etapas' })).status, 401, 'recusada');
+  assert.equal(s.repo.sessao(hashToken('sessao-sem-a-marca-de-duas-etapas')), null, 'e apagada');
+  assert.equal((await s.pedir('/api/conversas', { token: daAtivacao })).status, 200, 'as marcadas seguem');
+
+  // Cliente não tem duas etapas: a sessão dele não precisa da marca.
+  const edna = s.repo.usuarioPorEmail('edna@imob.com');
+  s.repo.criarSessao(hashToken('sessao-da-cliente-sem-marca-xyz'), edna.id, Date.now() + 3_600_000);
+  assert.equal((await s.pedir('/api/eu', { token: 'sessao-da-cliente-sem-marca-xyz' })).status, 200);
 });
 
 test('entrar com duas etapas: a senha certa pede o código; código errado conta, o certo entra e não serve de novo', async () => {
