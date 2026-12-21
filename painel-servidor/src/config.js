@@ -1,6 +1,7 @@
 // Configuração do painel: o .env (segredos e números gerais) e o agentes.json (um bloco por agente vendido).
 import fs from 'node:fs';
 import path from 'node:path';
+import { lerChaveDoCofre } from './segredo.js';
 
 const env = process.env;
 
@@ -102,6 +103,8 @@ export function carregarConfig() {
     adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
     adminSenha: env.ADMIN_SENHA || '',
     n8nChave: env.N8N_API_KEY || '',
+    // Cifra o segredo do TOTP no banco (src/segredo.js). Vazia: a verificação em duas etapas fica fechada.
+    segredoChave: env.SEGREDO_CHAVE || '',
     anthropicChave: env.ANTHROPIC_API_KEY || '',
     anthropicAdminChave: env.ANTHROPIC_ADMIN_KEY || '',
     graphVersao: env.GRAPH_VERSAO || 'v26.0',
@@ -135,5 +138,10 @@ export function validarConfig(config) {
   const faltando = [];
   if (!config.n8nChave || config.n8nChave.length < 24) faltando.push('N8N_API_KEY (mínimo 24 caracteres)');
   if (config.adminEmail && config.adminSenha.length < 10) faltando.push('ADMIN_SENHA (mínimo 10 caracteres)');
+  try {
+    lerChaveDoCofre(config.segredoChave);
+  } catch (e) {
+    faltando.push(e.message);
+  }
   return faltando;
 }

@@ -24,6 +24,10 @@ if (faltando.length) {
   process.exit(1);
 }
 
+if (!config.segredoChave) {
+  console.warn('SEGREDO_CHAVE vazia no .env: a equipe Nodus não consegue usar a verificação em duas etapas. Rode o instalar.sh de novo, ele cria a chave.');
+}
+
 const repo = abrirBanco(config.dbArquivo);
 
 // Agentes: ficam no banco. Na primeira vez, o agentes.json é copiado para lá (ele fica como cópia e não é mais lido).

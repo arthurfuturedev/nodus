@@ -71,6 +71,23 @@ gerar_override() {
   fi
 }
 
+# SEGREDO_CHAVE cifra no banco o segredo da verificação em duas etapas da equipe. É criada uma vez e nunca
+# trocada aqui: trocar a chave tranca a equipe fora (cada um teria de refazer as duas etapas). Valor que já
+# existe fica como está, mesmo fora do formato: aí o painel não sobe e diz o que corrigir.
+garantir_segredo() {
+  grep -Eq '^SEGREDO_CHAVE=[^[:space:]]+' .env && return 0
+  sed -i '/^SEGREDO_CHAVE=/d' .env
+  [ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env
+  printf 'SEGREDO_CHAVE=%s\n' "$(openssl rand -base64 32)" >> .env
+  chmod 600 .env
+  echo "Criei a SEGREDO_CHAVE no .env. Guarde uma cópia no gerenciador de senhas (veja com: grep SEGREDO_CHAVE $PWD/.env)."
+}
+
+if [ "${1:-}" = "--garantir-segredo" ]; then
+  garantir_segredo
+  exit 0
+fi
+
 # Para os testes e para conferir à mão: imprime o override com as variáveis do ambiente e sai.
 if [ "${1:-}" = "--gerar-override" ]; then
   gerar_override
@@ -97,6 +114,7 @@ if [ ! -f .env ]; then
   chmod 600 .env
   echo "Criei o .env com uma chave nova para o n8n."
 fi
+garantir_segredo
 PAINEL_DOMINIO=${PAINEL_DOMINIO:-$(ler_env PAINEL_DOMINIO)}
 PAINEL_ROTA_ANTIGA=${PAINEL_ROTA_ANTIGA:-$(ler_env PAINEL_ROTA_ANTIGA)}
 

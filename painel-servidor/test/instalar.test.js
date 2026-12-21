@@ -1,7 +1,9 @@
 // instalar.sh: o docker-compose.override.yml é refeito a cada atualização, então o domínio próprio do painel
 // vem do .env (PAINEL_DOMINIO), nunca de edição à mão no override.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -39,4 +41,20 @@ test('instalar.sh: PAINEL_DOMINIO com caractere estranho é recusado (não vai p
   const r = spawnSync('bash', [SCRIPT, '--gerar-override'], { env: { PATH: process.env.PATH, DOMINIO: 'n8n.exemplo.com', REDE: 'host', PAINEL_DOMINIO: 'painel.exemplo.com`) || Host(`x' }, encoding: 'utf8' });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /PAINEL_DOMINIO/);
+});
+
+test('instalar.sh: cria a SEGREDO_CHAVE quando falta e nunca troca uma que já existe', () => {
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'instalar-'));
+  const rodar = () => execFileSync('bash', [SCRIPT, '--garantir-segredo'], { cwd: pasta, encoding: 'utf8' });
+  fs.writeFileSync(path.join(pasta, '.env'), 'N8N_API_KEY=abc\nSEGREDO_CHAVE=\n');
+  const saida = rodar();
+  const linhas = () => fs.readFileSync(path.join(pasta, '.env'), 'utf8').split('\n').filter((l) => l.startsWith('SEGREDO_CHAVE='));
+  assert.equal(linhas().length, 1, 'a linha vazia foi trocada, não duplicada');
+  const valor = linhas()[0].slice('SEGREDO_CHAVE='.length);
+  assert.equal(Buffer.from(valor, 'base64').length, 32);
+  assert.ok(!saida.includes(valor), 'a chave não aparece na tela');
+  rodar();
+  assert.deepEqual(linhas(), [`SEGREDO_CHAVE=${valor}`], 'rodar de novo não troca a chave (trocar trancaria todo mundo fora)');
+  assert.match(fs.statSync(path.join(pasta, '.env')).mode.toString(8), /600$/);
+  fs.rmSync(pasta, { recursive: true });
 });
