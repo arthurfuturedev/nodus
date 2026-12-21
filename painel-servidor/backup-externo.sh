@@ -5,7 +5,7 @@
 # está íntegro, junta o .env e o agentes.json, criptografa com uma senha que só vocês têm e manda para a nuvem.
 #
 # Preparar uma vez (como root, na VPS):
-#   1. apt-get install -y gnupg && curl -fsSL https://rclone.org/install.sh | bash
+#   1. apt-get install -y gnupg rclone      (pelo apt, sem rodar script baixado da internet como root)
 #   2. rclone config            → crie um remoto chamado "nuvem" (Google Drive, Backblaze B2, Cloudflare R2...)
 #   3. openssl rand -base64 32 > /root/.painel-backup-senha && chmod 600 /root/.painel-backup-senha
 #      GUARDE ESSA SENHA FORA DA VPS (gerenciador de senhas). Sem ela, a cópia não abre.
@@ -72,7 +72,7 @@ if [ -n "$VERIFICAR" ]; then
   exit 0
 fi
 
-[ "$TESTAR" = 1 ] || command -v rclone >/dev/null || falha "falta o rclone: curl -fsSL https://rclone.org/install.sh | bash, depois rclone config"
+[ "$TESTAR" = 1 ] || command -v rclone >/dev/null || falha "falta o rclone: apt-get install -y rclone, depois rclone config"
 
 cd "$PASTA"
 TMP=$(mktemp -d)
