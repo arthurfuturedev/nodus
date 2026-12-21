@@ -14,7 +14,8 @@
 #      echo '0 4 * * * root bash /opt/painel-nodus/painel-servidor/backup-externo.sh >> /var/log/painel-backup.log 2>&1' > /etc/cron.d/painel-backup
 #
 # Restaurar (teste isto pelo menos uma vez, numa pasta à parte):
-#   gpg -d painel-nodus-AAAA-MM-DD-HHMM.tar.gz.gpg | tar -xz -C /tmp/restaurar
+#   bash backup-externo.sh --verificar painel-nodus-AAAA-MM-DD-HHMM.tar.gz.gpg   → confere senha e conteúdo
+#   mkdir -p /tmp/restaurar && gpg -d painel-nodus-AAAA-MM-DD-HHMM.tar.gz.gpg | tar -xz -C /tmp/restaurar
 #   O banco fica em /tmp/restaurar/painel/painel.db e os arquivos em /tmp/restaurar/painel/arquivos.
 #   Para voltar o painel: docker compose stop painel-nodus, troque dados/painel.db (apague painel.db-wal e
 #   painel.db-shm antigos) e a pasta dados/arquivos no volume, docker compose start painel-nodus.
@@ -29,16 +30,49 @@ SENHA_ARQUIVO=${SENHA_ARQUIVO:-/root/.painel-backup-senha}
 GUARDAR_DIAS=${GUARDAR_DIAS:-30}
 N8N_CONTAINER=${N8N_CONTAINER:-}
 TESTAR=0
-[ "${1:-}" = "--testar" ] && TESTAR=1
+VERIFICAR=""
+case "${1:-}" in
+  --testar) TESTAR=1 ;;
+  --verificar)
+    VERIFICAR="${2:-}"
+    [ -n "$VERIFICAR" ] || { echo "uso: bash backup-externo.sh --verificar painel-nodus-AAAA-MM-DD-HHMM.tar.gz.gpg" >&2; exit 2; }
+    ;;
+esac
 
 agora() { date '+%F %T'; }
 falha() { echo "$(agora) [backup] ERRO: $*" >&2; exit 1; }
 info() { echo "$(agora) [backup] $*"; }
 
 command -v gpg >/dev/null || falha "falta o gpg: apt-get install -y gnupg"
-[ "$TESTAR" = 1 ] || command -v rclone >/dev/null || falha "falta o rclone: curl -fsSL https://rclone.org/install.sh | bash, depois rclone config"
 [ -s "$SENHA_ARQUIVO" ] || falha "falta a senha em $SENHA_ARQUIVO (veja o passo 3 no começo deste arquivo)"
 chmod 600 "$SENHA_ARQUIVO"
+
+# Abre o arquivo criptografado com a senha e confere se o banco está dentro.
+# A lista vai para um arquivo antes do grep: com "tar -t | grep -q" e pipefail, o grep sai na primeira
+# linha que bate, o tar leva SIGPIPE e a conferência falhava mesmo com a cópia boa (e nada era enviado).
+conferir() {
+  local lista
+  lista=$(mktemp)
+  if ! gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$SENHA_ARQUIVO" -d "$1" 2>/dev/null | tar -tzf - >"$lista" 2>/dev/null; then
+    rm -f "$lista"
+    return 1
+  fi
+  if grep -q 'painel/painel\.db$' "$lista"; then
+    rm -f "$lista"
+    return 0
+  fi
+  rm -f "$lista"
+  return 1
+}
+
+# Só conferir uma cópia (a que acabou de baixar da nuvem, por exemplo), sem docker nem rclone.
+if [ -n "$VERIFICAR" ]; then
+  conferir "$VERIFICAR" || falha "$VERIFICAR não abriu com esta senha ou não tem o banco"
+  info "$VERIFICAR abre de volta e tem o banco"
+  exit 0
+fi
+
+[ "$TESTAR" = 1 ] || command -v rclone >/dev/null || falha "falta o rclone: curl -fsSL https://rclone.org/install.sh | bash, depois rclone config"
 
 cd "$PASTA"
 TMP=$(mktemp -d)
@@ -80,8 +114,7 @@ fi
 NOME="painel-nodus-$(date +%F-%H%M).tar.gz.gpg"
 tar -C "$TMP/pacote" -czf - . | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$SENHA_ARQUIVO" \
   --symmetric --cipher-algo AES256 -o "$TMP/$NOME"
-gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$SENHA_ARQUIVO" -d "$TMP/$NOME" | tar -tzf - | grep -q 'painel/painel.db' \
-  || falha "o arquivo criptografado não abriu de volta; nada foi enviado"
+conferir "$TMP/$NOME" || falha "o arquivo criptografado não abriu de volta; nada foi enviado"
 TAMANHO=$(du -h "$TMP/$NOME" | cut -f1)
 
 if [ "$TESTAR" = 1 ]; then
