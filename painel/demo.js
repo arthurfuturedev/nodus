@@ -162,8 +162,8 @@
   ];
   let postsAtivos = true;
   const usuarios = [
-    { id: 1, nome: 'Você (demonstração)', email: 'voce@nodus.exemplo', papel: 'nodus', dono: true, agentes: [], criado_em: agora - 30 * dia, ultimo_acesso: agora },
-    { id: 4, nome: 'Sócio', email: 'socio@nodus.exemplo', papel: 'nodus', dono: true, agentes: [], criado_em: agora - 30 * dia, ultimo_acesso: agora - 5 * hora },
+    { id: 1, nome: 'Você (demonstração)', email: 'voce@nodus.exemplo', papel: 'nodus', dono: true, totp: true, agentes: [], criado_em: agora - 30 * dia, ultimo_acesso: agora },
+    { id: 4, nome: 'Sócio', email: 'socio@nodus.exemplo', papel: 'nodus', dono: true, totp: true, agentes: [], criado_em: agora - 30 * dia, ultimo_acesso: agora - 5 * hora },
     { id: 2, nome: 'Rafael', email: 'rafael@horizonte.exemplo', papel: 'cliente', agentes: ['bia'], criado_em: agora - 20 * dia, ultimo_acesso: agora - 2 * hora },
     { id: 3, nome: 'Seu Zé (dono)', email: 'ze@saborda.exemplo', papel: 'cliente', agentes: ['ana'], criado_em: agora - 10 * dia, ultimo_acesso: null },
   ];
@@ -346,8 +346,8 @@
         return e ? { id: e.id, nome: e.nome, segmento: e.segmento, tem_logo: false, atualizado_em: e.atualizado_em } : null;
       };
       return papel === 'nodus'
-        ? { usuario: { id: 1, nome: 'Você (demonstração)', email: 'voce@nodus.exemplo', papel: 'nodus', dono: true }, agentes: comEmpresa(meusAgentes()), empresa: escopo ? resumo(escopo) : null }
-        : { usuario: { id: 2, nome: 'Rafael', email: 'rafael@horizonte.exemplo', papel: 'cliente', dono: false }, agentes: comEmpresa(meusAgentes()), empresa: resumo('imobiliaria-horizonte') };
+        ? { usuario: { id: 1, nome: 'Você (demonstração)', email: 'voce@nodus.exemplo', papel: 'nodus', dono: true, totp: true, precisa_totp: false }, agentes: comEmpresa(meusAgentes()), empresa: escopo ? resumo(escopo) : null }
+        : { usuario: { id: 2, nome: 'Rafael', email: 'rafael@horizonte.exemplo', papel: 'cliente', dono: false, totp: false, precisa_totp: false }, agentes: comEmpresa(meusAgentes()), empresa: resumo('imobiliaria-horizonte') };
     }
     if (/^\/api\/(custos|usuarios)/.test(p) && papel !== 'nodus') throw erro(403, 'Só a equipe Nodus pode ver isto.');
     if (rota === 'POST /api/sair' || rota === 'POST /api/senha') return { ok: true };

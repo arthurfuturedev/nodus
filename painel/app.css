@@ -519,6 +519,20 @@ code { font-size: 13px; color: var(--sinal-texto); }
 .atalhos { display: grid; gap: 6px; padding-left: 18px; }
 .entrar-dica { margin-top: -4px; }
 
+/* ---------- Duas etapas (equipe Nodus) ---------- */
+.campo-codigo { font: 600 22px/1.2 var(--sans); letter-spacing: 0.12em; font-variant-numeric: tabular-nums; text-align: center; }
+.cartao-duas-etapas { width: min(420px, 100%); }
+.de-passo { display: grid; gap: 10px; }
+.qr { justify-self: center; width: min(232px, 100%); padding: 8px; border-radius: 10px; background: #fff; }
+.qr svg { display: block; width: 100%; height: auto; }
+.de-chave summary { cursor: pointer; color: var(--mudo); font-size: 14px; }
+.de-chave[open] { display: grid; gap: 8px; }
+.de-chave code { font: 600 16px/1.4 var(--sans); letter-spacing: 0.06em; color: var(--texto); user-select: all; word-break: break-all; }
+.de-ativa { color: var(--ok); font-weight: 600; }
+.codigos-recuperacao { list-style: none; margin: 0; padding: 12px 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; border-radius: 8px; background: var(--painel2); border: 1px solid var(--linha-forte); }
+.codigos-recuperacao li { font: 600 16px/1.4 var(--sans); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; user-select: all; }
+.selo-falta { background: color-mix(in srgb, var(--alerta) 18%, transparent); color: var(--alerta); }
+
 @media (max-width: 860px) {
   .presenca { padding-left: 16px; padding-right: 16px; }
   .rapidas { left: 16px; right: 16px; }

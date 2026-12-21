@@ -1,4 +1,5 @@
 // Painel Nodus: interface. JavaScript puro, sem dependências.
+import { qrSvg } from './qr.js?v=202612211900';
 
 const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
 
@@ -100,10 +101,15 @@ async function api(caminho, { metodo = 'GET', corpo } = {}) {
     throw erro;
   }
   const dados = await r.json().catch(() => ({}));
-  if (r.status === 401 && caminho !== '/api/entrar') {
+  if (r.status === 401 && !caminho.startsWith('/api/entrar')) {
     esquecerToken();
     mostrarEntrar();
     throw new Error(dados.erro || 'Entre de novo no painel.');
+  }
+  // Conta da equipe que ainda não ativou as duas etapas (ou acabou de passar a ser da equipe).
+  if (r.status === 403 && dados.precisa_totp) {
+    mostrarDuasEtapas();
+    throw new Error(dados.erro);
   }
   if (!r.ok) throw new Error(dados.erro || `Erro ${r.status}`);
   return dados;
@@ -222,7 +228,9 @@ function mostrarEntrar() {
   atualizarTitulo();
   mostrarReconectando(false);
   $('#app').hidden = true;
+  $('#duas-etapas').hidden = true;
   $('#entrar').hidden = false;
+  mostrarPassoDaSenha();
   $('#form-entrar').hidden = !SERVIDOR_LIGADO;
   $('#sem-servidor').hidden = SERVIDOR_LIGADO;
   $('#ver-demo').className = SERVIDOR_LIGADO ? 'botao botao-fantasma' : 'botao botao-principal';
@@ -237,14 +245,155 @@ $('#form-entrar').addEventListener('submit', async (e) => {
   botao.disabled = true;
   try {
     const r = await api('/api/entrar', { metodo: 'POST', corpo: { email: $('#email').value, senha: $('#senha').value, manter: $('#manter').checked } });
-    guardarToken(r.token, $('#manter').checked);
     $('#senha').value = '';
+    if (r.precisa_codigo) return mostrarPassoDoCodigo(r.desafio);
+    guardarToken(r.token, $('#manter').checked);
     await iniciarApp();
   } catch (err) {
     erro.textContent = err.message;
   } finally {
     botao.disabled = false;
   }
+});
+
+// ---------- Segunda etapa do login (equipe Nodus) ----------
+let desafioDoLogin = '';
+function mostrarPassoDaSenha() {
+  desafioDoLogin = '';
+  $('#form-codigo').hidden = true;
+  $('#form-codigo').reset();
+  $('#erro-codigo').textContent = '';
+  usarRecuperacao(false);
+  $('#ver-demo').hidden = false;
+}
+function mostrarPassoDoCodigo(desafio) {
+  desafioDoLogin = desafio;
+  $('#form-entrar').hidden = true;
+  $('#ver-demo').hidden = true;
+  $('#form-codigo').hidden = false;
+  $('#codigo').focus();
+}
+function usarRecuperacao(sim) {
+  $('#codigo').inputMode = sim ? 'text' : 'numeric';
+  $('#codigo').autocomplete = sim ? 'off' : 'one-time-code';
+  $('#codigo-rotulo').textContent = sim ? 'Código de recuperação' : 'Código do app autenticador';
+  $('#codigo-dica').textContent = sim
+    ? 'Um dos 10 códigos que você guardou ao ativar (ex.: k7m2p-x9q4r). Cada um vale uma vez.'
+    : 'Abra o app no celular e digite os 6 números da conta Nodus.';
+  $('#codigo-recuperacao').textContent = sim ? 'Usar o código do app' : 'Estou sem o celular';
+  $('#codigo-recuperacao').dataset.ligado = sim ? '1' : '';
+}
+$('#codigo-recuperacao').addEventListener('click', (e) => {
+  usarRecuperacao(!e.currentTarget.dataset.ligado);
+  $('#codigo').value = '';
+  $('#codigo').focus();
+});
+$('#codigo-voltar').addEventListener('click', () => {
+  mostrarPassoDaSenha();
+  $('#form-entrar').hidden = false;
+  $('#senha').focus();
+});
+$('#form-codigo').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const erro = $('#erro-codigo');
+  erro.textContent = '';
+  const botao = $('#form-codigo button[type="submit"]');
+  botao.disabled = true;
+  try {
+    const r = await api('/api/entrar/codigo', { metodo: 'POST', corpo: { desafio: desafioDoLogin, codigo: $('#codigo').value } });
+    guardarToken(r.token, $('#manter').checked);
+    mostrarPassoDaSenha();
+    $('#form-entrar').hidden = false;
+    await iniciarApp();
+    if (r.recuperacao_restantes !== undefined) {
+      aviso(`Você entrou com um código de recuperação. Restam ${r.recuperacao_restantes}.${r.recuperacao_restantes <= 2 ? ' Peça a um dono para zerar as duas etapas e ative de novo.' : ''}`);
+    }
+  } catch (err) {
+    // Desafio vencido ou gasto: volta para a senha, com a explicação.
+    if (/senha de novo/.test(err.message)) {
+      $('#codigo-voltar').click();
+      $('#erro-entrar').textContent = err.message;
+    } else {
+      erro.textContent = err.message;
+      $('#codigo').select();
+    }
+  } finally {
+    botao.disabled = false;
+  }
+});
+
+// ---------- Ativar as duas etapas (equipe Nodus, obrigatório) ----------
+let codigosNovos = [];
+function mostrarDuasEtapas() {
+  pararEventos();
+  $('#app').hidden = true;
+  $('#entrar').hidden = true;
+  $('#duas-etapas').hidden = false;
+  for (const id of ['#de-ler', '#de-codigos']) $(id).hidden = true;
+  $('#de-inicio').hidden = false;
+  $('#de-erro').textContent = '';
+  $('#de-codigo').value = '';
+  $('#de-guardei').checked = false;
+  $('#de-entrar').disabled = true;
+  $('#de-sair').hidden = false;
+  $('#de-comecar').focus();
+}
+$('#de-comecar').addEventListener('click', (e) =>
+  comBotao(e.currentTarget, async () => {
+    try {
+      const r = await api('/api/totp/iniciar', { metodo: 'POST' });
+      $('#de-qr').innerHTML = qrSvg(r.uri, { rotulo: 'QR para o app autenticador' });
+      $('#de-chave').textContent = r.segredo.match(/.{1,4}/g).join(' ');
+      $('#de-chave').dataset.chave = r.segredo;
+      $('#de-inicio').hidden = true;
+      $('#de-ler').hidden = false;
+      $('#de-codigo').focus();
+    } catch (err) {
+      aviso(err.message, { erro: true });
+    }
+  }),
+);
+$('#de-copiar-chave').addEventListener('click', () => navigator.clipboard?.writeText($('#de-chave').dataset.chave).then(() => aviso('Chave copiada.')));
+$('#de-ler').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#de-erro').textContent = '';
+  await comBotao($('#de-ler button[type="submit"]'), async () => {
+    try {
+      const r = await api('/api/totp/confirmar', { metodo: 'POST', corpo: { codigo: $('#de-codigo').value } });
+      codigosNovos = r.codigos_recuperacao;
+      $('#de-qr').innerHTML = '';
+      $('#de-chave').textContent = '';
+      $('#de-lista').innerHTML = codigosNovos.map((c) => `<li>${esc(c)}</li>`).join('');
+      $('#de-ler').hidden = true;
+      $('#de-sair').hidden = true;
+      $('#de-codigos').hidden = false;
+      $('#de-copiar').focus();
+    } catch (err) {
+      $('#de-erro').textContent = err.message;
+      $('#de-codigo').select();
+    }
+  });
+});
+const textoDosCodigos = () =>
+  `Painel Nodus: códigos de recuperação de ${estado.usuario?.email || ''}\nCada um vale uma vez, no lugar do código do app.\n\n${codigosNovos.join('\n')}\n`;
+$('#de-copiar').addEventListener('click', () => navigator.clipboard?.writeText(textoDosCodigos()).then(() => aviso('Códigos copiados.')));
+$('#de-baixar').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([textoDosCodigos()], { type: 'text/plain' }));
+  a.download = 'nodus-codigos-de-recuperacao.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$('#de-guardei').addEventListener('change', (e) => ($('#de-entrar').disabled = !e.currentTarget.checked));
+$('#de-entrar').addEventListener('click', async (e) => {
+  codigosNovos = [];
+  $('#de-lista').innerHTML = '';
+  await comBotao(e.currentTarget, () => iniciarApp().catch((err) => aviso(err.message, { erro: true })));
+});
+$('#de-sair').addEventListener('click', async () => {
+  await api('/api/sair', { metodo: 'POST' }).catch(() => {});
+  esquecerToken();
+  mostrarEntrar();
 });
 
 $('#ver-demo').addEventListener('click', () => {
@@ -269,6 +418,10 @@ $('#abrir-conta').addEventListener('click', () => {
   const u = estado.usuario;
   $('#conta-quem').innerHTML = `${esc(u.nome)}<br><span class="mudo pequeno">${esc(u.email)}, ${u.dono ? 'dono da Nodus' : u.papel === 'nodus' ? 'equipe Nodus' : 'cliente'}</span>`;
   $('#conta-nodus').hidden = true;
+  $('#conta-duas-etapas').hidden = !nodus();
+  $('#conta-duas-etapas').textContent = u.totp
+    ? `Verificação em duas etapas ativa. Trocou de celular? ${u.dono ? 'Entre com um código de recuperação; para zerar a de um dono, é pela VPS (README do servidor).' : 'Peça a um dono para zerar e ative de novo.'}`
+    : '';
   $('#ir-acessos').hidden = !nodus();
   $('#senha-erro').textContent = '';
   $('#form-senha').reset();
@@ -2268,12 +2421,14 @@ async function carregarAcessos() {
     return aviso(e.message, { erro: true });
   }
   const nomes = (ids) => ids.map((id) => agente(id)?.nome || id).join(', ') || 'Nenhum agente';
-  $('#tabela-acessos').innerHTML = `<thead><tr><th>Nome</th><th>E-mail</th><th>Vê</th><th>Último acesso</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>${estado.usuarios
+  const duasEtapas = (u) => (u.papel !== 'nodus' ? '<span class="mudo">Não usa</span>' : u.totp ? 'Ativa' : '<span class="selo selo-falta">Falta ativar</span>');
+  $('#tabela-acessos').innerHTML = `<thead><tr><th>Nome</th><th>E-mail</th><th>Vê</th><th>Duas etapas</th><th>Último acesso</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>${estado.usuarios
     .map(
       (u) => `<tr>
         <td>${esc(u.nome)}${u.dono ? '<span class="selo selo-dono">Dono</span>' : ''}${u.id === estado.usuario.id ? ' <span class="mudo pequeno">(você)</span>' : ''}</td>
         <td>${esc(u.email)}</td>
         <td>${u.papel === 'nodus' ? 'Tudo (equipe Nodus)' : esc(nomes(u.agentes))}</td>
+        <td>${duasEtapas(u)}</td>
         <td>${u.ultimo_acesso ? esc(dataHora(u.ultimo_acesso)) : '<span class="mudo">Nunca entrou</span>'}</td>
         <td>${
           u.dono || (u.papel === 'nodus' && !estado.usuario.dono)
@@ -2296,6 +2451,7 @@ function abrirAcesso(u = null, empresa = null) {
   $('#acesso-titulo').textContent = u ? `Editar ${u.nome}` : empresa ? `Acesso para ${empresa.nome}` : 'Novo acesso';
   $('#acesso-salvar').textContent = u ? 'Salvar' : 'Criar acesso';
   $('#acesso-nova-senha').hidden = !u;
+  $('#acesso-zerar-totp').hidden = !(u && u.papel === 'nodus' && !u.dono && u.totp && estado.usuario.dono);
   $('#acesso-erro').textContent = '';
   $('#acesso-senha').hidden = true;
   $('#acesso-nome').value = u?.nome || '';
@@ -2376,6 +2532,21 @@ $('#form-acesso').addEventListener('submit', async (e) => {
 });
 $('#dialogo-acesso').addEventListener('close', () => {
   $('#acesso-salvar').hidden = false;
+});
+
+$('#acesso-zerar-totp').addEventListener('click', async (e) => {
+  const u = estado.editando;
+  if (!u || !confirm(`Zerar a verificação em duas etapas de ${u.nome}? A pessoa sai dos aparelhos onde estava conectada e, ao entrar com a senha, lê um QR novo no app.`)) return;
+  await comBotao(e.currentTarget, async () => {
+    try {
+      await api(`/api/usuarios/${u.id}`, { metodo: 'POST', corpo: { zerarTotp: true } });
+      $('#dialogo-acesso').close();
+      aviso(`Duas etapas de ${u.nome} zeradas. No próximo acesso, a pessoa ativa de novo.`);
+      carregarAcessos();
+    } catch (err) {
+      $('#acesso-erro').textContent = err.message;
+    }
+  });
 });
 
 $('#acesso-nova-senha').addEventListener('click', async (e) => {
@@ -3122,6 +3293,8 @@ async function iniciarApp() {
   estado.empresa = null;
   const eu = await api('/api/eu');
   estado.usuario = eu.usuario;
+  if (eu.usuario.precisa_totp) return mostrarDuasEtapas();
+  $('#duas-etapas').hidden = true;
   estado.agentes = eu.agentes;
   estado.todosAgentes = eu.agentes;
   // Cliente: a empresa dele. Dono: volta para a empresa em que estava, se o endereço não disser outra coisa.

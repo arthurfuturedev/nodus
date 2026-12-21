@@ -10,10 +10,10 @@
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="preload" href="fontes/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=202612191600">
-  <script src="config.js?v=202612191600"></script>
-  <script src="demo.js?v=202612191600"></script>
-  <script src="app.js?v=202612191600" type="module"></script>
+  <link rel="stylesheet" href="app.css?v=202612211900">
+  <script src="config.js?v=202612211900"></script>
+  <script src="demo.js?v=202612211900"></script>
+  <script src="app.js?v=202612211900" type="module"></script>
 </head>
 <body>
   <svg width="0" height="0" class="sprites" aria-hidden="true">
@@ -49,12 +49,59 @@
         <button type="submit" class="botao botao-principal">Entrar</button>
         <p class="erro" id="erro-entrar" role="alert"></p>
       </form>
+      <form id="form-codigo" class="entrar-form" hidden>
+        <label for="codigo" id="codigo-rotulo">Código do app autenticador</label>
+        <input id="codigo" name="codigo" class="campo campo-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="14" required>
+        <p class="pequeno mudo entrar-dica" id="codigo-dica">Abra o app no celular e digite os 6 números da conta Nodus.</p>
+        <button type="submit" class="botao botao-principal">Entrar</button>
+        <button type="button" class="botao botao-fantasma" id="codigo-recuperacao">Estou sem o celular</button>
+        <button type="button" class="botao botao-fantasma" id="codigo-voltar">Voltar para a senha</button>
+        <p class="erro" id="erro-codigo" role="alert"></p>
+      </form>
       <div id="sem-servidor" class="sem-servidor" hidden>
         <p>O servidor do painel ainda não está ligado. Enquanto isso, dá para ver como ele funciona com dados de exemplo.</p>
       </div>
       <button type="button" class="botao" id="ver-demo">Ver demonstração</button>
     </div>
     <p class="feito-por">Feito pela Nodus. <a href="https://arthurfuturedev.github.io/nodus/privacidade.html" target="_blank" rel="noopener">Política de privacidade</a></p>
+  </main>
+
+  <main id="duas-etapas" class="entrar" hidden>
+    <div class="entrar-cartao cartao-duas-etapas">
+      <svg class="entrar-marca" aria-hidden="true"><use href="#logo"/></svg>
+      <h1>Verificação em duas etapas</h1>
+      <section id="de-inicio" class="de-passo">
+        <p class="entrar-sub">A equipe Nodus vê as conversas de todas as empresas. Por isso, além da senha, o painel pede um código que só o seu celular gera.</p>
+        <p class="pequeno mudo">Você vai precisar de um app autenticador no celular: Google Authenticator, Microsoft Authenticator ou 1Password.</p>
+        <button type="button" class="botao botao-principal" id="de-comecar">Ativar agora</button>
+      </section>
+      <form id="de-ler" class="de-passo entrar-form" hidden>
+        <p>No app autenticador, toque em adicionar conta e leia este QR.</p>
+        <div class="qr" id="de-qr"></div>
+        <details class="de-chave">
+          <summary>Não consegue ler o QR?</summary>
+          <p class="pequeno mudo">No app, escolha inserir chave e digite esta, com o nome Nodus:</p>
+          <code id="de-chave"></code>
+          <button type="button" class="botao botao-pequeno" id="de-copiar-chave">Copiar chave</button>
+        </details>
+        <label for="de-codigo">Depois, digite o código de 6 números que o app mostra</label>
+        <input id="de-codigo" class="campo campo-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+        <button type="submit" class="botao botao-principal">Confirmar e ativar</button>
+        <p class="erro" id="de-erro" role="alert"></p>
+      </form>
+      <section id="de-codigos" class="de-passo" hidden>
+        <p class="de-ativa">Ativada. A partir de agora, o painel pede a senha e o código do app.</p>
+        <p>Guarde estes 10 códigos de recuperação fora do celular, no gerenciador de senhas ou num papel. Se perder o celular, cada um entra uma vez no lugar do código do app.</p>
+        <ul class="codigos-recuperacao" id="de-lista"></ul>
+        <div class="avisos-acoes">
+          <button type="button" class="botao botao-pequeno" id="de-copiar">Copiar os códigos</button>
+          <button type="button" class="botao botao-pequeno" id="de-baixar">Baixar arquivo .txt</button>
+        </div>
+        <label class="marcar"><input type="checkbox" id="de-guardei"> Guardei os códigos num lugar seguro</label>
+        <button type="button" class="botao botao-principal" id="de-entrar" disabled>Entrar no painel</button>
+      </section>
+      <button type="button" class="botao botao-fantasma" id="de-sair">Sair</button>
+    </div>
   </main>
 
   <div id="app" class="app" hidden>
@@ -370,6 +417,7 @@
       <div class="senha-nova" id="acesso-senha" hidden></div>
       <p class="erro" id="acesso-erro" role="alert"></p>
       <footer class="dialogo-acoes">
+        <button type="button" class="botao botao-fantasma" id="acesso-zerar-totp" hidden>Zerar duas etapas</button>
         <button type="button" class="botao botao-fantasma" id="acesso-nova-senha" hidden>Gerar nova senha</button>
         <button type="submit" class="botao botao-principal" id="acesso-salvar">Criar acesso</button>
       </footer>
@@ -515,6 +563,7 @@
         <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
       </header>
       <p id="conta-quem"></p>
+      <p class="pequeno mudo" id="conta-duas-etapas" hidden></p>
       <p class="pequeno mudo" id="conta-nodus" hidden>Painel feito pela Nodus.</p>
       <button type="button" class="botao botao-pequeno" id="ir-acessos" hidden>Acessos da equipe Nodus</button>
       <h3 class="subtitulo">Avisos neste navegador</h3>
