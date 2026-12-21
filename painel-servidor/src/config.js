@@ -100,6 +100,8 @@ export function carregarConfig() {
   return {
     porta: numero(env.PORTA, 3000),
     portaInterna: numero(env.PORTA_INTERNA, 3001),
+    // Quantos proxies há na frente do painel: 1 com o Traefik; 2 com Cloudflare na frente do Traefik (ver README).
+    proxiesConfiaveis: String(env.PROXIES_CONFIAVEIS ?? '').trim() === '' ? 1 : Number(env.PROXIES_CONFIAVEIS),
     adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
     adminSenha: env.ADMIN_SENHA || '',
     n8nChave: env.N8N_API_KEY || '',
@@ -138,6 +140,10 @@ export function validarConfig(config) {
   const faltando = [];
   if (!config.n8nChave || config.n8nChave.length < 24) faltando.push('N8N_API_KEY (mínimo 24 caracteres)');
   if (config.adminEmail && config.adminSenha.length < 10) faltando.push('ADMIN_SENHA (mínimo 10 caracteres)');
+  const proxies = config.proxiesConfiaveis;
+  if (proxies !== undefined && !(Number.isInteger(proxies) && proxies >= 0 && proxies <= 5)) {
+    faltando.push('PROXIES_CONFIAVEIS (número inteiro de 0 a 5: 1 com o Traefik, 2 com Cloudflare na frente)');
+  }
   try {
     lerChaveDoCofre(config.segredoChave);
   } catch (e) {

@@ -1599,11 +1599,17 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     res.end(JSON.stringify(dados));
   }
 
-  // O último endereço do X-Forwarded-For é o que o proxy (Traefik ou Caddy) viu conectar. Os anteriores vêm de
-  // quem chama e podem ser inventados: usá-los deixava qualquer um travar o login do IP de outra pessoa.
+  // IP de quem chama, para o bloqueio de login e a trilha. Cada proxy de confiança na frente do painel acrescenta
+  // um endereço no fim do X-Forwarded-For; o que vem antes disso foi escrito por quem chama e pode ser inventado.
+  // PROXIES_CONFIAVEIS: 1 com o Traefik (hoje); 2 com Cloudflare + Traefik; 0 sem proxy (vale quem conectou).
+  // Com menos endereços que proxies (alguém falando direto com a VPS), vale o primeiro: o Traefik já trocou o
+  // cabeçalho de quem não é de confiança pelo endereço de quem conectou.
   function ipDe(req) {
+    const proxies = config.proxiesConfiaveis ?? 1;
+    const socket = req.socket.remoteAddress || '';
+    if (proxies === 0) return socket;
     const lista = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
-    return lista.at(-1) || req.socket.remoteAddress || '';
+    return lista[Math.max(0, lista.length - proxies)] || socket;
   }
 
   function servirTela(req, res, caminho) {
@@ -1670,14 +1676,24 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
           const corpo = await lerCorpo(req);
           const email = String(corpo.email || '').trim().toLowerCase().slice(0, 120);
           const ip = ipDe(req);
-          if (limitador.bloqueado(`ip:${ip}`) || limitador.bloqueado(`email:${email}`)) throw new ErroHttp(429, 'Muitas tentativas. Espere 15 minutos.');
           const u = repo.usuarioPorEmail(email);
+          // Com duas etapas, a senha sozinha não entra: bloquear por e-mail só deixaria qualquer um trancar o dono fora.
+          // Fica o bloqueio por IP e o aviso à equipe. Sem duas etapas (clientes), o e-mail também bloqueia.
+          const bloqueiaPorEmail = !(u && temDuasEtapas(u));
+          if (limitador.bloqueado(`ip:${ip}`) || (bloqueiaPorEmail && limitador.bloqueado(`email:${email}`))) throw new ErroHttp(429, 'Muitas tentativas. Espere 15 minutos.');
           if (!senhaConfere(corpo.senha || '', u?.senha_hash) || !u) {
             limitador.falhou(`ip:${ip}`);
             const falhas = limitador.falhou(`email:${email}`);
             // Conta que existe chegou no limite: a equipe fica sabendo (pode ser alguém tentando adivinhar a senha).
             if (u && falhas === limitador.maximo) {
-              evento({ tipo: 'sistema', nivel: 'aviso', texto: `Login de ${u.email} bloqueado por 15 minutos: ${falhas} senhas erradas seguidas (último IP ${ip.slice(0, 64) || 'desconhecido'}).` });
+              const ultimoIp = ip.slice(0, 64) || 'desconhecido';
+              evento({
+                tipo: 'sistema',
+                nivel: 'aviso',
+                texto: bloqueiaPorEmail
+                  ? `Login de ${u.email} bloqueado por 15 minutos: ${falhas} senhas erradas seguidas (último IP ${ultimoIp}).`
+                  : `${falhas} senhas erradas para ${u.email} em 15 minutos (último IP ${ultimoIp}). Não bloqueei a conta: ela tem duas etapas, e a senha sozinha não entra. Se não foi ${u.nome}, vale trocar a senha.`,
+              });
             }
             throw new ErroHttp(401, 'E-mail ou senha errados.');
           }

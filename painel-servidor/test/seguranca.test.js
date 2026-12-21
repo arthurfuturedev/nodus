@@ -128,12 +128,14 @@ test('criar, gerar senha e remover acesso ficam registrados para a equipe', asyn
   assert.ok(!JSON.stringify(eventos.dados).includes('bia@rest.com'));
 });
 
-test('senha errada repetida bloqueia o login e avisa a equipe uma vez só', async () => {
+test('senha errada repetida bloqueia o login do cliente e avisa a equipe uma vez só', async () => {
+  // Conta sem duas etapas (cliente). Quem tem duas etapas não é bloqueado por e-mail: ver test/bloqueio.test.js.
+  repo.criarUsuario({ nome: 'Recepção', email: 'recepcao@imob.com', senha_hash: hashSenha('senha-da-recepcao'), papel: 'cliente', agentes: ['telles'], empresa_id: 'edna' });
   for (let i = 0; i < 8; i++) {
-    assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'lia@nodus.com', senha: `chute-${i}` }, cabecalhos: { 'x-forwarded-for': '203.0.113.9' } })).status, 401);
+    assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'recepcao@imob.com', senha: `chute-${i}` }, cabecalhos: { 'x-forwarded-for': '203.0.113.9' } })).status, 401);
   }
-  assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'lia@nodus.com', senha: 'senha-da-lia-123' }, cabecalhos: { 'x-forwarded-for': '203.0.113.10' } })).status, 429, 'bloqueio é pelo e-mail, não só pelo IP');
-  const avisos = sistema().filter((t) => t.startsWith('Login de lia@nodus.com bloqueado'));
+  assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'recepcao@imob.com', senha: 'senha-da-recepcao' }, cabecalhos: { 'x-forwarded-for': '203.0.113.10' } })).status, 429, 'bloqueio é pelo e-mail, não só pelo IP');
+  const avisos = sistema().filter((t) => t.startsWith('Login de recepcao@imob.com bloqueado'));
   assert.equal(avisos.length, 1);
   // E-mail que não existe não gera aviso (não vira lista de e-mails chutados).
   for (let i = 0; i < 8; i++) await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'ninguem@x.com', senha: 'x' }, cabecalhos: { 'x-forwarded-for': `10.0.0.${i}` } });
