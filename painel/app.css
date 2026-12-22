@@ -561,6 +561,7 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
 .temp-opcao.temp-frio[aria-pressed='true'] { color: #0b1220; background: var(--frio); border-color: var(--frio); }
 .lead-motivo { font-size: 14px; color: var(--texto); }
 .lead-origem { font-size: 12px; color: var(--mudo); }
+.lead-origem.lead-antigo { color: var(--alerta); }
 .link-botao { border: 0; background: none; padding: 0; color: var(--sinal-texto); font: inherit; cursor: pointer; text-decoration: underline; }
 .tel-acoes { display: flex; gap: 6px; margin-top: -2px; }
 

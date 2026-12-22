@@ -80,6 +80,10 @@ function rotuloDia(ms) {
   return d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' });
 }
 const dataHora = (ms) => `${new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${hhmm(ms)}`;
+// Leitura automática do lead mais velha que a última mensagem do cliente: o que está na ficha pode ter mudado.
+// Ajuste da equipe não conta: aí lead_em é a hora do clique, não a de uma leitura.
+const fichaDesatualizada = (c) => Boolean(!c.lead_manual && c.lead_em && c.ultima_entrada_em > c.lead_em);
+const diaMes = (ms) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 const nomeDe = (c) => c.contato_nome || (c.canal === 'whatsapp' ? `+${c.contato_id}` : `Contato final ${String(c.contato_id).slice(-4)}`);
 
 // Dentro de uma empresa, a equipe Nodus manda x-empresa: o servidor devolve só o que é dela.
@@ -1324,7 +1328,7 @@ function desenharLado() {
     return;
   }
   const c = d.conversa;
-  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.humano_em, d.notas, c.lead_temperatura, c.lead_manual, c.lead_motivo, c.lead_orcamento, c.lead_interesse, c.lead_em]);
+  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.humano_em, d.notas, c.lead_temperatura, c.lead_manual, c.lead_motivo, c.lead_orcamento, c.lead_interesse, c.lead_em, fichaDesatualizada(c)]);
   if (lado.dataset.chave === chave && !lado.hidden) return;
   const mesma = lado.dataset.conversa === String(c.id);
   const guardado = mesma
@@ -1350,14 +1354,16 @@ function desenharLado() {
           .map((t) => `<button type="button" class="temp-opcao temp-${t.toLowerCase()}" data-temp="${t}" aria-pressed="${c.lead_temperatura === t}">${ROTULO_TEMP[t]}</button>`)
           .join('')}
       </div>
-      <p class="lead-origem">${
+      <p class="lead-origem${fichaDesatualizada(c) ? ' lead-antigo' : ''}"${fichaDesatualizada(c) ? ` title="Leitura automática em ${esc(dataHora(c.lead_em))}"` : ''}>${
         c.lead_manual
           ? `Ajustado pela equipe. <button type="button" class="link-botao" data-temp-auto>Voltar ao automático</button>`
-          : c.lead_em
-            ? `Leitura automática em ${esc(dataHora(c.lead_em))}.`
-            : c.lead_temperatura
-              ? 'De volta ao automático: a próxima leitura atualiza a temperatura.'
-              : 'Ainda sem leitura automática. A equipe pode marcar com 1 clique.'
+          : fichaDesatualizada(c)
+            ? `Ficha de ${esc(diaMes(c.lead_em))}. Há mensagens mais novas.`
+            : c.lead_em
+              ? `Leitura automática em ${esc(dataHora(c.lead_em))}.`
+              : c.lead_temperatura
+                ? 'De volta ao automático: a próxima leitura atualiza a temperatura.'
+                : 'Ainda sem leitura automática. A equipe pode marcar com 1 clique.'
       }</p>
       ${c.lead_motivo ? `<p class="lead-motivo">${esc(c.lead_motivo)}</p>` : ''}
       <dl class="lado-fato">
