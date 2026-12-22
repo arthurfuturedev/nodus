@@ -312,6 +312,11 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     if (usuario.papel !== 'nodus') throw new ErroHttp(403, 'Só a equipe Nodus pode ver isto.');
   }
 
+  // Custos e sobra são a margem da Nodus: só os donos veem, nem a equipe que não é dona.
+  function exigirDonoDosCustos(usuario) {
+    if (!usuario.dono) throw new ErroHttp(403, 'Só os donos da Nodus veem os custos.');
+  }
+
   function exigirDono(usuario) {
     if (!usuario.dono) throw new ErroHttp(403, 'Só os donos da Nodus veem e mexem nas empresas.');
   }
@@ -1088,7 +1093,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       const souNodus = usuario.papel === 'nodus';
       const itens = repo
         .listarEventos({ agentes: lista, tipo, antes: url.searchParams.get('antes') || undefined, limite: 80, incluirSemAgente: souNodus && !agente_id })
-        .map((e) => ({ ...e, agente_nome: agentes.get(e.agente_id)?.nome || '', cliente: agentes.get(e.agente_id)?.cliente || '', custo_usd: souNodus ? e.custo_usd : null }));
+        .map((e) => ({ ...e, agente_nome: agentes.get(e.agente_id)?.nome || '', cliente: agentes.get(e.agente_id)?.cliente || '', custo_usd: usuario.dono ? e.custo_usd : null }));
       const hoje = new Date();
       const inicioDoDia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()).getTime();
       const contagem = Object.fromEntries(repo.contarEventos({ agentes: lista, desde: Date.now() - 24 * HORA, incluirSemAgente: souNodus && !agente_id }).map((x) => [x.tipo, x.n]));
@@ -1183,7 +1188,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
 
     // Custos: no topo, todas as empresas, com uma linha por empresa; com empresa_id, só os agentes dela.
     'GET /api/custos': async ({ usuario, url }) => {
-      exigirNodus(usuario);
+      exigirDonoDosCustos(usuario);
       const agente_id = url.searchParams.get('agente_id');
       const empresa_id = url.searchParams.get('empresa_id');
       let empresa = null;
@@ -1246,7 +1251,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     },
 
     'POST /api/custos/atualizar': async ({ usuario }) => {
-      exigirNodus(usuario);
+      exigirDonoDosCustos(usuario);
       await Promise.all([atualizacoes?.atualizarDolar(), atualizacoes?.atualizarCustoReal()]);
       return { ok: true };
     },

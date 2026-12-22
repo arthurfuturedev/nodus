@@ -10,8 +10,8 @@ Painel dos agentes de IA da Nodus. Cada agente vendido (o Telles da Edna Telles 
 - **Eventos**: tudo o que cada agente fez, em tempo real: quem escreveu, o que o agente respondeu (e quanto custou), quando a equipe assumiu, visitas agendadas, posts, chamados e erros.
 - **Chamados**: o cliente abre um chamado quando o agente erra ou quando quer mudar alguma coisa. A equipe Nodus recebe na hora (no painel e, se quiser, no WhatsApp pelo n8n), responde e muda o status.
 - **Posts**: as postagens que estão nas Páginas do Facebook de cada cliente (com reações, comentários e compartilhamentos) e, para imobiliárias, os posts automáticos: lê o catálogo do site, escolhe os imóveis com mais chance de venda e publica um por dia em cada Página, com fotos, legenda do Claude, link e CRECI.
-- **Custos** de cada cliente e da Nodus inteira: dólar do dia (atualizado sozinho), valor real cobrado pela Anthropic (com a chave de administrador), custo por conversa e por post, e quanto sobra de cada assinatura.
-- **Acessos**: login por e-mail e senha. A equipe Nodus vê tudo. O cliente vê só as conversas, os eventos, os chamados e os posts do agente dele, e nunca vê os custos.
+- **Custos** de cada cliente e da Nodus inteira (só os donos veem, nem a equipe que não é dona): dólar do dia (atualizado sozinho), valor real cobrado pela Anthropic (com a chave de administrador), custo por conversa e por post, e quanto sobra de cada assinatura.
+- **Acessos**: login por e-mail e senha. A equipe Nodus vê todas as empresas; Custos, sobra e o custo de IA de cada resposta, só os donos. O cliente vê só as conversas, os eventos, os chamados e os posts do agente dele, e nunca vê os custos.
 
 Cada cliente aparece identificado pelo número da API e o nome da empresa, por exemplo `+55 65 99999-0000 — Edna Telles Imóveis`, em cima de cada conversa, chamado e evento.
 
@@ -163,7 +163,7 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 96 testes: site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
+npm test           # 99 testes: custos só para donos, site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
 ```
 
 > **Ao mudar as telas (pasta `painel/`):** troque o `?v=` dos quatro arquivos no `painel/index.html` (app.css, config.js, demo.js, app.js) por um valor novo, por exemplo a data e hora. O GitHub Pages deixa o navegador guardar cada arquivo por alguns minutos; com o `?v=` novo, o HTML novo sempre carrega o JavaScript novo, e ninguém fica com metade de cada versão.
