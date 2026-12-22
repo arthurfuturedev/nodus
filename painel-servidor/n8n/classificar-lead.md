@@ -16,12 +16,13 @@ Depois de `Painel: resposta enviada`, três nós, todos com **continuar se der e
    - POST `https://api.anthropic.com/v1/messages`
    - Autenticação: *Predefined credential type* → **Anthropic** (a mesma credencial do nó `Claude`).
    - Cabeçalho `anthropic-version: 2023-06-01`.
+   - `thinking: disabled` é obrigatório: o Haiku 5.5 pensa por padrão, o pensamento conta nos 300 tokens e a resposta volta vazia (foi o que aconteceu em 22/12/2026). Não mande `temperature`.
    - Corpo (JSON):
      ```
      ={{ JSON.stringify({
        model: 'claude-haiku-5-5',
        max_tokens: 300,
-       temperature: 0,
+       thinking: { type: 'disabled' },
        system: <o prompt abaixo, com os dados da empresa do painel no fim>,
        messages: [{ role: 'user', content: 'Conversa (mais antiga primeiro):\n\n' +
          ($('Painel: mensagem recebida').first().json.historico || []).map(m => (m.role === 'user' ? 'Cliente: ' : 'Atendente: ') + m.content).join('\n') +
