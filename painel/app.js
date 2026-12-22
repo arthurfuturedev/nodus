@@ -728,7 +728,12 @@ async function irPara(hash) {
   let [aba, id] = partes;
   if (dono() && estado.empresa && SO_NO_TOPO.includes(aba)) sairDaEmpresa();
   const permitidas = abasPermitidas();
-  if (!permitidas.includes(aba)) aba = permitidas[0];
+  if (!permitidas.includes(aba)) {
+    // Tela que esta pessoa não pode ver (ou endereço vazio): abre a primeira permitida, e o endereço passa a dizer qual é.
+    aba = permitidas[0];
+    id = undefined;
+    history.replaceState(null, '', `#${aba}`);
+  }
   const trocouDeAba = estado.aba !== aba;
   estado.aba = aba;
   const secao = aba === 'cadastro' ? 'empresas' : aba;
