@@ -106,7 +106,7 @@ export function carregarConfig() {
     anthropicAdminChave: env.ANTHROPIC_ADMIN_KEY || '',
     graphVersao: env.GRAPH_VERSAO || 'v26.0',
     humanAgentAprovado: env.HUMAN_AGENT_APROVADO === 'true',
-    pausaHoras: numero(env.PAUSA_HORAS, 12),
+    pausaHoras: numero(env.PAUSA_HORAS, 24),
     origens: (env.ORIGENS_PERMITIDAS || 'https://arthurfuturedev.github.io')
       .split(',')
       .map((o) => o.trim().replace(/\/$/, ''))

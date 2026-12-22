@@ -790,7 +790,8 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     },
 
     // O fluxo do n8n conta o que fez: visita agendada, resumo enviado no WhatsApp, etc.
-    // Com contato_id (o psid no Messenger) ou conversa_id, visita e resumo põem a conversa na fila "Precisa de humano".
+    // Com contato_id (o psid no Messenger) ou conversa_id, visita e resumo põem a conversa na fila "Precisa de humano"
+    // e pausam o agente. A pausa é só esta, do painel: o fluxo pergunta em mensagem-recebida se o agente pode responder.
     'POST /api/n8n/evento': async ({ corpo }) => {
       const canal = corpo.pagina_id ? meta.dadosDoCanal(String(corpo.pagina_id)) : null;
       let conversa = corpo.conversa_id ? repo.conversaPorId(corpo.conversa_id) : null;
@@ -801,7 +802,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       const nome = texto(corpo.nome, 'nome', { max: 120, obrigatorio: false });
       const mensagem = nomearContatoNoTexto(texto(corpo.texto, 'texto', { max: 600 }), nome && nome !== '-' ? nome : conversa?.contato_nome);
       if (conversa && (tipo === 'visita' || tipo === 'resumo')) {
-        repo.marcarHumano(conversa.id);
+        repo.passarParaEquipe(conversa.id);
         // resumo: o resumo completo que o fluxo mandou ao corretor (se vier); senão, o texto do evento.
         repo.dadosDoFluxo(conversa.id, {
           resumo: texto(corpo.resumo, 'resumo', { max: 1500, obrigatorio: false }) || mensagem,

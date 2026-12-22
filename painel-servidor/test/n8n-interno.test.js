@@ -197,7 +197,7 @@ async function esperarSse(quem, nome, filtro, gatilho) {
   return null;
 }
 
-test('passado ao corretor: entra na fila "Precisa de humano" sem calar o agente, e sai quando a equipe atende', async () => {
+test('passado ao corretor: entra na fila "Precisa de humano", o painel pausa o agente e "Devolver" desfaz', async () => {
   const msg = { pagina_id: '900000000000001', contato_id: '901', texto: 'Quero visitar a casa do Centro sexta de manhã' };
   const { conversa_id } = (await pedir(baseInterna, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: msg })).dados;
   const lerConversa = async () => (await pedir(baseExterna, '/api/conversas', { quem: 'arthur' })).dados.find((c) => c.id === conversa_id);
@@ -213,13 +213,18 @@ test('passado ao corretor: entra na fila "Precisa de humano" sem calar o agente,
 
   let c = await lerConversa();
   assert.equal(c.precisa_humano, true);
-  assert.equal(c.agente_ativo, true);
+  assert.equal(c.agente_ativo, false);
   assert.ok(c.humano_em);
-  // O painel não muda o que o agente faz: quem decide calar é o fluxo do n8n.
-  const outra = await pedir(baseInterna, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: { ...msg, texto: 'Pode ser às 10h?' } });
-  assert.equal(outra.dados.agente_deve_responder, true);
+  assert.equal(c.pausado_em, c.humano_em);
+  // A pausa é uma só e é do painel: a mensagem que chega nela fica guardada, avisa a equipe e o agente não responde.
+  const avisoEquipe = await esperarSse('arthur', 'evento', (d) => d.tipo === 'silencio', async () => {
+    const outra = await pedir(baseInterna, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: { ...msg, texto: 'Pode ser às 10h?' } });
+    assert.equal(outra.dados.agente_deve_responder, false);
+  });
+  assert.equal(avisoEquipe.conversa_id, conversa_id);
   c = await lerConversa();
   assert.equal(c.esperando, true);
+  assert.equal(c.ultima_msg, 'Pode ser às 10h?');
 
   // "Eu respondo" tira o aviso, mas a conversa continua na fila (agora com a equipe).
   await pedir(baseExterna, `/api/conversas/${conversa_id}/agente`, { metodo: 'POST', quem: 'arthur', corpo: { ativo: false } });

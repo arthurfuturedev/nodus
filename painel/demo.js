@@ -53,6 +53,9 @@
       lead_manual: Boolean(lead?.[4]), lead_em: lead ? agora - 5 * min : null,
       notas: notas.map(([texto, quando, usuario_nome, usuario_id]) => ({ id: proximoId++, texto, criado_em: agora + quando, usuario_nome, usuario_id })),
     };
+    // A pausa conta da passagem ou da última resposta da equipe, como no servidor.
+    if (passadoEm) c.agente_ativo = false;
+    c.pausado_em = c.agente_ativo ? null : passadoEm || agora + (msgs.findLast(([autor]) => autor === 'equipe')?.[2] ?? 0);
     for (const [autor, texto, quando, usuario_nome, anexos] of msgs) c.mensagens.push({ id: proximoId++, autor, texto, criado_em: agora + quando, usuario_nome: usuario_nome || null, anexos: anexos || null });
     conversas.push(c);
   }
@@ -276,7 +279,7 @@
     const precisa_humano = !c.agente_ativo || Boolean(c.humano_em);
     const { telefone, resumo: interesse, resumo_por, resumo_em, pessoas, lead_temperatura, lead_motivo, lead_orcamento, lead_interesse, lead_manual, lead_em } = c;
     return {
-      precisa_humano, esperando: Boolean(c.humano_em) || (!c.agente_ativo && ultima?.autor === 'cliente'), humano_em: c.humano_em,
+      precisa_humano, esperando: Boolean(c.humano_em) || (!c.agente_ativo && ultima?.autor === 'cliente'), humano_em: c.humano_em, pausado_em: c.pausado_em,
       telefone, resumo: interesse, resumo_por, resumo_em, pessoas, notas: c.notas.length, criado_em: c.mensagens[0]?.criado_em,
       lead_temperatura, lead_motivo, lead_orcamento, lead_interesse, lead_manual, lead_em,
       id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
@@ -422,7 +425,7 @@
       const eu = papel === 'nodus' ? { id: 1, nome: 'Você (demonstração)' } : { id: 2, nome: 'Rafael' };
       if (!mConversa[2]) {
         c.nao_lidas = 0;
-        return { conversa: resumo(c), mensagens: c.mensagens, tem_mais: false, notas: c.notas, humanAgentAprovado: false, pausaHoras: 12 };
+        return { conversa: resumo(c), mensagens: c.mensagens, tem_mais: false, notas: c.notas, humanAgentAprovado: false, pausaHoras: 24 };
       }
       if (mConversa[2] === '/presenca') return { pessoas: c.pessoas };
       if (mConversa[2] === '/lead') {
@@ -449,10 +452,12 @@
         if (!janela(c).aberta) throw erro(409, 'Passaram mais de 24 horas da última mensagem do cliente.');
         c.mensagens.push({ id: proximoId++, autor: 'equipe', texto: corpo.texto, criado_em: Date.now(), usuario_nome: papel === 'nodus' ? 'Você' : 'Rafael' });
         c.agente_ativo = false;
+        c.pausado_em = Date.now();
         c.humano_em = null;
         return { ok: true, conversa: resumo(c) };
       }
       c.agente_ativo = corpo.ativo === true;
+      c.pausado_em = c.agente_ativo ? null : Date.now();
       c.humano_em = null;
       return { conversa: resumo(c) };
     }

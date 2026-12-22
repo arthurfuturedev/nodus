@@ -304,7 +304,8 @@ function criarRepositorio(db) {
     // Resposta da equipe ou "Eu respondo": a conversa fica com a equipe e sai o aviso de "passado ao corretor".
     pausarPelaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?, humano_em = NULL WHERE id = ?'),
     definirAgente: q('UPDATE conversas SET agente_ativo = ?, pausado_em = CASE WHEN ? = 1 THEN NULL ELSE ? END, humano_em = NULL WHERE id = ?'),
-    marcarHumano: q('UPDATE conversas SET humano_em = ? WHERE id = ?'),
+    // O agente passou o cliente: a equipe assume na hora. É a mesma pausa do botão, então "Devolver" e o prazo valem aqui também.
+    passarParaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?, humano_em = ? WHERE id = ?'),
     marcarLida: q('UPDATE conversas SET nao_lidas = 0 WHERE id = ?'),
     mensagens: q(`SELECT m.*, u.nome AS usuario_nome FROM (
         SELECT * FROM mensagens WHERE conversa_id = ? ORDER BY criado_em DESC, id DESC LIMIT ?
@@ -405,9 +406,9 @@ function criarRepositorio(db) {
       return lerConversa(sql.acharConversa.get(canal, String(pagina_id), String(contato_id)));
     },
 
-    /** O fluxo passou o cliente para um humano (visita, resumo para o corretor). */
-    marcarHumano(id, agora = Date.now()) {
-      sql.marcarHumano.run(agora, Number(id));
+    /** O fluxo passou o cliente para um humano (visita, resumo para o corretor): entra na fila e o agente pausa. */
+    passarParaEquipe(id, agora = Date.now()) {
+      sql.passarParaEquipe.run(agora, agora, Number(id));
       return lerConversa(sql.conversaPorId.get(Number(id)));
     },
 

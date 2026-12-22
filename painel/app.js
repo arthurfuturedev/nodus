@@ -84,6 +84,15 @@ const dataHora = (ms) => `${new Date(ms).toLocaleDateString('pt-BR', { day: '2-d
 // Ajuste da equipe não conta: aí lead_em é a hora do clique, não a de uma leitura.
 const fichaDesatualizada = (c) => Boolean(!c.lead_manual && c.lead_em && c.ultima_entrada_em > c.lead_em);
 const diaMes = (ms) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+// Quem está atendendo de verdade, e até quando. A pausa conta da última resposta da equipe, ou da passagem.
+// agente_ativo com humano_em: passagem gravada antes da pausa única, quando o fluxo do n8n calava o agente por 24 h sozinho.
+function atendimento(c, pausaHoras) {
+  const HORA = 3600e3;
+  const ate = c.agente_ativo ? c.humano_em && c.humano_em + 24 * HORA : pausaHoras > 0 && c.pausado_em ? c.pausado_em + pausaHoras * HORA : null;
+  if (ate && ate > Date.now()) return { equipe: true, texto: `Com a equipe até ${dataHora(ate)}` };
+  if (c.agente_ativo) return { equipe: false, texto: `${c.agente_nome} está respondendo` };
+  return { equipe: true, texto: ate ? `${c.agente_nome} volta na próxima mensagem` : 'Com a equipe' };
+}
 const nomeDe = (c) => c.contato_nome || (c.canal === 'whatsapp' ? `+${c.contato_id}` : `Contato final ${String(c.contato_id).slice(-4)}`);
 
 // Dentro de uma empresa, a equipe Nodus manda x-empresa: o servidor devolve só o que é dela.
@@ -883,7 +892,7 @@ function desenharLista() {
       .map((c) => {
         const onde = [variosAgentes ? c.agente_nome : '', c.pagina_nome].filter(Boolean).join(', ');
         const comIa = c.agente_ativo && !precisaHumano(c);
-        const dica = comIa ? `${c.agente_nome} respondendo` : c.agente_ativo ? `${c.agente_nome} passou para a equipe` : 'Equipe atendendo';
+        const dica = comIa ? `${c.agente_nome} respondendo` : c.humano_em ? `${c.agente_nome} passou para a equipe` : 'Equipe atendendo';
         return `<li><button type="button" class="item-conversa${c.nao_lidas ? ' nao-lida' : ''}${quenteSemAtendimento(c) ? ' item-quente' : ''}" data-id="${c.id}" aria-current="${c.id === estado.atual}">
           ${mostrarEmpresa ? ident(c) : ''}
           <span class="item-nome"><span class="ponto ${comIa ? 'ponto-telles' : 'ponto-voce'}" title="${esc(dica)}"></span>${esc(nomeDe(c))}${tagTemp(c)}</span>
@@ -1061,6 +1070,7 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
   const topoAntes = lista?.scrollTop || 0;
   const nNotas = estado.detalhe.notas?.length || 0;
   const nomeAgente = c.agente_nome;
+  const quem = atendimento(c, pausaHoras);
 
   const ligada = canalTemToken(c.agente_id, c.pagina_id);
   // O que acontece ao trocar quem responde: vai no title do botão, não como parágrafo fixo na tela.
@@ -1101,7 +1111,7 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
         </p>
       </div>
       <div class="conversa-acoes">
-        <span class="quem-estado" data-ativo="${c.agente_ativo}">${c.agente_ativo ? `<svg aria-hidden="true"><use href="#i-ondas"/></svg>${esc(nomeAgente)} está respondendo` : 'Você está atendendo'}</span>
+        <span class="quem-estado" data-ativo="${!quem.equipe}">${quem.equipe ? '' : '<svg aria-hidden="true"><use href="#i-ondas"/></svg>'}${esc(quem.texto)}</span>
         <button type="button" class="botao botao-pequeno${c.agente_ativo ? '' : ' botao-devolver'}" id="trocar-quem" data-ativo="${!c.agente_ativo}" title="${esc(nota)}">${c.agente_ativo ? 'Assumir conversa' : `Devolver ao ${esc(nomeAgente)}`}</button>
         <button type="button" class="botao botao-pequeno botao-fantasma alternar-lado" id="alternar-lado" aria-controls="lado" aria-expanded="${estado.ladoAberto}">Dados do cliente${nNotas ? ` <b>${nNotas}</b>` : ''}</button>
       </div>
@@ -3015,6 +3025,17 @@ function tratarEvento(bloco) {
       texto: dados.texto || (conversa ? nomeDe(conversa) : ''),
       // Na tela, o texto do fluxo já diz o que houve ("Visita agendada: Maria, sexta às 9h").
       linha: dados.texto ? `${quem ? `${quem}: ` : ''}${dados.texto}` : titulo,
+      hash: dados.conversa_id ? hashNoAgente(dados.agente_id, 'conversas', dados.conversa_id) : hashNoAgente(dados.agente_id, 'eventos'),
+    });
+  }
+  // Cliente escreveu e o agente ficou calado: alguém da equipe precisa ver, a não ser que já esteja com a conversa na frente.
+  if (evento === 'evento' && dados.tipo === 'silencio' && (document.hidden || estado.aba !== 'conversas' || dados.conversa_id !== estado.atual)) {
+    const conversa = estado.conversas.find((c) => c.id === dados.conversa_id);
+    const nome = conversa ? nomeDe(conversa) : 'Um cliente';
+    alertar({
+      titulo: `${nome} está esperando a equipe`,
+      texto: dados.texto || '',
+      linha: `${nome} escreveu e está esperando a equipe.`,
       hash: dados.conversa_id ? hashNoAgente(dados.agente_id, 'conversas', dados.conversa_id) : hashNoAgente(dados.agente_id, 'eventos'),
     });
   }
