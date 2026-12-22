@@ -317,6 +317,8 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .chamado-quando { color: var(--mudo); font-size: 13px; }
 .aviso .botao.aviso-dispensar { background: transparent; border-color: transparent; color: var(--tinta); text-decoration: underline; }
 .detalhe-tecnico { display: block; margin-top: 6px; color: var(--mudo); font-size: 12px; overflow-wrap: anywhere; }
+.detalhe-tecnico summary { cursor: pointer; width: fit-content; color: var(--texto); }
+.detalhe-tecnico p { margin: 4px 0 0; }
 .aviso .botao { color: var(--texto); background: var(--tinta); border-color: var(--tinta); }
 
 /* ---------- Celular ---------- */

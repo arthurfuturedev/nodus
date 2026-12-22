@@ -48,9 +48,11 @@ class RespostaArquivo {
 }
 
 export class ErroHttp extends Error {
-  constructor(status, mensagem) {
+  /** extra: campos a mais na resposta de erro (ex.: o detalhe técnico, só para a equipe). */
+  constructor(status, mensagem, extra = null) {
     super(mensagem);
     this.status = status;
+    this.extra = extra;
   }
 }
 
@@ -236,6 +238,30 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
   const temToken = (id) => Boolean(meta.temToken?.(id));
   const nomeDoContato = (c) => c.contato_nome || (c.canal === 'whatsapp' ? `+${c.contato_id}` : 'um contato');
   const nomeDoAgente = (id) => agentes.get(id)?.nome || 'O agente';
+
+  // O fluxo do n8n escreve "-" quando ainda não sabe o nome do contato ("Telles passou - para Keni").
+  // Só o traço sozinho logo antes de "para" é trocado: pelo nome do contato ou por "um cliente".
+  const TRACO_NO_LUGAR_DO_NOME = /(^|\s)[-–](?=\s+para\s)/g;
+  function nomearContatoNoTexto(texto, nome) {
+    const t = String(texto || '');
+    if (!t.match(TRACO_NO_LUGAR_DO_NOME)) return t;
+    const quem = nome && nome.trim() !== '-' ? nome.trim() : 'um cliente';
+    return t.replace(TRACO_NO_LUGAR_DO_NOME, (_, antes) => `${antes}${quem}`);
+  }
+
+  // Posts: falta de permissão da Meta avisa a equipe de verdade, uma vez por dia por Página (só na memória).
+  const avisosDePermissao = new Map();
+  function avisarFaltaDePermissao(agente, pagina_id, detalhe) {
+    const ultimo = avisosDePermissao.get(pagina_id) || 0;
+    if (Date.now() - ultimo < DIA) return;
+    avisosDePermissao.set(pagina_id, Date.now());
+    const pagina = agente.canais.find((c) => c.id === pagina_id)?.nome || pagina_id;
+    evento({
+      tipo: 'sistema',
+      nivel: 'aviso',
+      texto: `Posts da Página "${pagina}" (${agente.nome}): falta uma permissão da Meta para ler as postagens, curtidas e comentários. Peça a permissão no app da Meta. Detalhe: ${String(detalhe).slice(0, 300)}`,
+    });
+  }
   const limitador = criarLimitador();
   const ouvintes = new Set();
 
@@ -772,11 +798,11 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       const agente_id = corpo.agente_id || conversa?.agente_id || meta.agenteDoCanal(corpo.pagina_id);
       if (!agente_id || !agentes.has(agente_id)) throw new ErroHttp(400, 'Diga de qual agente é o evento (agente_id, pagina_id ou conversa_id).');
       const tipo = ['visita', 'resumo', 'erro', 'outro'].includes(corpo.tipo) ? corpo.tipo : 'outro';
-      const mensagem = texto(corpo.texto, 'texto', { max: 600 });
+      const nome = texto(corpo.nome, 'nome', { max: 120, obrigatorio: false });
+      const mensagem = nomearContatoNoTexto(texto(corpo.texto, 'texto', { max: 600 }), nome && nome !== '-' ? nome : conversa?.contato_nome);
       if (conversa && (tipo === 'visita' || tipo === 'resumo')) {
         repo.marcarHumano(conversa.id);
         // resumo: o resumo completo que o fluxo mandou ao corretor (se vier); senão, o texto do evento.
-        const nome = texto(corpo.nome, 'nome', { max: 120, obrigatorio: false });
         repo.dadosDoFluxo(conversa.id, {
           resumo: texto(corpo.resumo, 'resumo', { max: 1500, obrigatorio: false }) || mensagem,
           telefone: telefoneDoFluxo(corpo.telefone),
@@ -1093,7 +1119,14 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       const souNodus = usuario.papel === 'nodus';
       const itens = repo
         .listarEventos({ agentes: lista, tipo, antes: url.searchParams.get('antes') || undefined, limite: 80, incluirSemAgente: souNodus && !agente_id })
-        .map((e) => ({ ...e, agente_nome: agentes.get(e.agente_id)?.nome || '', cliente: agentes.get(e.agente_id)?.cliente || '', custo_usd: usuario.dono ? e.custo_usd : null }));
+        .map((e) => ({
+          ...e,
+          // Eventos antigos, gravados com "-" no lugar do nome, aparecem com o nome de hoje do contato.
+          texto: nomearContatoNoTexto(e.texto, e.conversa_id && e.texto.match(TRACO_NO_LUGAR_DO_NOME) ? repo.conversaPorId(e.conversa_id)?.contato_nome : null),
+          agente_nome: agentes.get(e.agente_id)?.nome || '',
+          cliente: agentes.get(e.agente_id)?.cliente || '',
+          custo_usd: usuario.dono ? e.custo_usd : null,
+        }));
       const hoje = new Date();
       const inicioDoDia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()).getTime();
       const contagem = Object.fromEntries(repo.contarEventos({ agentes: lista, desde: Date.now() - 24 * HORA, incluirSemAgente: souNodus && !agente_id }).map((x) => [x.tipo, x.n]));
@@ -1125,7 +1158,19 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       const guardado = cachePostsDaPagina.get(chave);
       let lista = guardado && Date.now() - guardado.em < 5 * 60 * 1000 ? guardado.lista : null;
       if (!lista || url.searchParams.get('atualizar') === '1') {
-        lista = await meta.postsDaPagina({ pagina_id, limite: 25 });
+        try {
+          lista = await meta.postsDaPagina({ pagina_id, limite: 25 });
+        } catch (e) {
+          if (!e.externo) throw e;
+          // Em português para todos; o texto técnico da Meta (em inglês) só vai para a equipe Nodus.
+          const semPermissao = e.codigo === 10 || e.codigo === 200 || /permission|Page Public Content Access|pages_read/i.test(e.message);
+          if (semPermissao) avisarFaltaDePermissao(agente, pagina_id, e.message);
+          throw new ErroHttp(
+            502,
+            semPermissao ? 'Falta uma permissão da Meta. A Nodus já foi avisada.' : 'Não deu para ler a Página agora. Tente de novo em alguns minutos.',
+            usuario.papel === 'nodus' ? { detalhe: e.message } : null,
+          );
+        }
         cachePostsDaPagina.set(chave, { em: Date.now(), lista });
       }
       const doPainel = new Set(repo.ultimosPosts(agente.id, 200).map((p) => p.fb_post_id).filter(Boolean));
@@ -1659,7 +1704,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       if (status >= 500) console.error(`[erro] ${req.method} ${caminho}: ${e.stack || e.message}`);
       // Erro que ninguém previu (banco, disco, bug): o detalhe fica só no log do servidor, nunca vai para a tela.
       const inesperado = status === 500 && !(e instanceof ErroHttp);
-      if (!res.headersSent) return json(res, status, { erro: inesperado ? 'Erro inesperado no servidor. Tente de novo; se continuar, avise a Nodus.' : e.message || 'Erro inesperado.' });
+      if (!res.headersSent) return json(res, status, { erro: inesperado ? 'Erro inesperado no servidor. Tente de novo; se continuar, avise a Nodus.' : e.message || 'Erro inesperado.', ...(e instanceof ErroHttp && e.extra ? e.extra : {}) });
       res.end();
     }
   }

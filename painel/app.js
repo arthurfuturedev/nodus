@@ -105,7 +105,8 @@ async function api(caminho, { metodo = 'GET', corpo } = {}) {
     mostrarEntrar();
     throw new Error(dados.erro || 'Entre de novo no painel.');
   }
-  if (!r.ok) throw new Error(dados.erro || `Erro ${r.status}`);
+  // detalhe: o texto técnico que o servidor só manda para a equipe Nodus.
+  if (!r.ok) throw Object.assign(new Error(dados.erro || `Erro ${r.status}`), { detalhe: dados.detalhe || null });
   return dados;
 }
 
@@ -1995,7 +1996,9 @@ async function carregarPostagens({ atualizar = false } = {}) {
   } catch (e) {
     el.innerHTML = '';
     status.textContent = mensagemDeErro(e.message, 'Não deu para ler a Página agora. Tente de novo em alguns minutos.');
-    if (nodus() && status.textContent !== e.message) status.insertAdjacentHTML('beforeend', `<span class="detalhe-tecnico">Detalhe para a equipe: ${esc(e.message)}</span>`);
+    // O texto técnico da Meta só chega para a equipe Nodus (o servidor não manda para o cliente), e fica fechado.
+    const detalhe = e.detalhe || (status.textContent !== e.message ? e.message : '');
+    if (nodus() && detalhe) status.insertAdjacentHTML('beforeend', `<details class="detalhe-tecnico"><summary>Ver detalhe</summary><p>${esc(detalhe)}</p></details>`);
     return;
   }
   const semNumeros = lista.some((p) => p.reacoes == null);
@@ -2589,7 +2592,7 @@ function desenharFicha() {
     </div>
     <dl class="identidade-numeros">
       <div><dt>Mensalidade</dt><dd>${reais(e.mensalidade)}</dd></div>
-      <div><dt>IA no mês</dt><dd>${mes ? reais(mes.ia) : '—'}</dd></div>
+      <div><dt>IA no mês (projeção)</dt><dd>${mes ? reais(mes.ia) : '—'}</dd></div>
       <div><dt>Sobra no mês</dt><dd class="${!mes ? '' : mes.sobra < 0 ? 'negativo' : 'positivo'}">${mes ? reais(mes.sobra) : '—'}</dd></div>
       <div><dt>Vencimento</dt><dd>${e.vencimento ? `Dia ${e.vencimento}` : '—'}</dd></div>
     </dl>`;
