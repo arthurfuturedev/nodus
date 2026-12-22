@@ -669,7 +669,8 @@ function abasPermitidas() {
   if (dono() && !estado.empresa) return ['empresas', 'chamados', 'custos', 'acessos'];
   const doCliente = ['conversas', 'eventos', 'chamados', ...(temEmpresa ? ['empresa'] : []), ...(temPaginas ? ['posts'] : [])];
   if (dono()) return [...doCliente, 'cadastro'];
-  if (nodus()) return [...doCliente, 'custos', 'acessos'];
+  // Custos e sobra só para os donos (o servidor também recusa para a equipe).
+  if (nodus()) return [...doCliente, 'acessos'];
   return doCliente;
 }
 
