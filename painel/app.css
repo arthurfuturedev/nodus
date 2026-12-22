@@ -111,7 +111,8 @@ textarea.campo { resize: vertical; line-height: 1.5; }
   position: absolute; top: -6px; right: -12px; min-width: 18px; height: 18px; padding: 0 5px;
   border-radius: 999px; background: var(--sinal); color: var(--sinal-tinta); font-size: 12px; line-height: 18px; text-align: center;
 }
-.aba { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
+/* relative (aqui e em .tabela-rolagem): prende o texto só para leitor de tela (.sr-only), que fazia a página inteira rolar no celular. */
+.aba { position: relative; grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
 .faixa-demo {
   grid-column: 2; grid-row: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   padding: 8px 20px; background: rgba(169, 156, 255, 0.14); border-bottom: 1px solid rgba(169, 156, 255, 0.3); color: var(--texto); font-size: 14px;
@@ -296,7 +297,7 @@ select.campo { appearance: none; padding-right: 34px; cursor: pointer;
 .indicador { background: var(--painel); border: 1px solid var(--linha); border-radius: 12px; padding: 16px; display: grid; gap: 4px; }
 .indicador-valor { font: 600 26px/1.1 var(--disp); font-variant-numeric: tabular-nums; }
 .indicador-rotulo { color: var(--mudo); font-size: 13px; }
-.tabela-rolagem { overflow-x: auto; }
+.tabela-rolagem { position: relative; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--linha); white-space: nowrap; }
 th:first-child, td:first-child { text-align: left; }
@@ -748,3 +749,20 @@ a.trilho-empresa-link:hover { background: var(--painel); }
 .titulo-secao { font: 600 18px/1.2 var(--disp); margin: 0 0 12px; }
 .custos-titulo { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .custos-selo .selo-empresa { width: 48px; height: 48px; border-radius: 10px; font-size: 18px; }
+
+/* ---------- Fase 3: janela baixa, menu lateral, tons dos painéis e quem fala na conversa ---------- */
+@media (min-width: 861px) {
+  body:has(.app:not([hidden])) { overflow: hidden; }
+  .app { overflow: hidden; grid-template-rows: auto minmax(0, 1fr); }
+  .trilho { min-height: 0; overflow-y: auto; scrollbar-width: none; gap: 2px; padding: 10px 6px; }
+  .trilho-item { padding: 6px 2px; font-size: 11.5px; letter-spacing: -.01em; }
+}
+* { scrollbar-width: thin; scrollbar-color: #3a465e transparent; }
+:root { --painel: #151b28; --painel2: #1f283a; --painel3: #2b3750; }
+.msg-voce .msg-balao { background: #3b3273; border-color: #6a5cc4; }
+/* Em Chamados a equipe Nodus também usa .msg-telles: a etiqueta é só de quem é IA. */
+.msg-telles:not(.msg-equipe-nodus) .msg-autor::after {
+  content: 'IA'; margin-left: 6px; padding: 1px 5px; border-radius: 4px;
+  background: #62d6e3; color: #06222a; font-size: 10px; font-weight: 600;
+}
+::placeholder { color: #98a2b5; opacity: 1; }

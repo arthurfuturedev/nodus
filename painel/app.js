@@ -269,7 +269,8 @@ $('#trocar-visao').addEventListener('click', () => {
   window.NODUS_DEMO.trocarPapel();
   estado.chamadoAtual = null;
   estado.atual = null;
-  location.hash = '#conversas';
+  // Sem disparar hashchange: ele rodaria ainda com o usuário anterior e pediria a tela dos donos.
+  history.replaceState(null, '', '#conversas');
   iniciarApp();
 });
 $('#sair-demo').addEventListener('click', () => {
