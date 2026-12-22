@@ -106,7 +106,8 @@ if (resumo) {
 const REGRA_DO_NOME =
   'Antes de passar, você precisa saber o nome do cliente. Se ainda não souber, pergunte só o nome nesta mensagem, não diga que já vai passar e não coloque o bloco. ' +
   'Quando ele responder, passe. Se ele não quiser dizer, estiver chateado ou pedir uma pessoa, passe na hora com o nome \\"não informou\\". ' +
-  'Peça o nome no máximo duas vezes: se ele falar de outra coisa e não disser, passe com o nome \\"não informou\\".';
+  'Peça o nome no máximo duas vezes: se ele falar de outra coisa e não disser, passe com o nome \\"não informou\\". ' +
+  'Na mensagem em que você passa, não faça pergunta nova: daí em diante quem responde é o corretor.';
 
 export function corrigirFluxo(original, { nome = 'Agente Messenger (cópia corrigida, NÃO publicar)', caminho = 'messenger-copia-de-teste' } = {}) {
   const wf = structuredClone({ nodes: original.nodes, connections: original.connections, settings: original.settings || {} });
