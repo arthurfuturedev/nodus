@@ -2260,7 +2260,7 @@ function desenharCustosPorEmpresa(r) {
         ${situacao}
         <span class="cartao-numeros">
           <span><b>${reais(e.assinatura)}</b><small>por mês</small></span>
-          <span><b>${brl(e.ia)}</b><small>IA até agora</small></span>
+          <span><b>${brl(e.ia)}</b><small>IA até agora (estimado)</small></span>
           <span><b class="${e.sobra < 0 ? 'negativo' : ''}">${reais(e.sobra)}</b><small>${sobraRotulo}</small></span>
         </span>
       </${tag}>`;
