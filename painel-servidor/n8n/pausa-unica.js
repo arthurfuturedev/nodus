@@ -105,7 +105,8 @@ if (resumo) {
 
 const REGRA_DO_NOME =
   'Antes de passar, você precisa saber o nome do cliente. Se ainda não souber, pergunte só o nome nesta mensagem, não diga que já vai passar e não coloque o bloco. ' +
-  'Quando ele responder, passe. Se ele não quiser dizer, estiver chateado ou pedir uma pessoa, passe na hora com o nome \\"não informou\\".';
+  'Quando ele responder, passe. Se ele não quiser dizer, estiver chateado ou pedir uma pessoa, passe na hora com o nome \\"não informou\\". ' +
+  'Peça o nome no máximo duas vezes: se ele falar de outra coisa e não disser, passe com o nome \\"não informou\\".';
 
 export function corrigirFluxo(original, { nome = 'Agente Messenger (cópia corrigida, NÃO publicar)', caminho = 'messenger-copia-de-teste' } = {}) {
   const wf = structuredClone({ nodes: original.nodes, connections: original.connections, settings: original.settings || {} });
@@ -185,10 +186,11 @@ export function corrigirFluxo(original, { nome = 'Agente Messenger (cópia corri
 
 /** Dados presos: nada sai para a Meta, o WhatsApp ou o painel, e a chave da Página é falsa. */
 export function dadosDeTeste({
+  cliente = 'cliente-de-teste',
   texto = 'Oi! Quero visitar amanhã de manhã a casa de 3 quartos do Jardim Floriza. Meu limite é 600 mil e meu WhatsApp é 65 90000-0000',
   painel = { conversa_id: 0, agente_id: 'telles', contato_nome: 'Cliente de Teste', duplicada: false, agente_deve_responder: true, historico: [], conhecimento: '' },
 } = {}) {
-  const body = { object: 'page', entry: [{ id: 'pagina-de-teste', time: 0, messaging: [{ sender: { id: 'cliente-de-teste' }, recipient: { id: 'pagina-de-teste' }, timestamp: 0, message: { mid: 'mensagem-de-teste', text: texto } }] }] };
+  const body = { object: 'page', entry: [{ id: 'pagina-de-teste', time: 0, messaging: [{ sender: { id: cliente }, recipient: { id: 'pagina-de-teste' }, timestamp: 0, message: { mid: 'mensagem-de-teste', text: texto } }] }] };
   const ok = (vezes = 1) => Array.from({ length: vezes }, () => ({ json: { teste: 'não enviado de verdade' } }));
   return {
     'Mensagem recebida': [{ json: { headers: {}, params: {}, query: {}, body } }],
