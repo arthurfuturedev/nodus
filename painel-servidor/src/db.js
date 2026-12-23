@@ -337,7 +337,7 @@ export function situacaoDaConversa(c) {
   const entrada = c.ultima_entrada_em;
   if (!entrada) return 'com_equipe';
   // Depois de uma passagem, só conta o que o cliente escreveu depois dela. O aviso automático da pausa não é resposta de gente.
-  const semResposta = c.passado_em ? entrada > c.passado_em && entrada > (c.equipe_em || 0) : entrada >= (c.ultima_em || 0);
+  const semResposta = entrada > (c.equipe_em || 0) && (c.passado_em ? entrada > c.passado_em : entrada >= (c.ultima_em || 0));
   return semResposta ? 'esperando_resposta' : 'com_equipe';
 }
 export const esperaGente = (c) => ['esperando_equipe', 'esperando_resposta'].includes(situacaoDaConversa(c));
