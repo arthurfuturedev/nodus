@@ -269,10 +269,23 @@ select.campo { appearance: none; padding-right: 34px; cursor: pointer;
 .escolha legend { margin-bottom: 4px; padding: 0; }
 .marcar { display: flex; gap: 8px; align-items: center; cursor: pointer; font-size: 14px; }
 .marcar input { accent-color: var(--sinal); width: 16px; height: 16px; }
-/* Conta: um diálogo só, com a troca de senha em formulário próprio. */
-.form-senha { padding-top: 0; }
-.conta-anthropic { display: grid; gap: 8px; }
-.conta-anthropic .erro { min-height: 0; }
+/* Conta: quem é e "Sair" sempre à vista; o que se usa pouco fica fechado. */
+.conta-topo { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 16px 20px 14px; background: var(--painel); border-bottom: 1px solid var(--linha); }
+.conta-topo h2 { font: 800 22px/1.1 var(--disp); }
+.conta-topo h2, .conta-topo p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conta-topo .botao { justify-self: end; }
+.conta-parte { display: grid; gap: 8px; padding: 14px 20px; }
+.conta-rotulo, .conta-dobra summary, .conta-linha-botao { font-size: 14px; font-weight: 600; }
+.conta-dobra summary, .conta-linha-botao { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0 20px; border: 0; border-top: 1px solid var(--linha); background: none; text-align: left; list-style: none; cursor: pointer; transition: background-color 150ms; }
+.conta-dobra summary::-webkit-details-marker { display: none; }
+.conta-dobra summary:hover, .conta-linha-botao:hover { background: var(--painel2); }
+.conta-dobra summary::after, .conta-linha-botao::after { content: ''; width: 7px; height: 7px; margin-right: 3px; border: solid var(--mudo); border-width: 1.8px 1.8px 0 0; transform: rotate(45deg); }
+.conta-dobra[open] summary::after { transform: rotate(135deg); }
+.conta-dobra summary:focus-visible, .conta-linha-botao:focus-visible { outline-offset: -2px; }
+.conta-dobra-corpo { display: grid; gap: 8px; margin: 0; padding: 4px 20px 18px; }
+.conta-dobra-corpo .erro { min-height: 0; }
+.conta-dobra-corpo > .botao { justify-self: end; }
+.conta-dobra-corpo.atalhos { padding-left: 38px; }
 .senha-nova { padding: 12px 14px; border-radius: 8px; background: rgba(74, 222, 149, 0.1); border: 1px solid rgba(74, 222, 149, 0.3); display: grid; gap: 6px; }
 .senha-nova code { font: 600 22px/1.2 var(--sans); letter-spacing: 0.04em; color: var(--ok); user-select: all; }
 .previa-fotos { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
@@ -285,6 +298,7 @@ select.campo { appearance: none; padding-right: 34px; cursor: pointer;
 /* ---------- Custos ---------- */
 .custos-grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .custos-tabelas { margin-top: 16px; }
+.ver-mes { margin-top: 12px; }
 .conta { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px 48px; align-items: center; margin-bottom: 24px; background: var(--painel); border: 1px solid var(--linha); border-radius: 12px; padding: 20px 24px; }
 .sobra h2 { font: 500 14px/1.4 var(--sans); color: var(--mudo); }
 .sobra-valor { margin: 4px 0 8px; font: 800 32px/1.1 var(--disp); letter-spacing: -0.02em; color: var(--ok); font-variant-numeric: tabular-nums; }
@@ -317,6 +331,8 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
   transition: opacity 0.2s, transform 0.25s var(--ease-out); z-index: 10;
 }
 .aviso.visivel { opacity: 1; transform: translate(-50%, 0); }
+/* Só recebe clique enquanto aparece: escondido, ele cobria os botões do topo no celular. */
+.aviso.visivel.com-acao { pointer-events: auto; }
 .aviso.erro-aviso { background: var(--erro); color: #2a0b0b; }
 /* O aviso é claro; o botão dele é escuro e não pode herdar a cor escura do texto. */
 .chamado-quando { color: var(--mudo); font-size: 13px; }

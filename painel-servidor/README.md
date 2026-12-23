@@ -114,7 +114,7 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 | `ORIGENS_PERMITIDAS` | Endereços que podem abrir o painel. Já vem com o GitHub Pages. |
 | `ANTHROPIC_API_KEY` | Para as legendas dos posts. |
 | `ANTHROPIC_ADMIN_KEY` | Chave de administrador da Anthropic (`sk-ant-admin01-...`). Com ela, a aba Custos busca a cada 3 horas o valor real cobrado no mês (até o fim de ontem, que é o que a Anthropic libera). Também dá para um dono colar a chave em **Conta**, sem mexer no `.env`. |
-| `IOF`, `TAXA_COBRANCA`, `VPS_MENSAL` | Números da aba Custos. O dólar se atualiza sozinho a cada 3 horas (AwesomeAPI e, se ela recusar por limite de uso, ExchangeRate-API); `DOLAR` só vale se as duas falharem. A VPS é dividida entre os agentes das empresas ativas. Empresa em implantação não paga VPS nem tem sobra: o gasto de IA dela aparece à parte e sai da sobra total da Nodus. Sem nenhuma empresa ativa, a VPS inteira é custo da Nodus. |
+| `IOF`, `TAXA_COBRANCA`, `VPS_MENSAL` | Números da aba Custos. O dólar se atualiza sozinho a cada 3 horas (AwesomeAPI e, se ela recusar por limite de uso, ExchangeRate-API); `DOLAR` só vale se as duas falharem. A VPS é dividida entre os agentes das empresas ativas. Empresa em implantação não paga VPS nem tem sobra: o gasto de IA dela aparece à parte e sai da sobra total da Nodus. Sem nenhuma empresa ativa, a VPS inteira é custo da Nodus. Vale a situação da empresa em cada mês: arquivar tira a mensalidade a partir daquele mês, ativar põe a partir daquele mês, e os meses anteriores não mudam. A mensalidade usada é sempre a de hoje. |
 | `PORTA_INTERNA` | Porta só para o n8n na rede Docker (padrão 3001; `0` desliga). |
 
 ## 5. Ligar no n8n
@@ -172,7 +172,7 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 125 testes: custos só para donos, site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
+npm test           # 132 testes: custos só para donos, site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
 ```
 
 > **Ao mudar as telas (pasta `painel/`):** troque o `?v=` dos quatro arquivos no `painel/index.html` (app.css, config.js, demo.js, app.js) por um valor novo, por exemplo a data e hora. O GitHub Pages deixa o navegador guardar cada arquivo por alguns minutos; com o `?v=` novo, o HTML novo sempre carrega o JavaScript novo, e ninguém fica com metade de cada versão.

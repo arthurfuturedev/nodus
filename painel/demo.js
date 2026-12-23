@@ -218,31 +218,33 @@
   }
   const baseEmpresa = (e) => ({ ...e, tem_logo: false, cnpj_formatado: fmtCnpj(e.cnpj), segmento_nome: SEG[e.segmento], mensalidade: agentesDe(e.id).reduce((n, a) => n + a.assinatura, 0) });
   // Uma conta só para todas as telas, como no servidor: o que cada um usou, a taxa, a parte da VPS e a sobra.
-  // Empresa em implantação não paga VPS nem tem sobra: o gasto de IA dela sai da sobra total da Nodus.
+  // Empresa em implantação ou arquivada não paga VPS nem tem sobra: o gasto de IA dela sai da sobra total da Nodus.
   const PESOS = { bia: 0.62, ana: 0.38, nilo: 0.04 };
-  const emImplantacao = (a) => empresas.find((e) => e.id === empresaDoAgente[a.id])?.status === 'implantacao';
+  const situacaoDoAgente = (a) => empresas.find((e) => e.id === empresaDoAgente[a.id])?.status || 'ativa';
+  const naSobra = (a) => !['implantacao', 'arquivada'].includes(situacaoDoAgente(a));
   function contaDe(lista, { daNodus = false } = {}) {
     const f = lista.reduce((s, a) => s + (PESOS[a.id] || 0), 0);
     const iaDe = (l) => l.reduce((s, a) => s + 61.4 * (PESOS[a.id] || 0), 0);
-    const ativos = lista.filter((a) => !emImplantacao(a));
-    const totalAtivos = agentes.filter((a) => !emImplantacao(a)).length;
+    const ativos = lista.filter(naSobra);
+    const totalAtivos = agentes.filter(naSobra).length;
     const valor = ativos.reduce((s, a) => s + a.assinatura, 0);
     const taxaCobranca = valor * 0.0499;
     const vps = totalAtivos ? (42.99 * ativos.length) / totalAtivos : daNodus ? 42.99 : 0;
     const ia = iaDe(ativos);
-    const implantacao = iaDe(lista.filter(emImplantacao));
-    return { f, valor, taxaCobranca, vps, ia, implantacao, sobra: daNodus || ativos.length ? valor - taxaCobranca - vps - ia - implantacao : null };
+    const implantacao = iaDe(lista.filter((a) => situacaoDoAgente(a) === 'implantacao'));
+    const arquivadas = iaDe(lista.filter((a) => situacaoDoAgente(a) === 'arquivada'));
+    return { f, valor, taxaCobranca, vps, ia, implantacao, arquivadas, sobra: daNodus || ativos.length ? valor - taxaCobranca - vps - ia - implantacao - arquivadas : null };
   }
   const mesDe = (e) => {
     const lista = agentesDe(e.id);
     if (!lista.length) return null;
-    const { f, ia, implantacao, sobra } = contaDe(lista);
-    return { ia: ia + implantacao, sobra, conversas: Math.round(172 * f) };
+    const { f, ia, implantacao, arquivadas, sobra } = contaDe(lista);
+    return { ia: ia + implantacao + arquivadas, sobra, conversas: Math.round(172 * f) };
   };
   const resumoEmpresa = (e) => {
     const p = passosDe(e);
     const doEmpresa = conversas.filter((c) => empresaDoAgente[c.agente_id] === e.id);
-    const fila = { esperando: doEmpresa.filter((c) => c.humano_em || !c.agente_ativo).length, quentes: doEmpresa.filter((c) => c.lead_temperatura === 'QUENTE').length };
+    const fila = { esperando: doEmpresa.filter((c) => resumo(c).esperando).length, quentes: doEmpresa.filter((c) => c.lead_temperatura === 'QUENTE').length };
     return { ...baseEmpresa(e), agentes: agentesDe(e.id).map((a) => ({ id: a.id, nome: a.nome })), acessos: acessosDe(e.id).length, mes: mesDe(e), fila, implantacao: { feitos: p.filter((x) => x.feito).length, total: p.length } };
   };
   const fichaEmpresa = (e) => ({
@@ -315,9 +317,11 @@
     const ultima = c.mensagens.at(-1);
     const a = agentes.find((x) => x.id === c.agente_id);
     const precisa_humano = !c.agente_ativo || Boolean(c.humano_em);
+    const situacao = c.humano_em ? 'esperando_equipe' : c.agente_ativo ? 'ia' : ultima?.autor === 'cliente' ? 'esperando_resposta' : 'com_equipe';
+    const com_quem = situacao.startsWith('com') || situacao === 'esperando_resposta' ? c.marcos.findLast((m) => m.tipo === 'assumiu')?.quem || null : null;
     const { telefone, resumo: interesse, resumo_por, resumo_em, pessoas, lead_temperatura, lead_motivo, lead_orcamento, lead_interesse, lead_manual, lead_em } = c;
     return {
-      precisa_humano, esperando: Boolean(c.humano_em) || (!c.agente_ativo && ultima?.autor === 'cliente'), humano_em: c.humano_em, pausado_em: c.pausado_em,
+      precisa_humano, situacao, com_quem, esperando: situacao.startsWith('esperando'), humano_em: c.humano_em, pausado_em: c.pausado_em,
       telefone, resumo: interesse, resumo_por, resumo_em, pessoas, notas: c.notas.length, criado_em: c.mensagens[0]?.criado_em,
       lead_temperatura, lead_motivo, lead_orcamento, lead_interesse, lead_manual, lead_em,
       id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
@@ -327,7 +331,7 @@
     if (agente_id) lista = agentes.filter((a) => a.id === agente_id);
     const { f: fator, ...conta } = contaDe(lista, { daNodus: !agente_id && !empresa_id });
     const comPosts = lista.some((a) => a.id === 'bia');
-    const ia = conta.ia + conta.implantacao;
+    const ia = conta.ia + conta.implantacao + conta.arquivadas;
     const porDia = Array.from({ length: 16 }, (_, n) => ({ dia: new Date(agora - n * dia).toISOString().slice(0, 10), reais: (2.1 + (n % 4) * 0.35) * fator, conversas: Math.round((9 + (n % 5)) * fator), chamadasPost: comPosts ? 2 : 0 }));
     const realUsd = lista.length === agentes.length ? 5.62 : null;
     return {
@@ -340,7 +344,7 @@
       realErro: null,
       porAgente: lista.map((a) => {
         const { f, sobra } = contaDe([a]);
-        return { id: a.id, nome: a.nome, cliente: a.cliente, numero: a.numero, conversas: Math.round(172 * f), posts: a.id === 'bia' ? 32 : 0, ia: 35.9 * f, assinatura: a.assinatura, emImplantacao: emImplantacao(a), sobra };
+        return { id: a.id, nome: a.nome, cliente: a.cliente, numero: a.numero, conversas: Math.round(172 * f), posts: a.id === 'bia' ? 32 : 0, ia: 35.9 * f, assinatura: a.assinatura, situacao: situacaoDoAgente(a), sobra };
       }),
       ia: { total: 35.9 * fator, projecao: ia, conversas: 35.7 * fator, posts: comPosts ? 0.21 : 0, fonteDaProjecao: realUsd ? 'real' : 'rateio' },
       conversas: { quantidade: Math.round(172 * fator), custoMedio: 0.2075 },

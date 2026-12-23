@@ -143,9 +143,8 @@ function esquecerToken() {
 let avisoTimer;
 function aviso(texto, { erro = false, acao, dispensar } = {}) {
   const el = $('#aviso');
-  el.className = `aviso visivel${erro ? ' erro-aviso' : ''}`;
+  el.className = `aviso visivel${erro ? ' erro-aviso' : ''}${acao ? ' com-acao' : ''}`;
   el.textContent = texto;
-  el.style.pointerEvents = acao ? 'auto' : 'none';
   if (acao) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -288,26 +287,26 @@ $('#sair-demo').addEventListener('click', () => {
 // ---------- Conta ----------
 $('#abrir-conta').addEventListener('click', () => {
   const u = estado.usuario;
-  $('#conta-quem').innerHTML = `${esc(u.nome)}<br><span class="mudo pequeno">${esc(u.email)}, ${u.dono ? 'dono da Nodus' : u.papel === 'nodus' ? 'equipe Nodus' : 'cliente'}</span>`;
-  $('#conta-nodus').hidden = true;
-  $('#ir-acessos').hidden = !nodus();
+  $('#conta-titulo').textContent = u.nome;
+  $('#conta-email').innerHTML = `${esc(u.email)}<span class="so-computador">, ${u.dono ? 'dono da Nodus' : u.papel === 'nodus' ? 'equipe Nodus' : 'cliente'}</span>`;
+  $('#conta-email').title = u.email;
+  $('#ir-acessos').hidden = !dono();
+  $('#conta-anthropic').hidden = !dono();
+  document.querySelectorAll('#dialogo-conta details').forEach((d) => (d.open = false));
   $('#senha-erro').textContent = '';
   $('#form-senha').reset();
   $('#form-anthropic').reset();
   $('#anthropic-erro').textContent = '';
   desenharAvisosConta();
-  desenharCustoReal();
   $('#dialogo-conta').showModal();
+  $('#dialogo-conta').scrollTop = 0;
 });
+$('#conta-anthropic').addEventListener('toggle', (e) => e.target.open && desenharCustoReal());
 
 // Valor real cobrado pela Anthropic: só os donos ligam. A chave vai direto para o servidor e nunca volta para a tela.
 async function desenharCustoReal() {
-  const bloco = $('#conta-anthropic');
-  bloco.hidden = true;
-  if (!dono()) return;
-  const r = await api('/api/custos').catch(() => null);
-  if (!r) return;
-  bloco.hidden = false;
+  const r = await api('/api/custos').catch((e) => ({ erro: e.message }));
+  if (r.erro) return void ($('#anthropic-estado').textContent = r.erro);
   $('#anthropic-estado').textContent = r.realLigado
     ? r.realErro || `Ligado. Custos usa o valor cobrado pela Anthropic${r.real ? `, atualizado em ${dataHora(r.real.atualizadoEm)}` : ''}.`
     : 'Hoje o gasto com IA é estimado pelo painel. Para usar o valor cobrado, crie uma Admin key no Claude Console (Settings, Admin keys) e cole aqui. Ela só lê relatórios de custo e fica guardada no servidor.';
@@ -896,14 +895,30 @@ async function carregarConversas({ silencioso = false } = {}) {
   desenharLista();
 }
 
-// Fila "Precisa de humano": a equipe assumiu ("Eu respondo") ou o agente passou o cliente para a equipe (visita, resumo).
-const precisaHumano = (c) => c.precisa_humano ?? !c.agente_ativo;
-
-function tagDaFila(c) {
-  if (c.humano_em) return '<span class="tag-fila tag-humano">Passado para a equipe</span>';
-  if (c.esperando) return '<span class="tag-fila tag-esperando">Esperando resposta</span>';
-  return '';
+// Âmbar pede ação e entra em "Precisa de você": passado e ninguém assumiu, ou o cliente escreveu e ninguém respondeu.
+// Violeta diz com quem está. A regra é do servidor (situacaoDaConversa).
+const comQuem = (c) => (c.com_quem ? `Com ${primeiroNome(c.com_quem)}` : 'Com a equipe');
+function haQuanto(ms) {
+  const min = Math.max(1, Math.floor((Date.now() - ms) / 60e3));
+  if (min < 60) return `há ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.floor(h / 24);
+  return `há ${d} ${d === 1 ? 'dia' : 'dias'}`;
 }
+function tagDaFila(c) {
+  const [classe, texto, dica] =
+    {
+      esperando_equipe: ['tag-esperando', `Esperando a equipe ${haQuanto(c.humano_em)}`, `Passada em ${dataHora(c.humano_em)}. Ninguém assumiu ainda.`],
+      esperando_resposta: ['tag-esperando', 'Esperando resposta', `${comQuem(c)}. O cliente escreveu e ninguém respondeu.`],
+      com_equipe: ['tag-humano', comQuem(c), 'O cliente não está esperando resposta.'],
+    }[c.situacao] || [];
+  return texto ? `<span class="tag-fila ${classe}"${c.situacao === 'esperando_equipe' ? ` data-desde="${c.humano_em}"` : ''} title="${esc(dica)}">${esc(texto)}</span>` : '';
+}
+// O "há 2 h" da lista anda sozinho.
+setInterval(() => {
+  document.querySelectorAll('.tag-fila[data-desde]').forEach((el) => (el.textContent = `Esperando a equipe ${haQuanto(Number(el.dataset.desde))}`));
+}, 30e3);
 
 // Presença: quem mais (fora eu) está com a conversa aberta.
 const pessoasDe = (id) => (estado.presenca.get(id) || []).filter((p) => p.id !== estado.usuario?.id);
@@ -930,8 +945,8 @@ function desenharLista() {
   const variosAgentes = estado.agentes.length > 1 && !estado.filtroAgente;
   // Dentro de uma empresa (ou para o cliente) todo mundo é da mesma empresa: sem a linha "telefone — empresa".
   const mostrarEmpresa = variosAgentes && !estado.empresa;
-  const naFila = estado.conversas.filter(precisaHumano);
-  let visiveis = estado.filtroFila === 'humano' ? naFila : estado.filtroFila === 'ia' ? estado.conversas.filter((c) => !precisaHumano(c)) : estado.conversas;
+  const naFila = estado.conversas.filter((c) => c.esperando);
+  let visiveis = estado.filtroFila === 'humano' ? naFila : estado.conversas;
   if (estado.filtroTemp) visiveis = visiveis.filter((c) => c.lead_temperatura === estado.filtroTemp);
   $('#num-humano').hidden = !naFila.length;
   $('#num-humano').textContent = String(naFila.length);
@@ -951,8 +966,8 @@ function desenharLista() {
     lista.innerHTML = visiveis
       .map((c) => {
         const onde = [variosAgentes ? c.agente_nome : '', c.pagina_nome].filter(Boolean).join(', ');
-        const comIa = c.agente_ativo && !precisaHumano(c);
-        const dica = comIa ? (c.janela?.aberta === false ? 'Aguardando o cliente escrever' : `${c.agente_nome} respondendo`) : c.humano_em ? `${c.agente_nome} passou para a equipe` : 'Equipe atendendo';
+        const comIa = c.situacao === 'ia';
+        const dica = comIa ? (c.janela?.aberta === false ? 'Aguardando o cliente escrever' : `${c.agente_nome} respondendo`) : c.situacao === 'esperando_equipe' ? 'Esperando a equipe' : comQuem(c);
         return `<li><button type="button" class="item-conversa${c.nao_lidas ? ' nao-lida' : ''}${quenteSemAtendimento(c) ? ' item-quente' : ''}" data-id="${c.id}" aria-current="${c.id === estado.atual}">
           ${mostrarEmpresa ? ident(c) : ''}
           <span class="item-nome"><span class="ponto ${comIa ? 'ponto-telles' : 'ponto-voce'}" title="${esc(dica)}"></span>${esc(nomeDe(c))}${tagTemp(c)}</span>
@@ -1433,8 +1448,9 @@ function desenharPresenca() {
 // ---------- Painel lateral: dados do cliente e notas internas ----------
 function rotuloSituacao(c, quem) {
   if (quem.aguardando) return quem.texto;
-  if (c.humano_em) return `${c.agente_nome} passou para a equipe em ${dataHora(c.humano_em)}`;
-  if (!c.agente_ativo) return 'Equipe atendendo';
+  if (c.situacao === 'esperando_equipe') return `Esperando a equipe desde ${dataHora(c.humano_em)}`;
+  if (c.situacao === 'esperando_resposta') return `Esperando resposta. ${comQuem(c)}`;
+  if (c.situacao === 'com_equipe') return comQuem(c);
   return `${c.agente_nome} atendendo`;
 }
 
@@ -1460,7 +1476,7 @@ function desenharLado() {
     return;
   }
   const c = d.conversa;
-  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.humano_em, c.pausado_em, c.janela.ate, atendimento(c, d.pausaHoras, d.humanAgentAprovado).texto, d.notas, c.lead_temperatura, c.lead_manual, c.lead_motivo, c.lead_orcamento, c.lead_interesse, c.lead_em, fichaDesatualizada(c)]);
+  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.situacao, c.com_quem, c.humano_em, c.pausado_em, c.janela.ate, atendimento(c, d.pausaHoras, d.humanAgentAprovado).texto, d.notas, c.lead_temperatura, c.lead_manual, c.lead_motivo, c.lead_orcamento, c.lead_interesse, c.lead_em, fichaDesatualizada(c)]);
   if (lado.dataset.chave === chave && !lado.hidden) return;
   const pausa = atendimento(c, d.pausaHoras, d.humanAgentAprovado);
   const mesma = lado.dataset.conversa === String(c.id);
@@ -2308,7 +2324,10 @@ async function carregarCustos(empresaId = '') {
           : 'Gasto com IA estimado pelo painel. Para usar o valor cobrado pela Anthropic, <button type="button" class="link-botao" id="ligar-em-conta">ligue em Conta</button>.'
     }</span>
     <button type="button" class="link-botao" id="atualizar-custos">Atualizar agora</button>`;
-  $('#ligar-em-conta')?.addEventListener('click', () => $('#abrir-conta').click());
+  $('#ligar-em-conta')?.addEventListener('click', () => {
+    $('#abrir-conta').click();
+    $('#conta-anthropic').open = true;
+  });
   $('#atualizar-custos').addEventListener('click', (e) =>
     comBotao(e.currentTarget, async () => {
       await api('/api/custos/atualizar', { metodo: 'POST' });
@@ -2321,22 +2340,30 @@ async function carregarCustos(empresaId = '') {
   const quem = estado.custosAgente && umAgente ? r.agentes[0].nome : emp ? emp.nome : 'Nodus';
   const linha = (rotulo, valor, menos = true) => `<div class="conta-linha${menos ? ' menos' : ''}"><dt>${rotulo}</dt><dd>${brl(valor)}</dd></div>`;
   const ia = `(${r.mesEmAndamento ? 'projeção do mês, ' : ''}${FONTE_DA_IA[r.ia.fonteDaProjecao] || FONTE_DA_IA.estimado})`;
-  const emImplantacao = r.porAgente.filter((x) => x.emImplantacao);
-  // Sem sobra: empresa em implantação. O gasto dela é da Nodus até ela virar Ativa.
+  // A situação é a do mês escolhido. Em implantação ou arquivada, a empresa não tem sobra, e o gasto dela é da Nodus.
+  const nenhumaAtiva = !emp && r.porAgente.length > 0 && r.porAgente.every((x) => ['implantacao', 'arquivada'].includes(x.situacao));
+  const semSobra = {
+    implantacao: 'Em implantação: não paga VPS e só entra na conta a partir do mês em que ficar Ativa.',
+    arquivada: 'Arquivada: fora da sobra a partir do mês em que foi arquivada. Os meses anteriores não mudam.',
+  };
   const linhas =
     a.sobra == null
-      ? [linha('Mensalidade, quando a empresa ficar Ativa', r.agentes.reduce((n, x) => n + x.assinatura, 0), false), linha(`Claude API, por conta da Nodus ${ia}`, a.implantacao)]
+      ? [
+          ...(emp?.status === 'implantacao' ? [linha('Mensalidade, quando a empresa ficar Ativa', r.agentes.reduce((n, x) => n + x.assinatura, 0), false)] : []),
+          ...(r.porAgente.length ? [linha(`Claude API, por conta da Nodus ${ia}`, a.implantacao + a.arquivadas)] : []),
+        ]
       : [
           linha(emp ? (umAgente ? 'Assinatura' : 'Assinaturas') : 'Assinaturas das empresas ativas', a.valor, false),
           linha('Taxa do Mercado Pago', a.taxaCobranca),
           linha(emp ? 'Parte da VPS' : 'VPS', a.vps),
           linha(`Claude API ${ia}`, a.ia),
-          ...(emImplantacao.length ? [linha('Claude API das empresas em implantação', a.implantacao)] : []),
+          ...(r.porAgente.some((x) => x.situacao === 'implantacao') ? [linha('Claude API das empresas em implantação', a.implantacao)] : []),
+          ...(a.arquivadas > 0 ? [linha('Claude API das empresas arquivadas', a.arquivadas)] : []),
         ];
   const nota =
     a.sobra == null
-      ? 'Em implantação: não paga VPS e só entra na conta quando a situação virar Ativa no Cadastro.'
-      : `${!emp && r.porAgente.length && emImplantacao.length === r.porAgente.length ? 'Nenhuma empresa ativa: a VPS inteira é custo da Nodus. ' : ''}${r.mesEmAndamento ? 'Previsão no ritmo de gasto dos dias que já passaram. ' : ''}Sem impostos nem o tempo da equipe.`;
+      ? semSobra[emp?.status] || (emp ? 'Esta empresa ainda não estava no painel neste mês.' : 'Nenhuma empresa estava no painel neste mês.')
+      : `${nenhumaAtiva ? 'Nenhuma empresa ativa: a VPS inteira é custo da Nodus. ' : ''}${r.mesEmAndamento ? 'Previsão no ritmo de gasto dos dias que já passaram. ' : ''}Sem impostos nem o tempo da equipe.`;
   $('#conta').innerHTML = `
     <div class="sobra">
       <h2>Sobra ${emp || estado.custosAgente ? `de ${esc(quem)}` : 'da Nodus'} ${r.mesEmAndamento ? 'neste mês' : 'no mês'}</h2>
@@ -2364,14 +2391,32 @@ async function carregarCustos(empresaId = '') {
         .map((m) => `<tr><td>${esc(m.modelo)}</td><td>${inteiro(m.chamadas)}</td><td>${inteiro(m.entrada)}</td><td>${inteiro(m.cache_leitura)}</td><td>${inteiro(m.saida)}</td><td>${brl(m.reais)}</td></tr>`)
         .join('')}</tbody>`
     : '<tbody><tr><td class="mudo">Nenhuma chamada registrada neste mês.</td></tr></tbody>';
-  $('#por-dia').innerHTML = r.porDia.length
-    ? `<thead><tr><th>Dia</th><th>Conversas</th><th>Chamadas de post</th><th>Custo</th></tr></thead><tbody>${r.porDia
-        .map((d) => `<tr><td>${esc(d.dia.split('-').reverse().slice(0, 2).join('/'))}</td><td>${inteiro(d.conversas)}</td><td>${inteiro(d.chamadasPost)}</td><td>${brl(d.reais)}</td></tr>`)
-        .join('')}</tbody>`
-    : '<tbody><tr><td class="mudo">Sem dados neste mês.</td></tr></tbody>';
+  estado.custosPorDia = r.porDia;
+  if (outraTela || estado.custosMes !== r.mes) estado.mesInteiro = false;
+  estado.custosMes = r.mes;
+  desenharPorDia();
   // Veio de um cartão lá embaixo: a sobra da empresa tem que aparecer sem rolar.
   if (outraTela) $('#aba-custos').scrollTop = 0;
 }
+
+// Os 7 dias mais recentes; o resto do mês abre no botão.
+const DIAS_A_MOSTRA = 7;
+function desenharPorDia() {
+  const dias = estado.custosPorDia || [];
+  $('#por-dia').innerHTML = dias.length
+    ? `<thead><tr><th>Dia</th><th>Conversas</th><th>Chamadas de post</th><th>Custo</th></tr></thead><tbody>${(estado.mesInteiro ? dias : dias.slice(0, DIAS_A_MOSTRA))
+        .map((d) => `<tr><td>${esc(d.dia.split('-').reverse().slice(0, 2).join('/'))}</td><td>${inteiro(d.conversas)}</td><td>${inteiro(d.chamadasPost)}</td><td>${brl(d.reais)}</td></tr>`)
+        .join('')}</tbody>`
+    : '<tbody><tr><td class="mudo">Sem dados neste mês.</td></tr></tbody>';
+  const botao = $('#ver-mes');
+  botao.hidden = dias.length <= DIAS_A_MOSTRA;
+  botao.textContent = estado.mesInteiro ? 'Ver só os últimos 7 dias' : 'Ver o mês inteiro';
+  botao.setAttribute('aria-expanded', String(Boolean(estado.mesInteiro)));
+}
+$('#ver-mes').addEventListener('click', () => {
+  estado.mesInteiro = !estado.mesInteiro;
+  desenharPorDia();
+});
 
 const FONTE_DA_IA = { real: 'valor real da Anthropic', rateio: 'valor real, dividido pelo uso', estimado: 'estimado pelo painel' };
 
@@ -2400,7 +2445,7 @@ function desenharCustosPorEmpresa(r) {
         <span class="cartao-numeros">
           <span><b>${brl(e.assinatura)}</b><small>por mês</small></span>
           <span><b>${brl(e.ia)}</b><small>IA até agora (estimado)</small></span>
-          <span><b class="${e.sobra < 0 ? 'negativo' : ''}">${brl(e.sobra)}</b><small>${e.sobra == null ? 'sobra ao ativar' : sobraRotulo}</small></span>
+          <span><b class="${e.sobra < 0 ? 'negativo' : ''}">${brl(e.sobra)}</b><small>${e.sobra != null ? sobraRotulo : e.status === 'arquivada' ? 'fora da sobra' : 'sobra ao ativar'}</small></span>
         </span>
       </${tag}>`;
     })
@@ -2675,7 +2720,7 @@ function desenharEmpresas() {
         }
         <span class="cartao-numeros">
           <span><b>${brl(e.mensalidade)}</b><small>por mês</small></span>
-          <span><b class="${e.mes && e.mes.sobra < 0 ? 'negativo' : ''}">${e.mes ? brl(e.mes.sobra) : '—'}</b><small>${e.status === 'implantacao' ? 'sobra ao ativar' : 'sobra no mês'}</small></span>
+          <span><b class="${e.mes && e.mes.sobra < 0 ? 'negativo' : ''}">${e.mes ? brl(e.mes.sobra) : '—'}</b><small>${{ implantacao: 'sobra ao ativar', arquivada: 'fora da sobra' }[e.status] || 'sobra no mês'}</small></span>
           <span><b>${e.agentes.length}</b><small>${e.agentes.length === 1 ? 'agente' : 'agentes'}</small></span>
           <span><b>${e.acessos}</b><small>${e.acessos === 1 ? 'acesso' : 'acessos'}</small></span>
         </span>
@@ -2973,7 +3018,7 @@ $('#form-empresa').addEventListener('submit', async (ev) => {
   }
   if (e) {
     corpo.status = $('#empresa-situacao').value;
-    const avisos = { pausada: `Pausar ${e.nome}? O agente para de responder os clientes até você ativar de novo.`, arquivada: `Arquivar ${e.nome}? O agente para de responder e ninguém da empresa entra mais no painel. Os dados e as conversas ficam guardados.` };
+    const avisos = { pausada: `Pausar ${e.nome}? O agente para de responder os clientes até você ativar de novo.`, arquivada: `Arquivar ${e.nome}? O agente para de responder e ninguém da empresa entra mais no painel. A mensalidade sai da sobra a partir deste mês. Os dados e as conversas ficam guardados.` };
     if (corpo.status !== e.status && avisos[corpo.status] && !confirm(avisos[corpo.status])) return;
   }
   await comBotao($('#empresa-salvar'), async () => {

@@ -10,10 +10,10 @@
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="preload" href="fontes/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=202612231430">
-  <script src="config.js?v=202612231430"></script>
-  <script src="demo.js?v=202612231430"></script>
-  <script src="app.js?v=202612231430" type="module"></script>
+  <link rel="stylesheet" href="app.css?v=202612231600">
+  <script src="config.js?v=202612231600"></script>
+  <script src="demo.js?v=202612231600"></script>
+  <script src="app.js?v=202612231600" type="module"></script>
 </head>
 <body>
   <svg width="0" height="0" class="sprites" aria-hidden="true">
@@ -315,7 +315,7 @@
       </section>
       <div class="custos-grade custos-tabelas">
         <section class="bloco"><div class="bloco-topo"><h2>Por modelo</h2></div><div class="tabela-rolagem" role="region" aria-label="Custos por modelo" tabindex="0"><table id="por-modelo"></table></div></section>
-        <section class="bloco"><div class="bloco-topo"><h2>Por dia</h2></div><div class="tabela-rolagem" role="region" aria-label="Custos por dia" tabindex="0"><table id="por-dia"></table></div></section>
+        <section class="bloco"><div class="bloco-topo"><h2>Por dia</h2></div><div class="tabela-rolagem" role="region" aria-label="Custos por dia" tabindex="0"><table id="por-dia"></table></div><button type="button" class="botao botao-pequeno ver-mes" id="ver-mes" aria-controls="por-dia" hidden>Ver o mês inteiro</button></section>
       </div>
       <p class="cotacao" id="cotacao"></p>
     </section>
@@ -513,51 +513,56 @@
   <dialog id="menu-mais" class="menu-mais" aria-label="Mais seções"><nav class="menu-mais-itens" id="menu-mais-itens" aria-label="Mais seções"></nav></dialog>
 
   <dialog id="dialogo-conta" class="dialogo" aria-labelledby="conta-titulo">
-    <div class="dialogo-corpo">
-      <header class="dialogo-topo">
-        <h2 id="conta-titulo">Sua conta</h2>
-        <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
-      </header>
-      <p id="conta-quem"></p>
-      <p class="pequeno mudo" id="conta-nodus" hidden>Painel feito pela Nodus.</p>
-      <button type="button" class="botao botao-pequeno" id="ir-acessos" hidden>Acessos da equipe Nodus</button>
-      <h3 class="subtitulo">Avisos neste navegador</h3>
+    <header class="conta-topo">
+      <h2 id="conta-titulo">Sua conta</h2>
+      <button type="button" class="botao botao-pequeno botao-fantasma" data-fechar>Fechar</button>
+      <p class="pequeno mudo" id="conta-email"></p>
+      <button type="button" class="botao botao-pequeno" id="sair">Sair do painel</button>
+    </header>
+    <!-- Lugar de "Aparência" (Escuro e Claro), que entra com o modo claro. -->
+    <section class="conta-parte" id="conta-aparencia" hidden></section>
+    <section class="conta-parte" aria-labelledby="titulo-avisos">
+      <h3 class="conta-rotulo" id="titulo-avisos">Avisos neste navegador</h3>
       <label class="marcar"><input type="checkbox" id="avisos-ligados"> Som e notificação quando um lead fica quente, quando um cliente é passado para a equipe ou chega chamado urgente</label>
       <p class="pequeno mudo" id="avisos-estado"></p>
       <div class="avisos-acoes">
         <button type="button" class="botao botao-pequeno" id="avisos-permitir" hidden>Permitir notificações</button>
         <button type="button" class="botao botao-pequeno botao-fantasma" id="avisos-testar">Testar aviso</button>
       </div>
-      <h3 class="subtitulo so-computador">Atalhos de teclado</h3>
-      <ul class="atalhos pequeno mudo so-computador">
+    </section>
+    <button type="button" class="conta-linha-botao" id="ir-acessos" hidden>Acessos da equipe</button>
+    <details class="conta-dobra" name="conta">
+      <summary>Trocar senha</summary>
+      <form class="conta-dobra-corpo" id="form-senha">
+        <label for="senha-atual" class="pequeno mudo">Senha atual</label>
+        <input id="senha-atual" type="password" class="campo" autocomplete="current-password" required>
+        <label for="senha-nova" class="pequeno mudo">Nova senha (mínimo 10 caracteres)</label>
+        <input id="senha-nova" type="password" class="campo" autocomplete="new-password" minlength="10" required>
+        <p class="erro" id="senha-erro" role="alert"></p>
+        <button type="submit" class="botao botao-principal">Trocar senha</button>
+      </form>
+    </details>
+    <details class="conta-dobra so-computador" name="conta">
+      <summary>Atalhos de teclado</summary>
+      <ul class="conta-dobra-corpo atalhos pequeno mudo">
         <li><kbd>/</kbd> no campo de resposta: respostas rápidas</li>
         <li><kbd>Enter</kbd> envia, <kbd>Shift</kbd> + <kbd>Enter</kbd> quebra a linha</li>
         <li><kbd>Ctrl</kbd> + <kbd>K</kbd>: buscar conversa</li>
         <li><kbd>Alt</kbd> + <kbd>↓</kbd> / <kbd>↑</kbd>: próxima ou anterior conversa</li>
         <li><kbd>Esc</kbd>: fecha o painel do cliente ou a lista de respostas</li>
       </ul>
-      <section id="conta-anthropic" class="conta-anthropic" aria-labelledby="titulo-anthropic" hidden>
-        <h3 class="subtitulo" id="titulo-anthropic">Custo real da Anthropic</h3>
+    </details>
+    <details class="conta-dobra" name="conta" id="conta-anthropic" hidden>
+      <summary>Custo real da Anthropic</summary>
+      <div class="conta-dobra-corpo">
         <p class="pequeno mudo" id="anthropic-estado"></p>
-        <form class="ligar-linha" id="form-anthropic">
+        <form class="ligar-linha" id="form-anthropic" hidden>
           <input type="password" class="campo" id="chave-anthropic" autocomplete="off" spellcheck="false" placeholder="sk-ant-admin..." aria-label="Admin key da Anthropic" required>
           <button type="submit" class="botao">Ligar</button>
         </form>
         <p class="erro" id="anthropic-erro" role="alert"></p>
-      </section>
-    </div>
-    <form class="dialogo-corpo form-senha" id="form-senha">
-      <h3 class="subtitulo">Trocar senha</h3>
-      <label for="senha-atual" class="pequeno mudo">Senha atual</label>
-      <input id="senha-atual" type="password" class="campo" autocomplete="current-password" required>
-      <label for="senha-nova" class="pequeno mudo">Nova senha (mínimo 10 caracteres)</label>
-      <input id="senha-nova" type="password" class="campo" autocomplete="new-password" minlength="10" required>
-      <p class="erro" id="senha-erro" role="alert"></p>
-      <footer class="dialogo-acoes">
-        <button type="button" class="botao botao-fantasma" id="sair">Sair do painel</button>
-        <button type="submit" class="botao botao-principal">Trocar senha</button>
-      </footer>
-    </form>
+      </div>
+    </details>
   </dialog>
 
   <div class="aviso" id="aviso" role="status" aria-live="polite"></div>
