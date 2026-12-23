@@ -22,9 +22,9 @@ O painel é de trabalho (registro "Operate"). Quem usa:
 | Papel | Token | Uso |
 |---|---|---|
 | Fundo da página | `--tinta` `#0b0e14` | fundo |
-| Superfície | `--painel` `#131823` | cartões, blocos, lado |
-| Superfície 2 | `--painel2` `#1a2130` | campos, itens dentro de cartão, hover |
-| Superfície 3 | `--painel3` `#222b3d` | selo sem logo, chip neutro |
+| Superfície | `--painel` `#151b28` | cartões, blocos, lado |
+| Superfície 2 | `--painel2` `#1f283a` | campos, itens dentro de cartão, hover |
+| Superfície 3 | `--painel3` `#2b3750` | selo sem logo, chip neutro |
 | Texto | `--texto` `#eceff5` | texto principal |
 | Texto apagado | `--mudo` `#98a2b5` | meta, legendas (5,5 a 6,9:1) |
 | Divisória | `--linha`, `--linha-forte` | só separação; nunca contorno de campo |
@@ -35,11 +35,13 @@ Cores de significado, só para estado:
 - `--quente`: lead quente;
 - `--frio`: lead frio;
 - `--ok`: ativa / pronto;
-- `--alerta`: espera / falta;
+- `--alerta`: pede ação (alguém está esperando);
 - `--erro`: erro;
-- `--violeta`: ação da equipe.
+- `--violeta`: gente da equipe (com quem está, notas, balão).
 
 **Regra:** nenhuma cor de significado vira categoria ou decoração. O segmento de uma empresa é escrito no chip, sem cor própria. Uso permitido: a faixa laranja de 3px no item de lista de um lead quente. Ela é estado (não enfeite) e repete a etiqueta "Quente".
+
+**Um lugar só:** toda cor fica em `:root`, no começo do `app.css`. As "de cada lugar" (balões, selo da IA, letra sobre cor cheia, sombras, logo) nascem das principais com `color-mix` ou `var`, então um tema novo troca as principais e quase tudo acompanha. O teste `cores.test.js` falha se aparecer cor fixa fora dali.
 
 ## Tipo
 
