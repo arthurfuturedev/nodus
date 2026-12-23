@@ -56,6 +56,8 @@ a { color: var(--sinal-texto); }
   font-weight: 500; font-size: 14px; cursor: pointer; white-space: nowrap;
 }
 .botao:hover { background: var(--painel3); }
+a.botao { text-decoration: none; }
+a.botao:not(.botao-fantasma, .botao-principal) { color: var(--texto); }
 .botao:disabled { opacity: 0.5; cursor: progress; }
 .botao-principal { background: var(--sinal); color: var(--sinal-tinta); border-color: transparent; font-weight: 600; }
 .botao-principal:hover { background: color-mix(in srgb, var(--sinal) 82%, white); }
@@ -158,14 +160,13 @@ textarea.campo { resize: vertical; line-height: 1.5; }
   display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap;
   padding: 18px 28px 14px; border-bottom: 1px solid var(--linha);
 }
-.conversa-quem { display: grid; gap: 4px; min-width: 0; }
 /* Nome do contato é conteúdo, não marca: a fonte do texto, com peso. */
 .contato { font: 600 22px/1.2 var(--sans); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .contato-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0; color: var(--mudo); font-size: 13px; }
 .contato-meta .temp { margin-left: 0; }
-.conversa-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.quem-estado { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font-size: 14px; color: var(--violeta); }
+.quem-estado { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--violeta); }
 .quem-estado[data-ativo='true'] { color: var(--sinal-texto); }
+.quem-estado[data-aguardando] { color: var(--mudo); }
 .quem-estado svg { width: 16px; height: 16px; }
 .quem-estado[data-ativo='true'] .onda1 { animation: onda 2.4s var(--ease-out) infinite; }
 .quem-estado[data-ativo='true'] .onda2 { animation: onda 2.4s var(--ease-out) 0.3s infinite; }
@@ -209,7 +210,8 @@ textarea.campo { resize: vertical; line-height: 1.5; }
 .compor textarea { min-height: 46px; max-height: 200px; resize: none; }
 .compor .botao { min-height: 46px; padding: 0 20px; }
 .compor-dica { grid-column: 1 / -1; font-size: 12px; color: var(--mudo); }
-.compor-bloqueado { padding: 16px 28px 22px; border-top: 1px solid var(--linha); color: var(--alerta); font-size: 14px; }
+.compor-bloqueado { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 28px 18px; border-top: 1px solid var(--linha); color: var(--mudo); font-size: 14px; }
+.compor-bloqueado p { flex: 1 1 260px; max-width: 70ch; }
 
 /* ---------- Abas largas (posts, custos) ---------- */
 .aba-larga { overflow-y: auto; height: 100%; padding: 26px 32px 48px; }
@@ -332,8 +334,9 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
   .aba-conversas { grid-template-columns: 1fr; }
   .aba-conversas[data-detalhe='nao'] .conversa { display: none; }
   .aba-conversas[data-detalhe='sim'] .lista { display: none; }
-  .voltar { display: inline-flex; margin-bottom: 10px; }
-  .conversa-topo, .mensagens, .compor { padding-left: 16px; padding-right: 16px; }
+  .voltar { display: inline-flex; }
+  .conversa-topo:not(.topo-cliente) .voltar { margin-bottom: 10px; }
+  .conversa-topo, .mensagens, .compor, .compor-bloqueado { padding-left: 16px; padding-right: 16px; }
   .aba-larga { padding: 20px 16px 40px; }
   .campo-curto { min-width: 0; flex: 1; }
   .posts-grade, .custos-grade { grid-template-columns: 1fr; }
@@ -413,7 +416,6 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .ligar p { margin: 0 0 8px; }
 .ligar-linha { display: flex; gap: 8px; }
 .ligar-linha .campo { flex: 1; min-width: 0; }
-.compor-info { color: var(--mudo); }
 .custos-clientes { margin-top: 16px; }
 .real-badge { font-size: 12px; color: var(--ok); }
 
@@ -456,22 +458,22 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .lado-salvar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .lado-origem { font-size: 12px; color: var(--mudo); }
 .alternar-lado { white-space: nowrap; }
-.alternar-lado b { margin-left: 6px; color: var(--alerta); }
+.alternar-lado b { color: var(--violeta); }
 
-/* Notas internas: amarelas, só a equipe vê */
+/* Notas internas: da equipe, por isso no violeta dela. O âmbar fica para o que pede ação. */
 .notas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.nota { padding: 9px 11px; border-radius: 8px; background: rgba(242, 182, 90, 0.1); border: 1px solid rgba(242, 182, 90, 0.32); display: grid; gap: 4px; }
+.nota { padding: 9px 11px; border-radius: 8px; background: color-mix(in srgb, var(--violeta) 10%, transparent); border: 1px solid color-mix(in srgb, var(--violeta) 32%, transparent); display: grid; gap: 4px; }
 .nota-texto { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
-.nota-rodape { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--alerta); }
+.nota-rodape { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--violeta); }
 .nota-apagar { border: 0; background: none; color: var(--mudo); font-size: 12px; cursor: pointer; padding: 0; }
 .nota-apagar:hover { color: var(--erro); }
 .form-nota { display: grid; gap: 8px; }
-.form-nota textarea { background: rgba(242, 182, 90, 0.06); border-color: rgba(242, 182, 90, 0.3); }
+.form-nota textarea { background: color-mix(in srgb, var(--violeta) 6%, transparent); }
 .notas-vazio { font-size: 13px; color: var(--mudo); }
 
 /* Presença: quem mais está na conversa */
 .presenca { padding: 8px 28px 0; font-size: 13px; color: var(--violeta); }
-.presenca.digitando { color: var(--alerta); }
+.presenca.digitando { font-weight: 600; }
 .presenca[hidden] { display: none; }
 .item-quem { color: var(--violeta); margin-left: 8px; }
 .conversa-topo .presenca-topo { font-size: 12px; color: var(--violeta); margin-top: 6px; }
@@ -737,7 +739,6 @@ a.trilho-empresa-link:hover { background: var(--painel); }
 @media (max-width: 860px) {
   /* No celular a barra de baixo não tem lugar para o selo: quem está dentro de uma empresa volta por "Empresas". */
   .trilho-empresa { display: none; }
-  .conversa-acoes { width: 100%; }
   /* Embaixo ficam a barra e a caixa de resposta: o aviso desce do topo para não cobrir nenhuma das duas. */
   .aviso { top: calc(12px + env(safe-area-inset-top)); bottom: auto; left: 16px; right: 16px; max-width: none; transform: translateY(-20px); }
   .aviso.visivel { transform: translateY(0); }
@@ -766,7 +767,7 @@ a.trilho-empresa-link:hover { background: var(--painel); }
 ::placeholder { color: #98a2b5; opacity: 1; }
 
 /* ---------- Celular: menu "Mais" do dono e o que só serve no computador ---------- */
-.trilho-mais { display: none; }
+.trilho-mais, .so-celular { display: none; }
 .menu-mais { width: 100%; max-width: none; margin: auto 0 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--linha-forte); border-radius: 12px 12px 0 0; background: var(--painel); color: var(--texto); }
 .menu-mais::backdrop { background: rgba(5, 7, 12, 0.7); }
 .menu-mais-itens { display: grid; gap: 4px; }
@@ -774,6 +775,7 @@ a.trilho-empresa-link:hover { background: var(--painel); }
 .menu-mais-item:hover, .menu-mais-item[aria-current='page'] { background: var(--painel2); }
 @media (max-width: 860px) {
   .so-computador { display: none; }
+  .so-celular { display: inline-block; }
   .trilho.com-mais [data-no-mais] { display: none; }
   .trilho.com-mais .trilho-mais { display: grid; }
 }
@@ -788,3 +790,44 @@ a.trilho-empresa-link:hover { background: var(--painel); }
 
 /* O valor da conta nunca quebra em duas linhas; quem quebra é o rótulo. */
 .conta-linha dd { white-space: nowrap; }
+
+/* ---------- Cabeçalho da conversa: até 3 linhas quando é estreita, 2 quando sobra largura ---------- */
+#conversa { container-type: inline-size; }
+.topo-cliente { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'nome dados' 'meta meta' 'estado trocar'; gap: 6px 12px; }
+.topo-nome { grid-area: nome; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.topo-nome .contato { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topo-nome .temp { flex: none; margin-left: 0; }
+.topo-cliente .contato-meta { grid-area: meta; }
+.topo-cliente .quem-estado { grid-area: estado; }
+.topo-cliente #trocar-quem { grid-area: trocar; justify-self: end; gap: 4px; }
+.topo-cliente .alternar-lado { grid-area: dados; justify-self: end; }
+.alternar-lado svg, .botao-icone svg { width: 22px; height: 22px; }
+@container (min-width: 860px) {
+  .topo-cliente { grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: 'nome estado trocar dados' 'meta meta meta meta'; }
+}
+@media (max-width: 860px) {
+  .topo-cliente { gap: 4px 10px; padding-top: 8px; padding-bottom: 10px; }
+  .topo-nome .contato { font-size: 18px; }
+  .botao-icone { flex: none; width: 40px; min-height: 40px; margin-left: -10px; padding: 0; }
+  .topo-cliente .alternar-lado { min-width: 40px; min-height: 40px; margin-right: -8px; padding: 0 8px; }
+  .topo-cliente .contato-meta { flex-wrap: nowrap; gap: 14px; }
+  .topo-cliente .contato-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topo-cliente .contato-meta .prazo { flex: 0 1 auto; }
+  .topo-cliente .contato-meta .meta-pagina { flex: 0 100 auto; }
+  .topo-cliente .quem-estado { min-width: 0; font-size: 13px; }
+  .topo-cliente #trocar-quem { min-height: 36px; padding: 0 14px; }
+}
+
+/* ---------- Acessos em janela estreita ou no celular: um cartão por pessoa, sem rolar para o lado ---------- */
+@media (max-width: 1180px) {
+  .tabela-acessos { display: block; }
+  .tabela-acessos tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+  .tabela-acessos thead { display: none; }
+  .tabela-acessos tr { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--painel2); }
+  .tabela-acessos td, .tabela-acessos td:last-child { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .tabela-acessos td[data-rotulo]::before { content: attr(data-rotulo); color: var(--mudo); }
+  .tabela-acessos td.acesso-nome { display: block; font-size: 16px; font-weight: 600; }
+  .tabela-acessos td.acesso-acoes { display: block; margin-top: 4px; }
+  .tabela-acessos .acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tabela-acessos .acoes .botao { min-height: 40px; border-color: var(--linha-forte); background: var(--painel3); color: var(--texto); }
+}

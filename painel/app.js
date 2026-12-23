@@ -86,16 +86,18 @@ const fichaDesatualizada = (c) => Boolean(!c.lead_manual && c.lead_em && c.ultim
 const diaMes = (ms) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 // Quem está atendendo de verdade, e até quando. A pausa conta da última resposta da equipe, ou da passagem.
 // agente_ativo com humano_em: passagem gravada antes da pausa única, quando o fluxo do n8n calava o agente por 24 h sozinho.
-function atendimento(c, pausaHoras) {
+function atendimento(c, pausaHoras, humanAgentAprovado) {
   const HORA = 3600e3;
   const ate = c.agente_ativo ? c.humano_em && c.humano_em + 24 * HORA : pausaHoras > 0 && c.pausado_em ? c.pausado_em + pausaHoras * HORA : null;
   if (ate && ate > Date.now()) return { equipe: true, ate, texto: `${c.agente_nome} em pausa até ${dataHora(ate)}`, dica: `A conversa está com a equipe. Depois disso, ${c.agente_nome} volta a responder sozinho. Não é o prazo do Messenger.` };
+  // Prazo vencido e ninguém em pausa: nem o agente nem a equipe conseguem escrever até o cliente voltar.
+  if (c.agente_ativo && !podeResponder(c, humanAgentAprovado)) return { equipe: false, aguardando: true, texto: 'Aguardando o cliente escrever', dica: `${c.agente_nome} volta a responder quando o cliente escrever.` };
   if (c.agente_ativo) return { equipe: false, texto: `${c.agente_nome} está respondendo`, dica: '' };
   return ate
     ? { equipe: true, texto: `${c.agente_nome} volta na próxima mensagem`, dica: `A pausa venceu em ${dataHora(ate)}. ${c.agente_nome} responde quando o cliente escrever.` }
     : { equipe: true, texto: `${c.agente_nome} em pausa`, dica: 'A conversa está com a equipe até alguém devolver.' };
 }
-const htmlEstado = (quem) => `<span class="quem-estado" data-ativo="${!quem.equipe}"${quem.dica ? ` title="${esc(quem.dica)}"` : ''}>${quem.equipe ? '' : '<svg aria-hidden="true"><use href="#i-ondas"/></svg>'}${esc(quem.texto)}</span>`;
+const htmlEstado = (quem) => `<span class="quem-estado" data-ativo="${!quem.equipe && !quem.aguardando}"${quem.aguardando ? ' data-aguardando="true"' : ''}${quem.dica ? ` title="${esc(quem.dica)}"` : ''}>${quem.equipe || quem.aguardando ? '' : '<svg aria-hidden="true"><use href="#i-ondas"/></svg>'}${esc(quem.texto)}</span>`;
 const nomeDe = (c) => c.contato_nome || (c.canal === 'whatsapp' ? `+${c.contato_id}` : `Contato final ${String(c.contato_id).slice(-4)}`);
 
 // Dentro de uma empresa, a equipe Nodus manda x-empresa: o servidor devolve só o que é dela.
@@ -864,7 +866,7 @@ async function carregarConversas({ silencioso = false } = {}) {
 const precisaHumano = (c) => c.precisa_humano ?? !c.agente_ativo;
 
 function tagDaFila(c) {
-  if (c.humano_em) return '<span class="tag-fila tag-esperando tag-passado">Passado para a equipe</span>';
+  if (c.humano_em) return '<span class="tag-fila tag-humano">Passado para a equipe</span>';
   if (c.esperando) return '<span class="tag-fila tag-esperando">Esperando resposta</span>';
   return '';
 }
@@ -916,7 +918,7 @@ function desenharLista() {
       .map((c) => {
         const onde = [variosAgentes ? c.agente_nome : '', c.pagina_nome].filter(Boolean).join(', ');
         const comIa = c.agente_ativo && !precisaHumano(c);
-        const dica = comIa ? `${c.agente_nome} respondendo` : c.humano_em ? `${c.agente_nome} passou para a equipe` : 'Equipe atendendo';
+        const dica = comIa ? (c.janela?.aberta === false ? 'Aguardando o cliente escrever' : `${c.agente_nome} respondendo`) : c.humano_em ? `${c.agente_nome} passou para a equipe` : 'Equipe atendendo';
         return `<li><button type="button" class="item-conversa${c.nao_lidas ? ' nao-lida' : ''}${quenteSemAtendimento(c) ? ' item-quente' : ''}" data-id="${c.id}" aria-current="${c.id === estado.atual}">
           ${mostrarEmpresa ? ident(c) : ''}
           <span class="item-nome"><span class="ponto ${comIa ? 'ponto-telles' : 'ponto-voce'}" title="${esc(dica)}"></span>${esc(nomeDe(c))}${tagTemp(c)}</span>
@@ -1036,6 +1038,14 @@ function etiquetaJanela(c, humanAgentAprovado) {
   return `<span class="prazo" data-vencido="true" title="${esc(`Venceu em ${dataHora(j.ate)}. A Meta só deixa responder de novo quando o cliente escrever.`)}">Prazo do ${canal} vencido</span>`;
 }
 
+// Endereço da caixa de entrada da Página na Meta. É só um link: não usa a API nem pede permissão ao app.
+// Quem abre precisa ter acesso à Página. Se a Meta não reconhecer o contato, abre a lista de conversas da Página.
+function linkDaMeta(c) {
+  if (estado.demo || c.canal !== 'messenger') return '';
+  const pagina = encodeURIComponent(c.pagina_id);
+  return `https://business.facebook.com/latest/inbox/all?asset_id=${pagina}&mailbox_id=${pagina}&selected_item_id=${encodeURIComponent(c.contato_id)}&thread_type=FB_MESSAGE`;
+}
+
 function canalTemToken(agente_id, canal_id) {
   const canal = agente(agente_id)?.canais.find((x) => x.id === canal_id);
   return canal ? canal.temToken !== false : true;
@@ -1070,7 +1080,7 @@ function htmlCards(cards) {
 
 const TEXTO_DO_MARCO = {
   passou: () => 'Passada para a equipe',
-  assumiu: (m) => `${m.quem} assumiu`,
+  assumiu: (m) => `${primeiroNome(m.quem)} assumiu`,
   devolveu: () => 'Devolvida para a IA',
   voltou: () => 'Voltou para a IA',
 };
@@ -1101,14 +1111,14 @@ function htmlMensagens(mensagens, nomeAgente, marcos = []) {
         diaAnterior = dia;
         autorAnterior = '';
       }
-      const quem = m.autor === 'agente' ? nomeAgente : m.autor === 'equipe' ? m.usuario_nome || 'Equipe' : '';
+      const quem = m.autor === 'agente' ? nomeAgente : m.autor === 'equipe' ? primeiroNome(m.usuario_nome) || 'Equipe' : '';
       const chave = `${m.autor}:${quem}`;
       const mostrarAutor = m.autor !== 'cliente' && chave !== autorAnterior;
       autorAnterior = chave;
       const classe = m.autor === 'agente' ? 'msg-telles' : m.autor === 'equipe' ? 'msg-voce' : 'msg-cliente';
       const cards = m.anexos?.cards || [];
       partes += `<li class="msg ${classe}${m.erro ? ' msg-erro' : ''}">
-        ${mostrarAutor ? `<span class="msg-autor">${esc(quem)}</span>` : ''}
+        ${mostrarAutor ? `<span class="msg-autor"${m.usuario_nome ? ` title="${esc(m.usuario_nome)}"` : ''}>${esc(quem)}</span>` : ''}
         ${cards.length ? htmlCards(cards) : `<div class="msg-balao">${esc(m.texto)}</div>`}
         <span class="msg-hora">${esc(hhmm(m.criado_em))}${m.erro ? ` (não enviada: ${esc(m.erro)})` : ''}</span>
       </li>`;
@@ -1126,7 +1136,7 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
   const topoAntes = lista?.scrollTop || 0;
   const nNotas = estado.detalhe.notas?.length || 0;
   const nomeAgente = c.agente_nome;
-  const quem = atendimento(c, pausaHoras);
+  const quem = atendimento(c, pausaHoras, humanAgentAprovado);
 
   const ligada = canalTemToken(c.agente_id, c.pagina_id);
   // O que acontece ao trocar quem responde: vai no title do botão, não como parágrafo fixo na tela.
@@ -1136,41 +1146,44 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
       ? `${nomeAgente} volta a responder. Ele também volta sozinho se o cliente escrever depois de ${pausaHoras} h sem resposta da equipe.`
       : `${nomeAgente} volta a responder nesta conversa.`;
 
+  const naMeta = linkDaMeta(c) ? `<a class="botao botao-pequeno" href="${esc(linkDaMeta(c))}" target="_blank" rel="noopener noreferrer">Abrir na caixa de entrada da Meta</a>` : '';
   const compor = !ligada
-    ? `<p class="compor-bloqueado compor-info">Esta Página ainda não responde pelo painel. Responda pela caixa de entrada da Meta${
+    ? `<div class="compor-bloqueado"><p>Esta Página ainda não responde pelo painel. Responda pela caixa de entrada da Meta${
         dono() ? ' ou <a href="#cadastro">ligue a Página no Cadastro</a>.' : '. A Nodus liga a Página para você responder por aqui.'
-      }</p>`
+      }</p>${naMeta}</div>`
     : podeResponder(c, humanAgentAprovado)
     ? `<form class="compor" id="compor">
         <ul class="rapidas" id="rapidas" role="listbox" aria-label="Respostas rápidas" hidden></ul>
         <textarea id="compor-texto" class="campo" rows="1" placeholder="Escreva sua resposta ou / para as respostas rápidas" aria-label="Sua resposta" aria-controls="rapidas" aria-autocomplete="list" maxlength="2000"></textarea>
         <button type="submit" class="botao botao-principal">Enviar</button>
       </form>`
-    : `<p class="compor-bloqueado">${
+    : `<div class="compor-bloqueado"><p>${
         c.janela.ate
           ? 'Passaram 24 horas da última mensagem do cliente: a Meta só deixa responder pelo aplicativo dela, ou quando o cliente escrever de novo.'
           : 'O cliente ainda não mandou mensagem.'
-      }</p>`;
+      }</p>${c.janela.ate ? naMeta : ''}</div>`;
 
   const telefone = c.telefone || '';
   area.innerHTML = `
-    <header class="conversa-topo">
-      <div class="conversa-quem">
-        <a class="botao botao-fantasma botao-pequeno voltar" href="#conversas">Voltar</a>
-        <h2 class="contato">${esc(nomeDe(c))}</h2>
-        <p class="contato-meta">
-          ${telefone ? `<span>${esc(telefone)}</span>` : ''}
-          <span>${esc(c.pagina_nome)}${c.canal === 'whatsapp' && !/whatsapp/i.test(c.pagina_nome) ? ' (WhatsApp)' : ''}</span>
-          ${estado.agentes.length > 1 ? `<span>${esc(nomeAgente)}</span>` : ''}
-          ${etiquetaJanela(c, humanAgentAprovado)}
-          ${tagTemp(c)}
-        </p>
+    <header class="conversa-topo topo-cliente">
+      <div class="topo-nome">
+        <a class="botao botao-fantasma botao-icone voltar" href="#conversas" aria-label="Voltar para a lista"><svg aria-hidden="true"><use href="#i-voltar"/></svg></a>
+        <h2 class="contato" title="${esc(nomeDe(c))}">${esc(nomeDe(c))}</h2>
+        ${tagTemp(c)}
       </div>
-      <div class="conversa-acoes">
-        ${htmlEstado(quem)}
-        <button type="button" class="botao botao-pequeno${c.agente_ativo ? ' botao-assumir' : ' botao-devolver'}" id="trocar-quem" data-ativo="${!c.agente_ativo}" title="${esc(nota)}">${c.agente_ativo ? 'Assumir conversa' : `Devolver ao ${esc(nomeAgente)}`}</button>
-        <button type="button" class="botao botao-pequeno botao-fantasma alternar-lado" id="alternar-lado" aria-controls="lado" aria-expanded="${estado.ladoAberto}">Dados do cliente${nNotas ? ` <b>${nNotas}</b>` : ''}</button>
-      </div>
+      <p class="contato-meta">
+        ${telefone ? `<span class="so-computador">${esc(telefone)}</span>` : ''}
+        <span class="meta-pagina">${esc(c.pagina_nome)}${c.canal === 'whatsapp' && !/whatsapp/i.test(c.pagina_nome) ? ' (WhatsApp)' : ''}</span>
+        ${estado.agentes.length > 1 ? `<span class="so-computador">${esc(nomeAgente)}</span>` : ''}
+        ${etiquetaJanela(c, humanAgentAprovado)}
+      </p>
+      ${htmlEstado(quem)}
+      ${
+        quem.aguardando
+          ? ''
+          : `<button type="button" class="botao botao-pequeno${c.agente_ativo ? ' botao-assumir' : ' botao-devolver'}" id="trocar-quem" data-ativo="${!c.agente_ativo}" title="${esc(nota)}" aria-label="${c.agente_ativo ? 'Assumir conversa' : `Devolver ao ${esc(nomeAgente)}`}">${c.agente_ativo ? 'Assumir<span class="so-computador"> conversa</span>' : `Devolver<span class="so-computador"> ao ${esc(nomeAgente)}</span>`}</button>`
+      }
+      <button type="button" class="botao botao-pequeno botao-fantasma alternar-lado" id="alternar-lado" aria-controls="lado" aria-expanded="${estado.ladoAberto}" aria-label="Dados do cliente${nNotas ? `, ${nNotas} ${nNotas === 1 ? 'nota' : 'notas'}` : ''}" title="Dados do cliente"><svg class="so-celular" aria-hidden="true"><use href="#i-cliente"/></svg><span class="so-computador">Dados do cliente</span>${nNotas ? ` <b>${nNotas}</b>` : ''}</button>
     </header>
     <ol class="mensagens">${htmlLista(estado.detalhe)}</ol>
     <p class="presenca" id="presenca" role="status" hidden></p>
@@ -1236,7 +1249,7 @@ setInterval(() => {
     c.janela.aberta = false;
     return desenharConversa({ mesma: true, manterRolagem: true });
   }
-  for (const [seletor, html] of [['#conversa .prazo', etiquetaJanela(c, d.humanAgentAprovado)], ['#conversa .quem-estado', htmlEstado(atendimento(c, d.pausaHoras))]]) {
+  for (const [seletor, html] of [['#conversa .prazo', etiquetaJanela(c, d.humanAgentAprovado)], ['#conversa .quem-estado', htmlEstado(atendimento(c, d.pausaHoras, d.humanAgentAprovado))]]) {
     const molde = document.createElement('template');
     molde.innerHTML = html;
     const el = $(seletor);
@@ -1384,7 +1397,8 @@ function desenharPresenca() {
 }
 
 // ---------- Painel lateral: dados do cliente e notas internas ----------
-function rotuloSituacao(c) {
+function rotuloSituacao(c, quem) {
+  if (quem.aguardando) return quem.texto;
   if (c.humano_em) return `${c.agente_nome} passou para a equipe em ${dataHora(c.humano_em)}`;
   if (!c.agente_ativo) return 'Equipe atendendo';
   return `${c.agente_nome} atendendo`;
@@ -1412,9 +1426,9 @@ function desenharLado() {
     return;
   }
   const c = d.conversa;
-  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.humano_em, c.pausado_em, c.janela.ate, d.notas, c.lead_temperatura, c.lead_manual, c.lead_motivo, c.lead_orcamento, c.lead_interesse, c.lead_em, fichaDesatualizada(c)]);
+  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.humano_em, c.pausado_em, c.janela.ate, atendimento(c, d.pausaHoras, d.humanAgentAprovado).texto, d.notas, c.lead_temperatura, c.lead_manual, c.lead_motivo, c.lead_orcamento, c.lead_interesse, c.lead_em, fichaDesatualizada(c)]);
   if (lado.dataset.chave === chave && !lado.hidden) return;
-  const pausa = atendimento(c, d.pausaHoras);
+  const pausa = atendimento(c, d.pausaHoras, d.humanAgentAprovado);
   const mesma = lado.dataset.conversa === String(c.id);
   const guardado = mesma
     ? { nome: $('#lado-nome')?.value, telefone: $('#lado-telefone')?.value, resumo: $('#lado-resumo')?.value, nota: $('#nota-texto')?.value, foco: lado.contains(document.activeElement) ? document.activeElement.id : '' }
@@ -1471,7 +1485,7 @@ function desenharLado() {
     <section class="lado-bloco" aria-label="Atendimento">
       <h3>Atendimento</h3>
       <dl class="lado-fato">
-        <dt>Situação</dt><dd>${esc(rotuloSituacao(c))}</dd>
+        <dt>Situação</dt><dd>${esc(rotuloSituacao(c, pausa))}</dd>
         ${pausa.ate ? `<dt>Pausa de ${esc(c.agente_nome)}</dt><dd>Até ${esc(dataHora(pausa.ate))}</dd>` : ''}
         ${c.janela.ate ? `<dt>Prazo do ${c.canal === 'whatsapp' ? 'WhatsApp' : 'Messenger'}</dt><dd>${c.janela.ate > Date.now() ? 'Até' : 'Venceu em'} ${esc(dataHora(c.janela.ate))}</dd>` : ''}
         <dt>Canal</dt><dd>${esc(c.pagina_nome)} (${c.canal === 'whatsapp' ? 'WhatsApp' : 'Messenger'})</dd>
@@ -2376,11 +2390,11 @@ async function carregarAcessos() {
   $('#tabela-acessos').innerHTML = `<thead><tr><th>Nome</th><th>E-mail</th><th>Vê</th><th>Último acesso</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>${estado.usuarios
     .map(
       (u) => `<tr>
-        <td>${esc(u.nome)}${u.dono ? '<span class="selo selo-dono">Dono</span>' : ''}${u.id === estado.usuario.id ? ' <span class="mudo pequeno">(você)</span>' : ''}</td>
-        <td>${esc(u.email)}</td>
-        <td>${u.dono ? 'Tudo' : u.papel === 'nodus' ? 'Todos os agentes (custos, só os donos)' : esc(nomes(u.agentes))}</td>
-        <td>${u.ultimo_acesso ? esc(dataHora(u.ultimo_acesso)) : '<span class="mudo">Nunca entrou</span>'}</td>
-        <td>${
+        <td class="acesso-nome">${esc(u.nome)}${u.dono ? '<span class="selo selo-dono">Dono</span>' : ''}${u.id === estado.usuario.id ? ' <span class="mudo pequeno">(você)</span>' : ''}</td>
+        <td data-rotulo="E-mail">${esc(u.email)}</td>
+        <td data-rotulo="O que vê">${u.dono ? 'Tudo' : u.papel === 'nodus' ? 'Todos os agentes (custos, só os donos)' : esc(nomes(u.agentes))}</td>
+        <td data-rotulo="Último acesso">${u.ultimo_acesso ? esc(dataHora(u.ultimo_acesso)) : '<span class="mudo">Nunca entrou</span>'}</td>
+        <td class="acesso-acoes">${
           u.dono || (u.papel === 'nodus' && !estado.usuario.dono)
             ? '<span class="mudo pequeno">Protegida</span>'
             : `<span class="acoes">
