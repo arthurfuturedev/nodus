@@ -254,7 +254,10 @@ describe('rotas de empresas', () => {
     registro.aoMudar((lista) => meta.recarregar(lista));
     let avisar = () => {};
     const evento = criarRegistroDeEventos({ repo, avisar: (e, d) => avisar(e, d) });
-    app = criarApp({ config, repo, meta, registro, evento, fetchImpl: fetchFalso });
+    // Valor real da Anthropic ligado, como na produção: a conta por empresa precisa bater com ele.
+    const mes = new Date().toLocaleDateString('sv', { timeZone: 'America/Sao_Paulo' }).slice(0, 7);
+    const atualizacoes = { cambio: () => ({ dolar: 5.5, iof: 0.035, fonte: 'teste', em: 1 }), custoReal: () => ({ ligado: true, mes, usd: 7, ate: Date.now(), em: Date.now(), porWorkspace: {} }) };
+    app = criarApp({ config, repo, meta, registro, evento, atualizacoes, fetchImpl: fetchFalso });
     avisar = app.avisar;
     externo = http.createServer((req, res) => app.lidar(req, res));
     interno = http.createServer((req, res) => app.lidarInterno(req, res));
@@ -471,6 +474,11 @@ describe('rotas de empresas', () => {
     assert.equal(edna.assinatura, ficha.mensalidade, 'mensalidade da empresa = soma dos agentes dela');
     assert.deepEqual([...edna.agentes].sort(), ficha.agentes.map((a) => a.id).sort());
     for (const campo of ['ia', 'sobra', 'conversas', 'posts', 'status', 'tem_logo']) assert.ok(campo in edna, campo);
+    const cadastro = (await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'arthur' })).dados;
+    const tela = (await pedir(B, '/api/custos?empresa_id=edna-telles-imoveis', { quem: 'arthur' })).dados;
+    for (const [onde, sobra] of [['Visão geral', ficha.mes.sobra], ['Cadastro', cadastro.mes.sobra], ['cartão de Custos', edna.sobra]]) assert.ok(Math.abs(sobra - tela.assinatura.sobra) < 1e-6, `${onde}: ${sobra} e ${tela.assinatura.sobra}`);
+    assert.ok(Math.abs(ficha.mes.ia - tela.assinatura.ia) < 1e-6);
+    assert.equal(tela.ia.fonteDaProjecao, 'rateio', 'o teste passa pelo valor real ligado');
     const soma = todos.dados.porEmpresa.reduce((s, e) => s + e.assinatura, 0);
     assert.equal(soma, todos.dados.assinatura.valor, 'as empresas somam o total');
 

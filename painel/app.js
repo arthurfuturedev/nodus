@@ -2182,7 +2182,7 @@ async function carregarCustos(empresaId = '') {
         : r.realLigado
           ? r.realErro
             ? `Painel da Claude: ${esc(r.realErro)}`
-            : 'Valor real da Claude só para o total, ou por empresa que tiver workspace próprio na Anthropic'
+            : 'O valor cobrado pela Anthropic é um só: cada empresa entra com a parte dela, pelo uso'
           : estado.usuario.dono
             ? 'Valores estimados pelo painel. O valor real cobrado pela Anthropic ainda não está ligado.'
             : 'Valor real da Anthropic: um dono da Nodus liga no painel'
@@ -2223,7 +2223,7 @@ async function carregarCustos(empresaId = '') {
       <div class="conta-linha"><dt>${umAgente ? 'Assinatura' : 'Assinaturas'}</dt><dd>${brl(a.valor, 2)}</dd></div>
       <div class="conta-linha menos"><dt>Taxa do Mercado Pago</dt><dd>${brl(a.taxaCobranca, 2)}</dd></div>
       <div class="conta-linha menos"><dt>${umAgente ? 'Parte da VPS' : 'VPS'}</dt><dd>${brl(a.vps, 2)}</dd></div>
-      <div class="conta-linha menos"><dt>Claude API (${r.mesEmAndamento ? 'projeção do mês, ' : ''}${r.ia.fonteDaProjecao === 'real' ? 'valor real da Anthropic' : 'estimado pelo painel'})</dt><dd>${brl(a.ia, 2)}</dd></div>
+      <div class="conta-linha menos"><dt>Claude API (${r.mesEmAndamento ? 'projeção do mês, ' : ''}${FONTE_DA_IA[r.ia.fonteDaProjecao] || FONTE_DA_IA.estimado})</dt><dd>${brl(a.ia, 2)}</dd></div>
     </dl>
     <dl class="conta-total${a.sobra < 0 ? ' negativo' : ''}"><dt>Sobra</dt><dd>${brl(a.sobra, 2)}</dd></dl>
     <p class="conta-nota">${r.mesEmAndamento ? 'A projeção segue o ritmo de gasto dos dias que já passaram. ' : ''}Não entram impostos nem o tempo da equipe.</p>`;
@@ -2252,6 +2252,8 @@ async function carregarCustos(empresaId = '') {
         .join('')}</tbody>`
     : '<tbody><tr><td class="mudo">Sem dados neste mês.</td></tr></tbody>';
 }
+
+const FONTE_DA_IA = { real: 'valor real da Anthropic', rateio: 'parte dela no valor real da Anthropic', estimado: 'estimado pelo painel' };
 
 function desenharCustosPorEmpresa(r) {
   const grade = $('#custos-empresas');

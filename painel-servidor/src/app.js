@@ -417,7 +417,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
 
   function mesDaEmpresa(lista) {
     if (!lista.length) return null;
-    const r = resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, cambio: cambioAtual(), custoReal: null });
+    const r = resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, todos: [...agentes.values()], cambio: cambioAtual(), custoReal: atualizacoes?.custoReal() || null });
     return { ia: r.assinatura.ia, sobra: r.assinatura.sobra, conversas: r.conversas.quantidade };
   }
 
@@ -1276,6 +1276,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         config,
         agentes: lista,
         totalDeAgentes: agentes.size,
+        todos: [...agentes.values()],
         mes: url.searchParams.get('mes'),
         cambio: atualizacoes?.cambio() || { dolar: config.custos.dolar, iof: config.custos.iof, fonte: 'valor fixo do .env', em: null },
         custoReal: atualizacoes?.custoReal() || null,

@@ -200,7 +200,22 @@
     ];
   }
   const baseEmpresa = (e) => ({ ...e, tem_logo: false, cnpj_formatado: fmtCnpj(e.cnpj), segmento_nome: SEG[e.segmento], mensalidade: agentesDe(e.id).reduce((n, a) => n + a.assinatura, 0) });
-  const mesDe = (e) => (agentesDe(e.id).length ? { ia: e.id === 'sabor-da-serra' ? 31.4 : 58.9, sobra: e.id === 'sabor-da-serra' ? 318.2 : 401.6, conversas: 40 } : null);
+  // Uma conta só para todas as telas, como no servidor: o que cada um usou, a taxa, a parte da VPS e a sobra.
+  const PESOS = { bia: 0.62, ana: 0.38 };
+  function contaDe(lista) {
+    const f = lista.length === agentes.length ? 1 : lista.reduce((s, a) => s + (PESOS[a.id] || 0), 0);
+    const valor = lista.reduce((s, a) => s + a.assinatura, 0);
+    const taxaCobranca = valor * 0.0499;
+    const vps = (42.99 * lista.length) / Math.max(agentes.length, 1);
+    const ia = 61.4 * f;
+    return { f, valor, taxaCobranca, vps, ia, sobra: valor - taxaCobranca - vps - ia };
+  }
+  const mesDe = (e) => {
+    const lista = agentesDe(e.id);
+    if (!lista.length) return null;
+    const { f, ia, sobra } = contaDe(lista);
+    return { ia, sobra, conversas: Math.round(172 * f) };
+  };
   const resumoEmpresa = (e) => {
     const p = passosDe(e);
     const doEmpresa = conversas.filter((c) => empresaDoAgente[c.agente_id] === e.id);
@@ -287,13 +302,9 @@
   function custos(agente_id, empresa_id) {
     let lista = empresa_id ? agentesDe(empresa_id) : agentes;
     if (agente_id) lista = agentes.filter((a) => a.id === agente_id);
-    const pesos = { bia: 0.62, ana: 0.38 };
-    const fator = lista.length === agentes.length ? 1 : lista.reduce((s, a) => s + (pesos[a.id] || 0), 0);
+    const { f: fator, ...conta } = contaDe(lista);
     agente_id = lista.length === 1 ? lista[0].id : agente_id;
-    const assinatura = lista.reduce((s, a) => s + a.assinatura, 0);
-    const taxa = assinatura * 0.0499;
-    const vps = (42.99 * lista.length) / agentes.length;
-    const ia = 61.4 * fator;
+    const { ia } = conta;
     const porDia = Array.from({ length: 16 }, (_, n) => ({ dia: new Date(agora - n * dia).toISOString().slice(0, 10), reais: (2.1 + (n % 4) * 0.35) * fator, conversas: Math.round((9 + (n % 5)) * fator), chamadasPost: agente_id === 'ana' ? 0 : 2 }));
     const realUsd = lista.length === agentes.length ? 5.62 : null;
     return {
@@ -305,21 +316,20 @@
       realLigado: true,
       realErro: null,
       porAgente: lista.map((a) => {
-        const f = a.id === 'bia' ? 0.62 : 0.38;
-        return { id: a.id, nome: a.nome, cliente: a.cliente, numero: a.numero, conversas: Math.round(172 * f), posts: a.id === 'bia' ? 32 : 0, ia: 35.9 * f, assinatura: a.assinatura, sobra: a.assinatura * (1 - 0.0499) - 42.99 / 2 - 61.4 * f };
+        const { f, sobra } = contaDe([a]);
+        return { id: a.id, nome: a.nome, cliente: a.cliente, numero: a.numero, conversas: Math.round(172 * f), posts: a.id === 'bia' ? 32 : 0, ia: 35.9 * f, assinatura: a.assinatura, sobra };
       }),
-      ia: { total: 35.9 * fator, projecao: ia, conversas: 35.7 * fator, posts: agente_id === 'ana' ? 0 : 0.21, fonteDaProjecao: realUsd ? 'real' : 'estimado' },
+      ia: { total: 35.9 * fator, projecao: ia, conversas: 35.7 * fator, posts: agente_id === 'ana' ? 0 : 0.21, fonteDaProjecao: realUsd ? 'real' : 'rateio' },
       conversas: { quantidade: Math.round(172 * fator), custoMedio: 0.2075 },
       posts: { publicados: agente_id === 'ana' ? 0 : 32, custoMedio: agente_id === 'ana' ? null : 0.0066 },
-      assinatura: { valor: assinatura, taxaCobranca: taxa, vps, ia, sobra: assinatura - taxa - vps - ia },
+      assinatura: conta,
       empresa: empresa_id ? (({ id, nome, segmento, status, atualizado_em }) => ({ id, nome, segmento, status, atualizado_em, tem_logo: false }))(empresas.find((e) => e.id === empresa_id)) : undefined,
       porEmpresa: empresas
         .map((e) => {
           const meus = lista.filter((a) => empresaDoAgente[a.id] === e.id);
           if (!meus.length) return null;
-          const f = meus.reduce((s, a) => s + (pesos[a.id] || 0), 0);
-          const assinatura = meus.reduce((s, a) => s + a.assinatura, 0);
-          return { id: e.id, nome: e.nome, segmento: e.segmento, status: e.status, tem_logo: false, atualizado_em: e.atualizado_em, agentes: meus.map((a) => a.id), assinatura, ia: 35.9 * f, sobra: assinatura * (1 - 0.0499) - (42.99 * meus.length) / agentes.length - 61.4 * f, conversas: Math.round(172 * f), posts: meus.some((a) => a.id === 'bia') ? 32 : 0 };
+          const { f, valor: assinatura, sobra } = contaDe(meus);
+          return { id: e.id, nome: e.nome, segmento: e.segmento, status: e.status, tem_logo: false, atualizado_em: e.atualizado_em, agentes: meus.map((a) => a.id), assinatura, ia: 35.9 * f, sobra, conversas: Math.round(172 * f), posts: meus.some((a) => a.id === 'bia') ? 32 : 0 };
         })
         .filter(Boolean),
       porModelo: [

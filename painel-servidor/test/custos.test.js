@@ -1,6 +1,8 @@
 // Resumo de custos: o valor real cobrado pela Anthropic só vai para quem ele de fato descreve.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
+import vm from 'node:vm';
 import { resumoDoMes } from '../src/custos.js';
 import { abrirBanco } from '../src/db.js';
 
@@ -40,4 +42,43 @@ test('custos: o cartão da empresa mostra o gasto até hoje (soma de "Por dia");
   assert.ok(Math.abs(r.porAgente[0].ia - soma) < 1e-9, 'cartão = soma dos dias');
   assert.ok(Math.abs(r.assinatura.ia - (soma / 22) * 31) < 1e-9, 'projeção = ritmo de 22 dias esticado para 31');
   assert.ok(Math.abs(r.porAgente[0].sobra - (500 - 25 - 40 - r.assinatura.ia)) < 1e-9, 'a sobra usa a projeção');
+});
+
+test('custos: o valor real é dividido pelo uso de cada um, e as partes somam o total', () => {
+  const gasto = { a: 3, b: 1, c: 0.5 };
+  const linhas = Object.entries(gasto).map(([agente_id, custo_usd]) => ({ agente_id, tipo: 'conversa', conversa_id: 1, modelo: 'm', entrada: 1, saida: 1, cache_leitura: 0, cache_escrita: 0, custo_usd, criado_em: agora - 1000 }));
+  const todos = [ag('a'), ag('b'), ag('c', 'w1')];
+  const base = {
+    repo: { usoNoIntervalo: (i, f, ids) => linhas.filter((l) => ids.includes(l.agente_id)), postsNoIntervalo: () => [] },
+    config, totalDeAgentes: 3, todos, mes: '2026-12', cambio, custoReal: { ligado: true, mes: '2026-12', usd: 10, ate: agora, em: agora, porWorkspace: { w1: 2 } }, agora,
+  };
+  const total = resumoDoMes({ ...base, agentes: todos });
+  const cada = todos.map((a) => resumoDoMes({ ...base, agentes: [a] }));
+  const perto = (x, y, m) => assert.ok(Math.abs(x - y) < 1e-9, `${m}: ${x} e ${y}`);
+  perto(cada[0].assinatura.ia, 3 * cada[1].assinatura.ia, 'quem usou o triplo paga o triplo');
+  perto(cada.reduce((n, r) => n + r.assinatura.ia, 0), total.assinatura.ia, 'IA das partes = IA do total');
+  perto(cada.reduce((n, r) => n + r.assinatura.sobra, 0), total.assinatura.sobra, 'sobra das partes = sobra do total');
+  todos.forEach((a, i) => perto(total.porAgente[i].sobra, cada[i].assinatura.sobra, `cartão e tela de ${a.id}`));
+  assert.equal(cada[0].real, null, 'não diz que a parte é o valor cobrado');
+  assert.deepEqual(cada.map((r) => r.ia.fonteDaProjecao), ['rateio', 'rateio', 'real']);
+  assert.equal(resumoDoMes({ ...base, custoReal: null, agentes: [todos[0]] }).ia.fonteDaProjecao, 'estimado');
+});
+
+// A demonstração tinha números escritos à mão: a sobra de uma empresa mudava de uma tela para outra.
+test('demonstração: a sobra e a IA da empresa são as mesmas em Visão geral, Cadastro e Custos', async () => {
+  const janela = {};
+  vm.runInNewContext(fs.readFileSync(new URL('../../painel/demo.js', import.meta.url), 'utf8'), { window: janela, setTimeout, console, Date, Math, URL, URLSearchParams, structuredClone });
+  const pedir = (c) => janela.NODUS_DEMO.pedir(c);
+  const visao = await pedir('/api/empresas');
+  const topo = await pedir('/api/custos');
+  const comAgente = visao.filter((e) => e.mes);
+  assert.ok(comAgente.length >= 2);
+  for (const e of comAgente) {
+    const ficha = await pedir(`/api/empresas/${e.id}`);
+    const custos = await pedir(`/api/custos?empresa_id=${e.id}`);
+    const cartao = topo.porEmpresa.find((x) => x.id === e.id);
+    for (const [onde, sobra] of [['Visão geral', e.mes.sobra], ['Cadastro', ficha.mes.sobra], ['cartão de Custos', cartao.sobra]]) assert.ok(Math.abs(sobra - custos.assinatura.sobra) < 0.005, `${e.id} em ${onde}: ${sobra} e ${custos.assinatura.sobra}`);
+    for (const ia of [e.mes.ia, ficha.mes.ia]) assert.ok(Math.abs(ia - custos.assinatura.ia) < 0.005);
+  }
+  assert.ok(Math.abs(topo.porEmpresa.reduce((n, e) => n + e.sobra, 0) - topo.assinatura.sobra) < 0.005, 'as empresas somam o total');
 });

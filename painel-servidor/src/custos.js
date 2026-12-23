@@ -6,7 +6,11 @@ import { chaveDoDia, intervaloDoMes, mesAtual } from './tempo.js';
 const FUSO_DA_CONTA = 'America/Sao_Paulo';
 const DIA = 24 * 3600 * 1000;
 
-export function resumoDoMes({ repo, config, agentes, totalDeAgentes, mes, cambio, custoReal, agora = Date.now() }) {
+/**
+ * agentes: de quem é a conta (todos, os de uma empresa, ou um). todos: todos os agentes da Nodus, para dividir o valor real.
+ * A mesma função serve Visão geral, Cadastro e Custos: a sobra de uma empresa não pode mudar de uma tela para outra.
+ */
+export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = agentes, mes, cambio, custoReal, agora = Date.now() }) {
   const fuso = FUSO_DA_CONTA;
   const mesTexto = /^\d{4}-\d{2}$/.test(mes || '') ? mes : mesAtual(agora, fuso);
   const { inicio, fim, diasNoMes } = intervaloDoMes(mesTexto, fuso);
@@ -65,25 +69,41 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, mes, cambio
 
   // Valor real da Anthropic: o total da organização, ou o do workspace do agente (se cada cliente tiver o seu).
   let real = null;
-  if (custoReal?.ligado && custoReal.mes === mesTexto) {
+  const realDoMes = custoReal?.ligado && custoReal.mes === mesTexto ? custoReal : null;
+  const [ano, mesNum] = mesTexto.split('-').map(Number);
+  const diasCompletos = realDoMes?.ate ? Math.max(0, Math.round((realDoMes.ate - Date.UTC(ano, mesNum - 1, 1)) / DIA)) : 0;
+  if (realDoMes) {
     // O total da organização só descreve todos os agentes juntos. Um grupo (uma empresa) só tem valor real
     // se cada agente dele tiver o próprio workspace na Anthropic.
-    const todos = agentes.length >= totalDeAgentes;
+    const saoTodos = agentes.length >= totalDeAgentes;
     const comWorkspace = agentes.every((a) => a.workspace);
-    const usd = todos
+    const usd = saoTodos
       ? custoReal.usd
       : comWorkspace
         ? agentes.reduce((s, a) => s + (custoReal.porWorkspace?.[a.workspace] ?? 0), 0)
         : null;
     if (usd != null) {
-      const [ano, mesNum] = mesTexto.split('-').map(Number);
-      const diasCompletos = custoReal.ate ? Math.max(0, Math.round((custoReal.ate - Date.UTC(ano, mesNum - 1, 1)) / DIA)) : 0;
       real = { usd, reais: brl(usd), ate: custoReal.ate, atualizadoEm: custoReal.em, projecao: brl(projetar(usd, diasCompletos)) };
     }
   }
 
+  // IA de cada agente no mês, projetada. Com o valor real ligado, quem tem workspace próprio usa o dele, e o resto da
+  // conta da Anthropic é dividido pelo uso que o painel registrou de cada um. Assim as partes somam o total.
+  const estimado = new Map(todos.map((a) => [a.id, 0]));
+  if (realDoMes) for (const u of repo.usoNoIntervalo(inicio, fim, [...estimado.keys()])) estimado.set(u.agente_id, (estimado.get(u.agente_id) || 0) + (u.custo_usd ?? 0));
+  const doWorkspace = (a) => realDoMes.porWorkspace?.[a.workspace] ?? 0;
+  const semWorkspace = todos.filter((a) => !a.workspace);
+  const resto = realDoMes ? Math.max(0, realDoMes.usd - todos.filter((a) => a.workspace).reduce((s, a) => s + doWorkspace(a), 0)) : 0;
+  const usoSemWorkspace = semWorkspace.reduce((s, a) => s + estimado.get(a.id), 0);
+  const iaDoAgente = (a) => {
+    if (!realDoMes) return brl(projetar(porAgenteUsd.get(a.id).usd, diasPassados));
+    if (a.workspace) return brl(projetar(doWorkspace(a), diasCompletos));
+    const parte = usoSemWorkspace > 0 ? (estimado.get(a.id) || 0) / usoSemWorkspace : 1 / Math.max(semWorkspace.length, 1);
+    return brl(projetar(resto * parte, diasCompletos));
+  };
+
   const c = config.custos;
-  const iaProjetada = real ? real.projecao : brl(projetar(usdEstimado, diasPassados));
+  const iaProjetada = real ? real.projecao : agentes.reduce((s, a) => s + iaDoAgente(a), 0);
   const assinaturas = agentes.reduce((s, a) => s + a.assinatura, 0);
   const taxa = assinaturas * c.taxaCobranca;
   const vpsPorAgente = c.vps / Math.max(totalDeAgentes, 1);
@@ -101,7 +121,7 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, mes, cambio
       conversas: brl(usdConversas),
       posts: brl(usdPosts),
       chamadasSemPreco: semPreco,
-      fonteDaProjecao: real ? 'real' : 'estimado',
+      fonteDaProjecao: real ? 'real' : realDoMes ? 'rateio' : 'estimado',
     },
     real,
     realLigado: Boolean(custoReal?.ligado),
@@ -111,7 +131,7 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, mes, cambio
     assinatura: { valor: assinaturas, taxaCobranca: taxa, vps, ia: iaProjetada, sobra: assinaturas - taxa - vps - iaProjetada },
     porAgente: agentes.map((a) => {
       const x = porAgenteUsd.get(a.id);
-      const ia = brl(projetar(x.usd, diasPassados));
+      const ia = iaDoAgente(a);
       return {
         id: a.id,
         nome: a.nome,

@@ -374,7 +374,8 @@ test('custos com dólar do dia e valor real cobrado pela Anthropic', async () =>
   assert.equal(delivery.dados.real.usd, 2.5, 'workspace do cliente');
   const telles = await pedir('/api/custos?mes=2026-12&agente_id=telles', { quem: 'arthur' });
   assert.equal(telles.dados.real, null, 'sem workspace próprio, o real por cliente não existe');
-  assert.equal(telles.dados.ia.fonteDaProjecao, 'estimado');
+  assert.equal(telles.dados.ia.fonteDaProjecao, 'rateio', 'entra com a parte dele: o total menos o workspace do delivery');
+  assert.ok(Math.abs(telles.dados.ia.projecao - (10 / 16) * 31 * 5.71 * 1.035) < 1e-6);
   const chamada = chamadas.filter((c) => c.url.includes('cost_report')).pop();
   assert.match(chamada.url, /starting_at=2026-12-01T00%3A00%3A00\.000Z/);
   assert.match(chamada.url, /ending_at=2026-12-17T00%3A00%3A00\.000Z/);
