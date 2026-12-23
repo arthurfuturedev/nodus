@@ -31,6 +31,7 @@
   /* De cada lugar */
   --sinal-mouse: color-mix(in srgb, var(--sinal) 82%, white);
   --balao-cliente: var(--painel2);
+  --balao-cliente-borda: transparent;
   --balao-cliente-texto: var(--texto);
   --balao-ia: color-mix(in srgb, var(--sinal) 10%, transparent);
   --balao-ia-borda: color-mix(in srgb, var(--sinal) 25%, transparent);
@@ -47,6 +48,24 @@
   --sobre-morno: #1a140a;
   --sobre-frio: #0b1220;
   --sobre-alerta: #1a140a;
+  /* Etiquetas: o fundo é a própria cor, bem de leve */
+  --morno: var(--alerta);
+  --alerta-cheio: var(--alerta);
+  --fundo-espera: transparent;
+  --fundo-com-alguem: transparent;
+  --fundo-quente: color-mix(in srgb, var(--quente) 10%, transparent);
+  --fundo-morno: color-mix(in srgb, var(--morno) 8%, transparent);
+  --fundo-frio: color-mix(in srgb, var(--frio) 7%, transparent);
+  --selo-alerta: color-mix(in srgb, var(--alerta) 18%, transparent);
+  --selo-violeta: color-mix(in srgb, var(--violeta) 20%, transparent);
+  --selo-ok: color-mix(in srgb, var(--ok) 16%, transparent);
+  --selo-erro: color-mix(in srgb, var(--erro) 18%, transparent);
+  --selo-sinal: color-mix(in srgb, var(--sinal) 16%, transparent);
+  --fila-alerta: color-mix(in srgb, var(--alerta) 14%, transparent);
+  --fila-quente: color-mix(in srgb, var(--quente) 14%, transparent);
+  --fundo-pdf: color-mix(in srgb, var(--erro) 16%, var(--painel3));
+  --fundo-imagem: color-mix(in srgb, var(--frio) 16%, var(--painel3));
+  --apagado: 0.62;
   --sobre-erro: #2a0b0b;
   --fundo-logo: #fff;
   --atras-do-dialogo: rgba(5, 7, 12, 0.7);
@@ -60,6 +79,69 @@
   --disp: 'Bricolage Grotesque', 'Geist', system-ui, sans-serif;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   color-scheme: dark;
+}
+/* Modo claro (Conta, Aparência). tema.js põe o data-tema antes de a página aparecer. Só cores: nada de tamanho ou posição aqui. */
+:root[data-tema='claro'] {
+  color-scheme: light;
+  --tinta: #f5f7fa;
+  --painel: #ffffff;
+  --painel2: #edf0f5;
+  --painel3: #e0e6ef;
+  --linha: #dde2ea;
+  --linha-forte: #c5cdd9;
+  --borda-campo: #7a8599;
+  --texto: #141a26;
+  --mudo: #566178;
+  --sinal: #0e7490;
+  --sinal-texto: #0c6a84;
+  --sinal-tinta: #ffffff;
+  --violeta: #5b45d6;
+  --ok: #137436;
+  --alerta: #9a5b00;
+  --erro: #c22f2f;
+  --quente: #b8441a;
+  --frio: #2563b8;
+
+  --sinal-mouse: color-mix(in srgb, var(--sinal) 86%, black);
+  --balao-cliente: #ffffff;
+  --balao-cliente-borda: #dde2ea;
+  --balao-ia: #e3f4f7;
+  --balao-ia-borda: #a5d8e0;
+  --balao-equipe: #5b45d6;
+  --balao-equipe-borda: #5b45d6;
+  --balao-equipe-texto: #ffffff;
+  --calor-do-lead: rgba(184, 68, 26, 0.07);
+  --sobre-quente: #ffffff;
+  --sobre-morno: #ffffff;
+  --sobre-frio: #ffffff;
+  --sobre-erro: #ffffff;
+  /* O âmbar do texto é escuro para dar leitura. Preenchido, volta a ser âmbar vivo, com letra escura. */
+  --alerta-cheio: #f5b942;
+  --sobre-alerta: #2b1a00;
+  /* No escuro, "Morno" e "Esperando" usam o mesmo âmbar. No claro, sobre fundo pálido, se confundiam. */
+  --morno: #6b6200;
+  --fundo-espera: #fdefcd;
+  --fundo-com-alguem: #ebe7fd;
+  --fundo-quente: #fdeae1;
+  --fundo-morno: #f3f0b8;
+  --fundo-frio: #e1ecfb;
+  --selo-alerta: #fdefcd;
+  --selo-violeta: #ebe7fd;
+  --selo-ok: #ddf4e4;
+  --selo-erro: #fde5e5;
+  --selo-sinal: #dff2f6;
+  --fila-alerta: #fdefcd;
+  --fila-quente: #fdeae1;
+  --fundo-pdf: #fde5e5;
+  --fundo-imagem: #e1ecfb;
+  --apagado: 1;
+  --atras-do-dialogo: rgba(20, 26, 38, 0.45);
+  --sombra: rgba(20, 26, 38, 0.12);
+  --sombra-lado: rgba(20, 26, 38, 0.12);
+  --rolagem: #a7b1c2;
+  --marca-violeta: #5b45d6;
+  --marca-ciano: #0e7490;
+  --marca-azul: #2563b8;
 }
 
 * { box-sizing: border-box; }
@@ -151,7 +233,7 @@ textarea.campo { resize: vertical; line-height: 1.5; }
   border-radius: 999px; background: var(--sinal); color: var(--sinal-tinta); font-size: 12px; line-height: 18px; text-align: center;
 }
 /* Em Conversas é o número de "Precisa de você": âmbar, como as etiquetas de quem espera. */
-#contador { background: var(--alerta); color: var(--sobre-alerta); }
+#contador { background: var(--alerta-cheio); color: var(--sobre-alerta); }
 /* relative (aqui e em .tabela-rolagem): prende o texto só para leitor de tela (.sr-only), que fazia a página inteira rolar no celular. */
 .aba { position: relative; grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
 .faixa-demo {
@@ -243,7 +325,7 @@ textarea.campo { resize: vertical; line-height: 1.5; }
 .msg-balao { padding: 9px 13px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg-hora { font-size: 12px; color: var(--mudo); }
 .msg-cliente { align-self: flex-start; }
-.msg-cliente .msg-balao { background: var(--balao-cliente); border-bottom-left-radius: 4px; }
+.msg-cliente .msg-balao { background: var(--balao-cliente); box-shadow: inset 0 0 0 1px var(--balao-cliente-borda); border-bottom-left-radius: 4px; }
 .msg-telles, .msg-voce { align-self: flex-end; justify-items: end; }
 .msg-telles .msg-autor { color: var(--sinal-texto); }
 .msg-telles .msg-balao { background: var(--balao-ia); border: 1px solid var(--balao-ia-borda); border-bottom-right-radius: 4px; }
@@ -325,6 +407,7 @@ select.campo { appearance: none; padding-right: 34px; cursor: pointer;
 .conta-topo h2, .conta-topo p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conta-topo .botao { justify-self: end; }
 .conta-parte { display: grid; gap: 8px; padding: 14px 20px; }
+.conta-aparencia { grid-template-columns: 1fr auto; align-items: center; border-bottom: 1px solid var(--linha); }
 .conta-rotulo, .conta-dobra summary, .conta-linha-botao { font-size: 14px; font-weight: 600; }
 .conta-dobra summary, .conta-linha-botao { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0 20px; border: 0; border-top: 1px solid var(--linha); background: none; text-align: left; list-style: none; cursor: pointer; transition: background-color 150ms; }
 .conta-dobra summary::-webkit-details-marker { display: none; }
@@ -436,11 +519,11 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .lista-topo-linha { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .item-chamado .item-nome { white-space: normal; }
 .selo { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
-.selo-aberto { background: color-mix(in srgb, var(--alerta) 18%, transparent); color: var(--alerta); }
-.selo-andamento { background: color-mix(in srgb, var(--violeta) 20%, transparent); color: var(--violeta); }
-.selo-resolvido { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
-.selo-urgente { background: color-mix(in srgb, var(--erro) 18%, transparent); color: var(--erro); }
-.selo-dono { background: color-mix(in srgb, var(--violeta) 20%, transparent); color: var(--violeta); margin-left: 6px; }
+.selo-aberto { background: var(--selo-alerta); color: var(--alerta); }
+.selo-andamento { background: var(--selo-violeta); color: var(--violeta); }
+.selo-resolvido { background: var(--selo-ok); color: var(--ok); }
+.selo-urgente { background: var(--selo-erro); color: var(--erro); }
+.selo-dono { background: var(--selo-violeta); color: var(--violeta); margin-left: 6px; }
 .chamado-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .chamado-status select.campo { width: auto; padding-top: 6px; padding-bottom: 6px; }
 .msg-equipe-nodus .msg-autor { color: var(--violeta); }
@@ -478,7 +561,7 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .postagem-corpo { min-width: 0; display: grid; gap: 4px; align-content: start; }
 .postagem-texto { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; }
 .postagem-numeros { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--mudo); }
-.selo-painel { background: color-mix(in srgb, var(--sinal) 16%, transparent); color: var(--sinal); }
+.selo-painel { background: var(--selo-sinal); color: var(--sinal); }
 
 /* ---------- Custos: cotação e clientes ---------- */
 .cotacao { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 24px; color: var(--mudo); font-size: 12px; }
@@ -491,10 +574,10 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .pilula-num { margin-left: 6px; font-weight: 700; color: var(--alerta); }
 .pilula[aria-pressed='true'] .pilula-num { color: var(--tinta); }
 .tag-fila { display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 7px; margin-right: 6px; border-radius: 6px; border: 1px solid; vertical-align: 1px; }
-.tag-humano { color: var(--violeta); border-color: color-mix(in srgb, var(--violeta) 40%, transparent); }
-.tag-esperando { color: var(--alerta); border-color: color-mix(in srgb, var(--alerta) 40%, transparent); }
+.tag-humano { color: var(--violeta); background: var(--fundo-com-alguem); border-color: color-mix(in srgb, var(--violeta) 40%, transparent); }
+.tag-esperando { color: var(--alerta); background: var(--fundo-espera); border-color: color-mix(in srgb, var(--alerta) 40%, transparent); }
 /* Mais de 1 h esperando. */
-.tag-cheia { color: var(--sobre-alerta); background: var(--alerta); border-color: var(--alerta); font-weight: 600; }
+.tag-cheia { color: var(--sobre-alerta); background: var(--alerta-cheio); border-color: var(--alerta-cheio); font-weight: 600; }
 .reconectando {
   position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 60;
   padding: 6px 14px; border-radius: 999px; font-size: 13px;
@@ -614,12 +697,12 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
 
 /* Temperatura do lead */
 .temp { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1.6; vertical-align: 2px; border: 1px solid; }
-.temp.temp-quente { color: var(--quente); border-color: color-mix(in srgb, var(--quente) 45%, transparent); background: color-mix(in srgb, var(--quente) 10%, transparent); }
-.temp.temp-morno { color: var(--alerta); border-color: color-mix(in srgb, var(--alerta) 40%, transparent); background: color-mix(in srgb, var(--alerta) 8%, transparent); }
-.temp.temp-frio { color: var(--frio); border-color: color-mix(in srgb, var(--frio) 35%, transparent); background: color-mix(in srgb, var(--frio) 7%, transparent); }
+.temp.temp-quente { color: var(--quente); border-color: color-mix(in srgb, var(--quente) 45%, transparent); background: var(--fundo-quente); }
+.temp.temp-morno { color: var(--morno); border-color: color-mix(in srgb, var(--morno) 40%, transparent); background: var(--fundo-morno); }
+.temp.temp-frio { color: var(--frio); border-color: color-mix(in srgb, var(--frio) 35%, transparent); background: var(--fundo-frio); }
 .temp-ponto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .temp-ponto.temp-quente { background: var(--quente); }
-.temp-ponto.temp-morno { background: var(--alerta); }
+.temp-ponto.temp-morno { background: var(--morno); }
 .temp-ponto.temp-frio { background: var(--frio); }
 .item-conversa.item-quente { box-shadow: inset 3px 0 0 var(--quente); }
 .lead-card { background: linear-gradient(180deg, var(--calor-do-lead), transparent 70%); }
@@ -628,7 +711,7 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
 .temp-opcao:hover { background: var(--painel3); }
 .temp-opcao:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px; }
 .temp-opcao.temp-quente[aria-pressed='true'] { color: var(--sobre-quente); background: var(--quente); border-color: var(--quente); }
-.temp-opcao.temp-morno[aria-pressed='true'] { color: var(--sobre-morno); background: var(--alerta); border-color: var(--alerta); }
+.temp-opcao.temp-morno[aria-pressed='true'] { color: var(--sobre-morno); background: var(--morno); border-color: var(--morno); }
 .temp-opcao.temp-frio[aria-pressed='true'] { color: var(--sobre-frio); background: var(--frio); border-color: var(--frio); }
 .lead-motivo { font-size: 14px; color: var(--texto); }
 .lead-origem { font-size: 12px; color: var(--mudo); }
@@ -652,7 +735,7 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
 }
 .cartao-empresa:hover { background: var(--painel2); }
 .cartao-empresa:not(a):hover { background: var(--painel); }
-.cartao-empresa[data-situacao='arquivada'] { opacity: 0.62; }
+.cartao-empresa[data-situacao='arquivada'] { opacity: var(--apagado); }
 .selo-empresa {
   width: 56px; height: 56px; border-radius: 12px; display: grid; place-items: center; overflow: hidden; flex: none;
   background: var(--painel3); color: var(--texto); font: 800 22px/1 var(--disp); letter-spacing: -0.02em;
@@ -742,8 +825,8 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
 .documentos li { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 10px; border-radius: 8px; background: var(--painel2); }
 .documentos li.vazio-bloco { display: block; padding: 10px 2px; background: none; }
 .documentos .acoes { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; }
-.doc-icone { grid-row: span 2; display: grid; place-items: center; width: 38px; height: 46px; border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--erro); background: color-mix(in srgb, var(--erro) 16%, var(--painel3)); }
-.doc-icone[data-tipo='imagem'] { color: var(--frio); background: color-mix(in srgb, var(--frio) 16%, var(--painel3)); }
+.doc-icone { grid-row: span 2; display: grid; place-items: center; width: 38px; height: 46px; border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--erro); background: var(--fundo-pdf); }
+.doc-icone[data-tipo='imagem'] { color: var(--frio); background: var(--fundo-imagem); }
 .doc-info { display: grid; min-width: 0; }
 .doc-info b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -803,8 +886,8 @@ a.trilho-empresa-link:hover { background: var(--painel); }
 /* ---------- Fila nos cartões da Visão geral ---------- */
 .cartao-fila { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .cartao-fila span { padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
-.fila-esperando { color: var(--alerta); background: color-mix(in srgb, var(--alerta) 14%, transparent); }
-.fila-quentes { color: var(--quente); background: color-mix(in srgb, var(--quente) 14%, transparent); }
+.fila-esperando { color: var(--alerta); background: var(--fila-alerta); }
+.fila-quentes { color: var(--quente); background: var(--fila-quente); }
 
 @media (max-width: 860px) {
   /* No celular a barra de baixo não tem lugar para o selo: quem está dentro de uma empresa volta por "Empresas". */

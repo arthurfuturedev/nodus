@@ -286,6 +286,17 @@ $('#sair-demo').addEventListener('click', () => {
 });
 
 // ---------- Conta ----------
+// Aparência: troca na hora e fica guardada neste aparelho (tema.js).
+function desenharTema() {
+  document.querySelectorAll('#escolher-tema [data-escolha]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.escolha === window.NODUS_TEMA.atual())));
+}
+$('#escolher-tema').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-escolha]');
+  if (!b) return;
+  window.NODUS_TEMA.mudar(b.dataset.escolha);
+  desenharTema();
+});
+
 $('#abrir-conta').addEventListener('click', () => {
   const u = estado.usuario;
   $('#conta-titulo').textContent = u.nome;
@@ -299,6 +310,7 @@ $('#abrir-conta').addEventListener('click', () => {
   $('#form-anthropic').reset();
   $('#anthropic-erro').textContent = '';
   desenharAvisosConta();
+  desenharTema();
   $('#dialogo-conta').showModal();
   $('#dialogo-conta').scrollTop = 0;
 });

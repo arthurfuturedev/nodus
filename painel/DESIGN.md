@@ -1,6 +1,6 @@
 # Painel Nodus: contrato de design (PROVISÓRIO)
 
-Status: provisório. Foi escrito a partir da revisão visual de 18/12/2026 (`docs/superpowers/reviews/2026-12-18-ui-design-review-painel.md`). A pergunta do tema (abaixo) continua aberta. Toda regra daqui vale até ser trocada por decisão do Arthur.
+Status: provisório. Foi escrito a partir da revisão visual de 18/12/2026 (`docs/superpowers/reviews/2026-12-18-ui-design-review-painel.md`). O tema foi decidido em 23/12/2026: escuro da marca como padrão e claro como opção. Toda regra daqui vale até ser trocada por decisão do Arthur.
 
 ## Para que serve
 
@@ -43,6 +43,16 @@ Cores de significado, só para estado:
 
 **Um lugar só:** toda cor fica em `:root`, no começo do `app.css`. As "de cada lugar" (balões, selo da IA, letra sobre cor cheia, sombras, logo) nascem das principais com `color-mix` ou `var`, então um tema novo troca as principais e quase tudo acompanha. O teste `cores.test.js` falha se aparecer cor fixa fora dali.
 
+**Escuro e claro:** o escuro é o padrão. O claro fica em `:root[data-tema='claro']`, logo abaixo do escuro, e só troca cores: nada de tamanho ou posição. `tema.js` lê a escolha do aparelho e põe o `data-tema` antes de a página aparecer; a escolha fica em Conta, "Aparência". Regras do claro:
+
+- todo texto tem contraste de 4,5 ou mais no fundo em que aparece (o teste `cores.test.js` confere os pares);
+- etiqueta tem fundo bem claro da própria cor e texto escuro da mesma cor;
+- âmbar de texto é escuro (`--alerta`); âmbar preenchido é vivo com letra escura (`--alerta-cheio`, `--sobre-alerta`);
+- "Morno" tem cor própria (`--morno`), porque sobre fundo claro se confundia com o âmbar de "Esperando";
+- cliente é balão branco com borda, IA é ciano claro com o selo "IA", equipe é violeta cheio com letra branca.
+
+**Espera:** "Esperando a equipe" e "Esperando resposta" são âmbar. Acima de 1 h, a etiqueta fica preenchida (`.tag-cheia`). O número de Conversas no menu usa o mesmo âmbar.
+
 ## Tipo
 
 Famílias: Geist para o texto e Bricolage Grotesque para títulos e números.
@@ -83,5 +93,4 @@ Exceções registradas:
 
 ## Pendente
 
-- **Tema (NEEDS INTENT):** manter o tema escuro da marca (quase preto com ciano) ou criar um tema de trabalho próprio.
 - **z-index por papel:** base, lado, aviso, diálogo. Hoje são os literais 1, 10, 20, 30 e 60.
