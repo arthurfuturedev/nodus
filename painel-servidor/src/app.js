@@ -241,7 +241,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
 
   // O fluxo do n8n escreve "-" quando ainda não sabe o nome do contato ("Telles passou - para Keni").
   // Só o traço sozinho logo antes de "para" é trocado: pelo nome do contato ou por "um cliente".
-  const TRACO_NO_LUGAR_DO_NOME = /(^|\s)[-–](?=\s+para\s)/g;
+  const TRACO_NO_LUGAR_DO_NOME = /(^|\s)(?:[-–]|não informado)(?=\s+para\s)/g;
   function nomearContatoNoTexto(texto, nome) {
     const t = String(texto || '');
     if (!t.match(TRACO_NO_LUGAR_DO_NOME)) return t;
@@ -715,6 +715,10 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         contato_nome: conversa.contato_nome || null,
         duplicada: false,
         agente_deve_responder: conversa.agente_ativo && !parada,
+        // Até quando vai a pausa: o fluxo guarda uma cópia para respeitar se o painel sair do ar.
+        pausa_ate: !conversa.agente_ativo && config.pausaHoras > 0 && conversa.pausado_em ? conversa.pausado_em + config.pausaHoras * HORA : null,
+        // true uma vez por passagem: o fluxo avisa o cliente que o corretor continua o atendimento.
+        avisar_cliente: !parada && !conversa.agente_ativo && repo.avisarDaPausa(conversa.id),
         historico: historicoParaClaude(repo.mensagens(conversa.id, 40)),
         // Dados da empresa editados pelo cliente no painel: o fluxo põe isto no prompt do agente.
         conhecimento: conhecimentoDe(agentes.get(conversa.agente_id)).texto,
@@ -799,15 +803,16 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       const agente_id = corpo.agente_id || conversa?.agente_id || meta.agenteDoCanal(corpo.pagina_id);
       if (!agente_id || !agentes.has(agente_id)) throw new ErroHttp(400, 'Diga de qual agente é o evento (agente_id, pagina_id ou conversa_id).');
       const tipo = ['visita', 'resumo', 'erro', 'outro'].includes(corpo.tipo) ? corpo.tipo : 'outro';
-      const nome = texto(corpo.nome, 'nome', { max: 120, obrigatorio: false });
-      const mensagem = nomearContatoNoTexto(texto(corpo.texto, 'texto', { max: 600 }), nome && nome !== '-' ? nome : conversa?.contato_nome);
+      const dito = texto(corpo.nome, 'nome', { max: 120, obrigatorio: false });
+      const nome = dito && !/^(-|não informado)$/i.test(dito) ? dito : null;
+      const mensagem = nomearContatoNoTexto(texto(corpo.texto, 'texto', { max: 600 }), nome || conversa?.contato_nome);
       if (conversa && (tipo === 'visita' || tipo === 'resumo')) {
         repo.passarParaEquipe(conversa.id);
         // resumo: o resumo completo que o fluxo mandou ao corretor (se vier); senão, o texto do evento.
         repo.dadosDoFluxo(conversa.id, {
           resumo: texto(corpo.resumo, 'resumo', { max: 1500, obrigatorio: false }) || mensagem,
           telefone: telefoneDoFluxo(corpo.telefone),
-          contato_nome: nome && nome !== '-' ? nome : null,
+          contato_nome: nome,
         });
         avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
       }
@@ -828,8 +833,8 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         const t = texto(corpo[k], k, { max, obrigatorio: false });
         return t && !/^(null|-|n\/?a|nenhum)$/i.test(t) ? t : null;
       };
-      const r = repo.leadDoFluxo(conversa.id, { temperatura, motivo: campo('motivo', 160), orcamento: campo('orcamento', 120), interesse: campo('interesse', 300) });
-      repo.dadosDoFluxo(conversa.id, { telefone: telefoneDoFluxo(corpo.telefone) });
+      const r = repo.leadDoFluxo(conversa.id, { temperatura, motivo: campo('motivo', 160), orcamento: campo('orcamento', 120), interesse: campo('interesse', 300), nome: campo('nome', 120) });
+      repo.dadosDoFluxo(conversa.id, { telefone: telefoneDoFluxo(corpo.telefone), contato_nome: campo('nome', 120) });
       // Custo da leitura (Haiku) entra como custo da conversa, com o nome do modelo.
       registrarUsoDaConversa(conversa, corpo.modelo, corpo.uso);
       avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
@@ -837,6 +842,27 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         evento({ agente_id: conversa.agente_id, tipo: 'lead', nivel: 'info', conversa_id: conversa.id, texto: `Lead quente: ${nomeDoContato(conversa)}${r.conversa.lead_motivo ? ` (${r.conversa.lead_motivo})` : ''}.` });
       }
       return { ok: true, conversa_id: conversa.id, temperatura: r.conversa.lead_temperatura, manual: Boolean(r.conversa.lead_manual), virou_quente: r.virouQuente };
+    },
+
+    // O cliente deixou o WhatsApp e, minutos depois, ainda não foi passado. O fluxo pergunta aqui se passa agora.
+    // Passa se ele não disse o nome, ou se disse e parou de responder. Uma vez só: quem já foi passado não volta por aqui.
+    'POST /api/n8n/lead-parado': async ({ corpo }) => {
+      const agora = Date.now();
+      const conversa = conversaDoN8n(corpo);
+      const minutos = Math.min(Math.max(Number(corpo.minutos) || 10, 1), 120);
+      const telefone = conversa.telefone || telefoneDoFluxo(corpo.telefone);
+      const calado = agora - (conversa.ultima_entrada_em || 0) >= minutos * 60e3;
+      if (!conversa.agente_ativo || !telefone || repo.jaPassou(conversa.id) || (conversa.lead_nome && !calado)) return { passar: false };
+      const quem = conversa.lead_nome || conversa.contato_nome;
+      const porque = conversa.lead_nome ? `parou de responder há ${minutos} minutos` : `deixou o WhatsApp e não disse o nome em ${minutos} minutos`;
+      repo.passarParaEquipe(conversa.id, agora);
+      repo.dadosDoFluxo(conversa.id, { telefone, resumo: [conversa.lead_interesse, conversa.lead_orcamento, conversa.lead_motivo].filter(Boolean).join('. ') || null });
+      avisar('conversa', { agente_id: conversa.agente_id, id: conversa.id });
+      evento({ agente_id: conversa.agente_id, tipo: 'resumo', conversa_id: conversa.id, texto: `${nomeDoAgente(conversa.agente_id)} passou ${quem || 'um cliente'} para ${texto(corpo.corretor, 'corretor', { max: 80, obrigatorio: false }) || 'a equipe'}: ${porque}.` });
+      return {
+        passar: true, minutos, nome: conversa.lead_nome || null, contato_nome: conversa.contato_nome || null, telefone,
+        interesse: conversa.lead_interesse || null, orcamento: conversa.lead_orcamento || null, motivo: conversa.lead_motivo || null,
+      };
     },
 
     // O fluxo descobriu dados do cliente (nome, telefone, resumo do interesse): vão para o painel lateral.

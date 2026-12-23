@@ -84,13 +84,24 @@ const txt = ['*Novo cliente pelo Messenger*',
 const corretor = String(cfg.NUMERO_CORRETOR || '').replace(/\\D/g, '');
 return { json: { session: 'default', chatId: corretor + '@c.us', text: txt } };`;
 
+const INTERPRETAR = `const resposta = $input.first().json || {};
+const bruto = (resposta.content || []).map((c) => c.text || '').join('').trim();
+let lead = null;
+try { lead = JSON.parse(bruto); } catch { lead = null; }
+const temperatura = String(lead?.temperatura || '').trim().toUpperCase();
+if (!['QUENTE', 'MORNO', 'FRIO'].includes(temperatura)) return [];
+const limpo = (v, max) => (v == null ? null : String(v).trim().slice(0, max) || null);
+return [{ json: { pagina_id: $('Config').first().json.PAGE_ID, contato_id: $('Filtrar mensagem').first().json.psid, temperatura, motivo: limpo(lead.motivo, 160),
+    telefone: limpo(lead.telefone, 30),
+    orcamento: limpo(lead.orcamento, 120), interesse: limpo(lead.interesse, 300), modelo: resposta.model, uso: resposta.usage || null } }];`;
+
 const PG = "pagina_id: $('Config').first().json.PAGE_ID, contato_id: $('Filtrar mensagem').first().json.psid";
 const WAHA = '={{ JSON.stringify({ session: $json.session, chatId: $json.chatId, text: $json.text }) }}';
 const LIGACOES = {
   'Mensagem recebida': ['Tokens das Páginas'], 'Tokens das Páginas': ['Config'], Config: ['Filtrar mensagem'],
   'Filtrar mensagem': ['Painel: mensagem recebida'], 'Painel: mensagem recebida': ['Painel: pode responder?'], 'Painel: pode responder?': ['Agente Imobiliária'],
   'Agente Imobiliária': ['Montar balões'], 'Montar balões': ['Enviar balões'], 'Enviar balões': ['Passar ao corretor?', 'Painel: resposta enviada'],
-  'Passar ao corretor?': ['Pausar e resumir'], 'Pausar e resumir': ['Avisar corretor', 'Painel: passou ao corretor'], 'Painel: resposta enviada': ['Lead: ler conversa'],
+  'Passar ao corretor?': ['Pausar e resumir'], 'Pausar e resumir': ['Avisar corretor', 'Painel: passou ao corretor'], 'Painel: resposta enviada': ['Lead: ler conversa'], 'Lead: ler conversa': ['Lead: interpretar'], 'Lead: interpretar': ['Painel: lead'],
 };
 
 export const fluxoMessenger = () => ({
@@ -111,7 +122,9 @@ export const fluxoMessenger = () => ({
     http('Avisar corretor', 'https://waha.exemplo/api/sendText', WAHA),
     painel('Painel: passou ao corretor', 'evento', `={{ JSON.stringify({ ${PG}, nome: ((String($json.text).match(/Nome: (.*)/) || [])[1] || ''), resumo: String($json.text || '').slice(0, 1500), tipo: /Visita: (?!-)/.test($json.text) ? 'visita' : 'resumo', texto: 'Telles passou ' + ((String($json.text).match(/Nome: (.*)/) || [])[1] || 'um cliente') + ' para ' + $('Config').first().json.NOME_CORRETOR }) }}`),
     painel('Painel: resposta enviada', 'resposta-enviada', `={{ JSON.stringify({ ${PG}, texto: $('Montar balões').all().map(i => i.json.text).filter(Boolean).join('\\n\\n') }) }}`),
-    http('Lead: ler conversa', 'https://api.anthropic.com/v1/messages', "={{ JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 300, system: 'x', messages: [] }) }}"),
+    http('Lead: ler conversa', 'https://api.anthropic.com/v1/messages', "={{ JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 300, system: \"- orcamento: renda, entrada ou valor que o cliente disse, como ele disse, ou null.\\n\\nResponda somente com este JSON:\\n{\\\"temperatura\\\":\\\"QUENTE\\\",\\\"telefone\\\":null}\", messages: [] }) }}"),
+    codigo('Lead: interpretar', INTERPRETAR),
+    painel('Painel: lead', 'lead', '={{ JSON.stringify($json) }}'),
   ],
   connections: Object.fromEntries(Object.entries(LIGACOES).map(([de, para]) => [de, { main: [para.map((node) => ({ node, type: 'main', index: 0 }))] }])),
 });

@@ -124,7 +124,13 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 - **Agente Messenger**: `Painel: mensagem recebida` e `Painel: pode responder?` entre "Filtrar mensagem" e o agente (se alguém clicar em **Eu respondo** no painel, o Telles fica quieto naquela conversa); `Painel: resposta enviada` depois de "Enviar balões"; `Painel: passou ao corretor` depois de "Pausar e resumir" (vira evento de visita ou resumo); `Painel: resposta não entregue` depois de "Checar bloqueio".
 - **Postar imóveis na Página do Keni / do Eliel**: `Painel: post feito` depois de "Marcar como postado" chama `POST /api/n8n/post` com `pagina_id`, `ref`, `fb_post_id`, `erro`, `texto` e `foto`.
 
-**Pausa única (ainda não publicada no n8n).** O fluxo que está no ar tem uma pausa própria de 24 h, que o painel não vê: ele descarta o que o cliente escreve depois da passagem. `n8n/pausa-unica.js` gera a cópia corrigida, em que só o painel pausa, a mensagem recebida na pausa aparece no painel e avisa a equipe no WhatsApp, e o nome vem antes da passagem. Nela, **sem o painel o Telles não responde**: tenta por até 45 s e avisa a equipe. Publique primeiro o painel, com `PAUSA_HORAS=24`, e depois troque o fluxo.
+**Pausa única (ainda não publicada no n8n).** O fluxo que está no ar tem uma pausa própria de 24 h, que o painel não vê: ele descarta o que o cliente escreve depois da passagem. `n8n/pausa-unica.js` gera a cópia corrigida:
+- só o painel pausa; a mensagem que chega na pausa aparece no painel, avisa a equipe no WhatsApp e o cliente recebe **um** aviso por passagem (`avisar_cliente` em `mensagem-recebida`), se ninguém da equipe assumiu ou respondeu;
+- o nome vem antes da passagem; quem deixa o WhatsApp e não diz o nome, ou some, é passado em 10 minutos (`lead-parado`);
+- sem o painel, o agente **continua respondendo**, menos quem está em pausa conhecida (`pausa_ate`, copiada no n8n), e a equipe é avisada da queda uma vez por hora;
+- a leitura da ficha que volta vazia entra em Custos.
+
+Publique primeiro o painel, com `PAUSA_HORAS=24`, e depois troque o fluxo.
 
 Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`) porque quem posta é o n8n. O nó AI Agent não devolve os tokens, então `Painel: resposta enviada` manda uma estimativa (caracteres ÷ 3,5, com o modelo `claude-sonnet-5-5`). O valor certo vem da Admin key da Anthropic, colada na aba Custos.
 
@@ -145,7 +151,8 @@ Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`)
 | `POST /api/n8n/uso` | `agente_id` ou `conversa_id`, `modelo`, `uso` | só o custo |
 | `POST /api/n8n/evento` | `pagina_id` ou `conversa_id`, `tipo` (`visita`, `resumo`, `erro`, `outro`), `texto`, e `contato_id` (o psid no Messenger); opcionais `resumo` (o resumo completo mandado ao corretor) e `nome` | aparece na aba Eventos. Ex.: "Visita agendada: Maria, sexta às 9h". Com `contato_id` ou `conversa_id`, `visita` e `resumo` põem a conversa na fila "Precisa de humano", avisam a equipe e pausam o agente. É a mesma pausa do botão: "Devolver" desfaz, e ela vence sozinha depois de `PAUSA_HORAS`. |
 | `POST /api/n8n/resposta-enviada` com `cards` | `pagina_id`, `contato_id`, `mid` e `cards` (os `elements` do carrossel que foi ao Messenger), ou `erro` se o envio falhou | os imóveis aparecem na conversa como cards com foto e link |
-| `POST /api/n8n/lead` | `pagina_id` e `contato_id` (ou `conversa_id`), `temperatura` (`QUENTE`, `MORNO`, `FRIO`), e `motivo`, `telefone`, `orcamento`, `interesse` | grava a leitura do lead. Se a equipe ajustou à mão, a temperatura fica; na primeira vez quente, evento e alerta |
+| `POST /api/n8n/lead` | `pagina_id` e `contato_id` (ou `conversa_id`), `temperatura` (`QUENTE`, `MORNO`, `FRIO`), e `motivo`, `telefone`, `orcamento`, `interesse`, `nome` (o que o cliente disse) | grava a leitura do lead. Se a equipe ajustou à mão, a temperatura fica; na primeira vez quente, evento e alerta |
+| `POST /api/n8n/lead-parado` | `pagina_id` e `contato_id`, `minutos`, `corretor`, `telefone` | o cliente deixou o WhatsApp e não foi passado: `passar` diz se passa agora (não disse o nome, ou disse e parou de responder). Uma vez por cliente; se passa, o painel já pausa o agente |
 | `POST /api/n8n/contato` | `pagina_id` e `contato_id` (ou `conversa_id`), e `nome`, `telefone`, `resumo` | preenche o painel do cliente. Não passa por cima do que a equipe escreveu à mão |
 | `GET /api/n8n/conhecimento` | `?agente_id=` ou `?pagina_id=` | `texto`, `valores` e `atualizado_em` dos dados da empresa |
 | `POST /api/n8n/post` | `pagina_id`, `ref`, `fb_post_id` ou `erro`, `texto`, `foto` | aparece em Posts e em Eventos |
@@ -165,7 +172,7 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 113 testes: custos só para donos, site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
+npm test           # 119 testes: custos só para donos, site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
 ```
 
 > **Ao mudar as telas (pasta `painel/`):** troque o `?v=` dos quatro arquivos no `painel/index.html` (app.css, config.js, demo.js, app.js) por um valor novo, por exemplo a data e hora. O GitHub Pages deixa o navegador guardar cada arquivo por alguns minutos; com o `?v=` novo, o HTML novo sempre carrega o JavaScript novo, e ninguém fica com metade de cada versão.

@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS conversas (
   lead_manual INTEGER NOT NULL DEFAULT 0,
   lead_em INTEGER,
   lead_quente_em INTEGER,
+  lead_nome TEXT,
+  pausa_avisada INTEGER,
   criado_em INTEGER NOT NULL,
   UNIQUE (canal, pagina_id, contato_id)
 );
@@ -275,6 +277,8 @@ export function abrirBanco(arquivo) {
     ['humano_em', 'INTEGER'], ['telefone', 'TEXT'], ['resumo', 'TEXT'], ['resumo_por', 'TEXT'], ['resumo_em', 'INTEGER'],
     ['lead_temperatura', 'TEXT'], ['lead_motivo', 'TEXT'], ['lead_orcamento', 'TEXT'], ['lead_interesse', 'TEXT'],
     ['lead_manual', 'INTEGER NOT NULL DEFAULT 0'], ['lead_em', 'INTEGER'], ['lead_quente_em', 'INTEGER'],
+    // lead_nome: o nome que o cliente disse (contato_nome pode ser só o do Facebook). pausa_avisada: 0 = o cliente ainda não foi avisado desta passagem.
+    ['lead_nome', 'TEXT'], ['pausa_avisada', 'INTEGER'],
   ]) {
     if (!colunasConversa.has(nome)) db.exec(`ALTER TABLE conversas ADD COLUMN ${nome} ${tipo}`);
   }
@@ -305,7 +309,9 @@ function criarRepositorio(db) {
     pausarPelaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?, humano_em = NULL WHERE id = ?'),
     definirAgente: q('UPDATE conversas SET agente_ativo = ?, pausado_em = CASE WHEN ? = 1 THEN NULL ELSE ? END, humano_em = NULL WHERE id = ?'),
     // O agente passou o cliente: a equipe assume na hora. É a mesma pausa do botão, então "Devolver" e o prazo valem aqui também.
-    passarParaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?, humano_em = ? WHERE id = ?'),
+    passarParaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?, humano_em = ?, pausa_avisada = 0 WHERE id = ?'),
+    avisarDaPausa: q('UPDATE conversas SET pausa_avisada = 1 WHERE id = ? AND humano_em IS NOT NULL AND pausa_avisada = 0'),
+    jaPassou: q("SELECT 1 FROM eventos WHERE conversa_id = ? AND tipo IN ('visita', 'resumo') LIMIT 1"),
     marcarLida: q('UPDATE conversas SET nao_lidas = 0 WHERE id = ?'),
     mensagens: q(`SELECT m.*, u.nome AS usuario_nome FROM (
         SELECT * FROM mensagens WHERE conversa_id = ? ORDER BY criado_em DESC, id DESC LIMIT ?
@@ -412,6 +418,16 @@ function criarRepositorio(db) {
       return lerConversa(sql.conversaPorId.get(Number(id)));
     },
 
+    /** true uma única vez por passagem, e só enquanto ninguém da equipe assumiu ou respondeu. */
+    avisarDaPausa(id) {
+      return sql.avisarDaPausa.run(Number(id)).changes > 0;
+    },
+
+    /** O corretor já recebeu este cliente alguma vez? */
+    jaPassou(id) {
+      return Boolean(sql.jaPassou.get(Number(id)));
+    },
+
     nomearConversa(id, nome) {
       sql.nomearConversa.run(nome, Number(id));
     },
@@ -506,7 +522,7 @@ function criarRepositorio(db) {
      * Leitura automática. Se alguém da equipe ajustou a temperatura à mão, ela fica; orçamento e interesse
      * só são trocados quando vêm preenchidos. Devolve virouQuente na primeira vez que o lead fica quente.
      */
-    leadDoFluxo(id, { temperatura, motivo, orcamento, interesse }, agora = Date.now()) {
+    leadDoFluxo(id, { temperatura, motivo, orcamento, interesse, nome }, agora = Date.now()) {
       const atual = sql.conversaPorId.get(Number(id));
       if (!atual) return null;
       const manual = Boolean(atual.lead_manual);
@@ -514,8 +530,8 @@ function criarRepositorio(db) {
       const virouQuente = nova === 'QUENTE' && !atual.lead_quente_em;
       db.prepare(
         `UPDATE conversas SET lead_temperatura = ?, lead_motivo = ?, lead_orcamento = COALESCE(?, lead_orcamento),
-           lead_interesse = COALESCE(?, lead_interesse), lead_em = ?, lead_quente_em = CASE WHEN ? THEN ? ELSE lead_quente_em END WHERE id = ?`,
-      ).run(nova, manual ? atual.lead_motivo : v(motivo), v(orcamento), v(interesse), agora, virouQuente ? 1 : 0, agora, Number(id));
+           lead_interesse = COALESCE(?, lead_interesse), lead_nome = COALESCE(?, lead_nome), lead_em = ?, lead_quente_em = CASE WHEN ? THEN ? ELSE lead_quente_em END WHERE id = ?`,
+      ).run(nova, manual ? atual.lead_motivo : v(motivo), v(orcamento), v(interesse), v(nome), agora, virouQuente ? 1 : 0, agora, Number(id));
       return { conversa: lerConversa(sql.conversaPorId.get(Number(id))), virouQuente, antes: atual.lead_temperatura };
     },
 
