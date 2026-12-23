@@ -26,6 +26,7 @@
   --alerta: #f2b65a;
   --erro: #f58a8a;
   --quente: #f7966b;
+  --morno: #f7e65a;
   --frio: #8dbff5;
 
   /* De cada lugar */
@@ -39,8 +40,10 @@
   --balao-equipe: #3b3273;
   --balao-equipe-borda: #6a5cc4;
   --balao-equipe-texto: var(--texto);
-  /* Em rgba: num degradê, o color-mix sai com 1 passo de diferença. */
-  --calor-do-lead: rgba(247, 150, 107, 0.05);
+  /* Área "Lead": só tem cor depois de classificado. */
+  --calor-quente: rgba(247, 150, 107, 0.12);
+  --calor-morno: rgba(247, 230, 90, 0.09);
+  --calor-frio: rgba(141, 191, 245, 0.12);
   --selo-ia: var(--sinal);
   --selo-ia-texto: var(--sinal-tinta);
   /* Letra em cima de cor cheia */
@@ -49,7 +52,6 @@
   --sobre-frio: #0b1220;
   --sobre-alerta: #1a140a;
   /* Etiquetas: o fundo é a própria cor, bem de leve */
-  --morno: var(--alerta);
   --alerta-cheio: var(--alerta);
   --fundo-espera: transparent;
   --fundo-com-alguem: transparent;
@@ -63,9 +65,17 @@
   --selo-sinal: color-mix(in srgb, var(--sinal) 16%, transparent);
   --fila-alerta: color-mix(in srgb, var(--alerta) 14%, transparent);
   --fila-quente: color-mix(in srgb, var(--quente) 14%, transparent);
-  --fundo-pdf: color-mix(in srgb, var(--erro) 16%, var(--painel3));
-  --fundo-imagem: color-mix(in srgb, var(--frio) 16%, var(--painel3));
-  --apagado: 0.62;
+  --fundo-pdf: color-mix(in srgb, var(--erro) 16%, var(--painel));
+  --fundo-imagem: color-mix(in srgb, var(--frio) 16%, var(--painel));
+  --apagado: 0.9;
+  /* Controles */
+  --fundo-campo: var(--painel2);
+  --fundo-nota-nova: color-mix(in srgb, var(--violeta) 6%, transparent);
+  --fundo-botao: var(--painel2);
+  --fundo-botao-mouse: var(--painel3);
+  --fundo-botao-no-cartao: var(--painel3);
+  --fundo-desligado: var(--painel2);
+  --aba-ativa: var(--painel2);
   --sobre-erro: #2a0b0b;
   --fundo-logo: #fff;
   --atras-do-dialogo: rgba(5, 7, 12, 0.7);
@@ -100,6 +110,7 @@
   --alerta: #9a5b00;
   --erro: #c22f2f;
   --quente: #b8441a;
+  --morno: #6b6200;
   --frio: #2563b8;
 
   --sinal-mouse: color-mix(in srgb, var(--sinal) 86%, black);
@@ -110,7 +121,9 @@
   --balao-equipe: #5b45d6;
   --balao-equipe-borda: #5b45d6;
   --balao-equipe-texto: #ffffff;
-  --calor-do-lead: rgba(184, 68, 26, 0.07);
+  --calor-quente: rgba(184, 68, 26, 0.12);
+  --calor-morno: rgba(222, 205, 40, 0.24);
+  --calor-frio: rgba(37, 99, 184, 0.12);
   --sobre-quente: #ffffff;
   --sobre-morno: #ffffff;
   --sobre-frio: #ffffff;
@@ -118,8 +131,6 @@
   /* O âmbar do texto é escuro para dar leitura. Preenchido, volta a ser âmbar vivo, com letra escura. */
   --alerta-cheio: #f5b942;
   --sobre-alerta: #2b1a00;
-  /* No escuro, "Morno" e "Esperando" usam o mesmo âmbar. No claro, sobre fundo pálido, se confundiam. */
-  --morno: #6b6200;
   --fundo-espera: #fdefcd;
   --fundo-com-alguem: #ebe7fd;
   --fundo-quente: #fdeae1;
@@ -135,6 +146,14 @@
   --fundo-pdf: #fde5e5;
   --fundo-imagem: #e1ecfb;
   --apagado: 1;
+  /* O que se clica ou se preenche é branco com borda. Cinza é desligado. */
+  --fundo-campo: #ffffff;
+  --fundo-nota-nova: #ffffff;
+  --fundo-botao: #ffffff;
+  --fundo-botao-mouse: var(--painel2);
+  --fundo-botao-no-cartao: #ffffff;
+  --fundo-desligado: var(--painel3);
+  --aba-ativa: #bfcce0;
   --atras-do-dialogo: rgba(20, 26, 38, 0.45);
   --sombra: rgba(20, 26, 38, 0.12);
   --sombra-lado: rgba(20, 26, 38, 0.12);
@@ -172,15 +191,14 @@ a { color: var(--sinal-texto); }
 .botao {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 36px; padding: 0 14px;
-  background: var(--painel2); border: 1px solid var(--linha-forte); border-radius: 8px;
+  background: var(--fundo-botao); border: 1px solid var(--linha-forte); border-radius: 8px;
   font-weight: 500; font-size: 14px; cursor: pointer; white-space: nowrap;
 }
-.botao:hover { background: var(--painel3); }
+.botao:hover { background: var(--fundo-botao-mouse); }
 a.botao { text-decoration: none; }
 a.botao:not(.botao-fantasma, .botao-principal) { color: var(--texto); }
-.botao:disabled { opacity: 0.5; cursor: progress; }
-/* No claro, meio transparente ficava ilegível: o botão desligado é cinza, com a letra inteira. */
-:root[data-tema='claro'] .botao:disabled { opacity: 1; color: var(--mudo); background: var(--painel3); border-color: var(--painel3); }
+/* Desligado é cinza, sem borda e com letra legível: meio transparente, não dava para ler. */
+.botao:disabled { color: var(--mudo); background: var(--fundo-desligado); border-color: var(--fundo-desligado); cursor: progress; }
 .botao-principal { background: var(--sinal); color: var(--sinal-tinta); border-color: transparent; font-weight: 600; }
 .botao-principal:hover { background: var(--sinal-mouse); }
 .botao-fantasma { background: transparent; border-color: transparent; color: var(--mudo); }
@@ -188,8 +206,9 @@ a.botao:not(.botao-fantasma, .botao-principal) { color: var(--texto); }
 .botao-pequeno { min-height: 30px; padding: 0 10px; font-size: 13px; }
 .campo {
   width: 100%; padding: 9px 12px;
-  background: var(--painel2); border: 1px solid var(--borda-campo); border-radius: 8px;
+  background: var(--fundo-campo); border: 1px solid var(--borda-campo); border-radius: 8px;
 }
+.campo:disabled { background-color: var(--fundo-desligado); }
 .campo:focus { border-color: var(--mudo); }
 .campo:focus-visible { outline: 2px solid var(--sinal); outline-offset: 1px; }
 textarea.campo { resize: vertical; line-height: 1.5; }
@@ -226,7 +245,7 @@ textarea.campo { resize: vertical; line-height: 1.5; }
 }
 .trilho-item > span:last-child { text-align: center; line-height: 1.25; }
 .trilho-item:hover { background: var(--painel); }
-.trilho-item[aria-current='page'] { color: var(--texto); background: var(--painel2); }
+.trilho-item[aria-current='page'] { color: var(--texto); background: var(--aba-ativa); }
 .trilho-icone { position: relative; display: grid; place-items: center; }
 .trilho-icone svg { width: 22px; height: 22px; }
 .trilho-conta { margin-top: auto; }
@@ -524,6 +543,8 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .selo-aberto { background: var(--selo-alerta); color: var(--alerta); }
 .selo-andamento { background: var(--selo-violeta); color: var(--violeta); }
 .selo-resolvido { background: var(--selo-ok); color: var(--ok); }
+/* Escuro: em cima de item escolhido ou de cartão, a etiqueta mantém o fundo que tem na lista. Somada ao cinza, a letra perdia leitura. */
+:root:not([data-tema='claro']) :is(.item-conversa:hover, .item-conversa[aria-current='true'], .tabela-acessos) { --selo-violeta: color-mix(in srgb, var(--violeta) 20%, var(--painel)); --selo-erro: color-mix(in srgb, var(--erro) 18%, var(--painel)); }
 .selo-urgente { background: var(--selo-erro); color: var(--erro); }
 .selo-dono { background: var(--selo-violeta); color: var(--violeta); margin-left: 6px; }
 .chamado-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -574,6 +595,7 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 
 /* Fila "Precisa de humano", avisos e reconexão */
 .pilula-num { margin-left: 6px; font-weight: 700; color: var(--alerta); }
+[data-filtro='QUENTE'] .pilula-num { color: var(--quente); }
 .pilula[aria-pressed='true'] .pilula-num { color: var(--tinta); }
 .tag-fila { display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 7px; margin-right: 6px; border-radius: 6px; border: 1px solid; vertical-align: 1px; }
 .tag-humano { color: var(--violeta); background: var(--fundo-com-alguem); border-color: color-mix(in srgb, var(--violeta) 40%, transparent); }
@@ -623,7 +645,7 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .nota-apagar { border: 0; background: none; color: var(--mudo); font-size: 12px; cursor: pointer; padding: 0; }
 .nota-apagar:hover { color: var(--erro); }
 .form-nota { display: grid; gap: 8px; }
-.form-nota textarea { background: color-mix(in srgb, var(--violeta) 6%, transparent); }
+.form-nota textarea { background: var(--fundo-nota-nova); }
 .notas-vazio { font-size: 13px; color: var(--mudo); }
 
 /* Presença: quem mais está na conversa */
@@ -640,7 +662,7 @@ th { color: var(--mudo); font-weight: 500; font-size: 13px; }
 .compor { position: relative; }
 .rapidas {
   position: absolute; left: 28px; right: 28px; bottom: calc(100% - 6px); z-index: 30; list-style: none; margin: 0; padding: 6px;
-  max-height: 280px; overflow-y: auto; border-radius: 12px; background: var(--painel2); border: 1px solid var(--linha-forte); box-shadow: 0 -12px 30px var(--sombra);
+  max-height: 280px; overflow-y: auto; border-radius: 12px; background: var(--fundo-campo); border: 1px solid var(--linha-forte); box-shadow: 0 -12px 30px var(--sombra);
 }
 .rapidas[hidden] { display: none; }
 .rapidas li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
@@ -707,10 +729,12 @@ a.msg-card:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px;
 .temp-ponto.temp-morno { background: var(--morno); }
 .temp-ponto.temp-frio { background: var(--frio); }
 .item-conversa.item-quente { box-shadow: inset 3px 0 0 var(--quente); }
-.lead-card { background: linear-gradient(180deg, var(--calor-do-lead), transparent 70%); }
+.lead-card[data-lead='quente'] { background: linear-gradient(180deg, var(--calor-quente), transparent 70%); }
+.lead-card[data-lead='morno'] { background: linear-gradient(180deg, var(--calor-morno), transparent 70%); }
+.lead-card[data-lead='frio'] { background: linear-gradient(180deg, var(--calor-frio), transparent 70%); }
 .temp-seletor { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.temp-opcao { padding: 8px 6px; border-radius: 8px; border: 1px solid var(--linha-forte); background: var(--painel2); color: var(--mudo); font: 600 13px/1 var(--sans); cursor: pointer; }
-.temp-opcao:hover { background: var(--painel3); }
+.temp-opcao { padding: 8px 6px; border-radius: 8px; border: 1px solid var(--linha-forte); background: var(--fundo-botao); color: var(--mudo); font: 600 13px/1 var(--sans); cursor: pointer; }
+.temp-opcao:hover { background: var(--fundo-botao-mouse); }
 .temp-opcao:focus-visible { outline: 2px solid var(--sinal); outline-offset: 2px; }
 .temp-opcao.temp-quente[aria-pressed='true'] { color: var(--sobre-quente); background: var(--quente); border-color: var(--quente); }
 .temp-opcao.temp-morno[aria-pressed='true'] { color: var(--sobre-morno); background: var(--morno); border-color: var(--morno); }
@@ -925,7 +949,8 @@ a.trilho-empresa-link:hover { background: var(--painel); }
 .menu-mais::backdrop { background: var(--atras-do-dialogo, rgba(5, 7, 12, 0.7)); }
 .menu-mais-itens { display: grid; gap: 4px; }
 .menu-mais-item { display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--texto); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
-.menu-mais-item:hover, .menu-mais-item[aria-current='page'] { background: var(--painel2); }
+.menu-mais-item:hover { background: var(--painel2); }
+.menu-mais-item[aria-current='page'] { background: var(--aba-ativa); }
 @media (max-width: 860px) {
   .so-computador { display: none; }
   .so-celular { display: inline-block; }
@@ -983,7 +1008,7 @@ a.trilho-empresa-link:hover { background: var(--painel); }
   .tabela-acessos td.acesso-nome { display: block; font-size: 16px; font-weight: 600; }
   .tabela-acessos td.acesso-acoes { display: block; margin-top: 4px; }
   .tabela-acessos .acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .tabela-acessos .acoes .botao { min-height: 40px; border-color: var(--linha-forte); background: var(--painel3); color: var(--texto); }
+  .tabela-acessos .acoes .botao { min-height: 40px; border-color: var(--linha-forte); background: var(--fundo-botao-no-cartao); color: var(--texto); }
 }
 
 /* ---------- Acabamento: passar o mouse muda só o fundo; clicar encolhe um pouco ---------- */

@@ -21,36 +21,55 @@ test('app.css: nenhuma cor fixa fora de :root', () => {
   assert.deepEqual([...usadas].filter((v) => !definidas.has(v)), [], 'toda variável usada existe');
 });
 
-// ---------- Modo claro ----------
+// ---------- Contraste nos dois modos ----------
 const variaveis = (seletor) => {
   const bloco = ler('app.css').replace(/\/\*[\s\S]*?\*\//g, '').split(`${seletor} {`)[1].split('\n}')[0];
   return Object.fromEntries([...bloco.matchAll(/(--[\w-]+): ([^;]+);/g)].map((m) => [m[1], m[2]]));
 };
-const claro = { ...variaveis('\n:root'), ...variaveis(":root[data-tema='claro']") };
-const cor = (nome) => {
-  const v = claro[nome];
-  const outra = /^var\((--[\w-]+)\)$/.exec(v);
-  if (outra) return cor(outra[1]);
-  assert.match(v, /^#[0-9a-f]{6}$/, `${nome} é uma cor inteira`);
+const escuro = variaveis('\n:root');
+const claro = { ...escuro, ...variaveis(":root[data-tema='claro']") };
+const misturar = (a, b, parte) => a.map((x, i) => x * parte + b[i] * (1 - parte));
+/** Cor de uma expressão do CSS por cima de uma base (para o que é meio transparente). */
+function cor(tema, expressao, base) {
+  const v = expressao.trim();
+  if (v === 'transparent') return base;
+  if (v.startsWith('var(')) return cor(tema, tema[v.slice(4, -1)], base);
+  const mistura = /^color-mix\(in srgb, (var\([^)]+\)) (\d+)%, (.+)\)$/.exec(v);
+  if (mistura) return misturar(cor(tema, mistura[1], base), cor(tema, mistura[3], base), mistura[2] / 100);
+  assert.match(v, /^#[0-9a-f]{6}$/, `${v} é uma cor inteira`);
   return [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16));
-};
+}
 const brilho = (c) => c.map((x) => x / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0);
 const contraste = (a, b) => {
-  const [x, y] = [brilho(cor(a)), brilho(cor(b))].sort((m, n) => n - m);
+  const [x, y] = [brilho(a), brilho(b)].sort((m, n) => n - m);
   return (x + 0.05) / (y + 0.05);
 };
 
-test('modo claro: todo texto tem contraste de 4,5 ou mais no fundo em que aparece', () => {
-  const pares = [
-    ...['--texto', '--mudo'].flatMap((t) => ['--tinta', '--painel', '--painel2', '--painel3'].map((f) => [t, f])),
-    ['--sinal-texto', '--painel3'], ['--violeta', '--painel3'],
-    ...['--sinal-texto', '--violeta', '--alerta', '--erro', '--ok', '--quente'].flatMap((t) => ['--tinta', '--painel', '--painel2'].map((f) => [t, f])),
-    ['--alerta', '--fundo-espera'], ['--violeta', '--fundo-com-alguem'], ['--quente', '--fundo-quente'], ['--morno', '--fundo-morno'], ['--frio', '--fundo-frio'],
-    ['--alerta', '--selo-alerta'], ['--violeta', '--selo-violeta'], ['--ok', '--selo-ok'], ['--erro', '--selo-erro'], ['--sinal', '--selo-sinal'], ['--alerta', '--fila-alerta'], ['--quente', '--fila-quente'],
-    ['--sobre-alerta', '--alerta-cheio'], ['--sobre-quente', '--quente'], ['--sobre-morno', '--morno'], ['--sobre-frio', '--frio'], ['--sobre-erro', '--erro'],
-    ['--sinal-tinta', '--sinal'], ['--balao-cliente-texto', '--balao-cliente'], ['--balao-ia-texto', '--balao-ia'], ['--sinal-texto', '--balao-ia'], ['--balao-equipe-texto', '--balao-equipe'],
-  ];
-  assert.deepEqual(pares.filter(([t, f]) => contraste(t, f) < 4.5).map(([t, f]) => `${t} em ${f}: ${contraste(t, f).toFixed(2)}`), []);
+for (const [modo, tema] of Object.entries({ escuro, claro })) {
+  test(`modo ${modo}: todo texto tem contraste de 4,5 ou mais no fundo em que aparece`, () => {
+    const v = (nome) => `var(${nome})`;
+    const fundos = ['--tinta', '--painel', '--painel2'];
+    // [texto, fundo, o que está atrás do fundo quando ele é meio transparente]
+    const pares = [
+      ...['--texto', '--mudo'].flatMap((t) => [...fundos, '--painel3'].map((f) => [t, f])),
+      ['--sinal-texto', '--painel3'], ['--violeta', '--painel3'],
+      ...['--sinal-texto', '--violeta', '--alerta', '--erro', '--ok', '--quente'].flatMap((t) => fundos.map((f) => [t, f])),
+      ['--texto', '--fundo-botao'], ['--mudo', '--fundo-botao'], ['--sinal-texto', '--fundo-botao'], ['--texto', '--fundo-campo'], ['--mudo', '--fundo-campo'], ['--mudo', '--fundo-desligado'], ['--texto', '--aba-ativa'],
+      ...['--painel', '--painel2', '--painel3'].flatMap((atras) => [['--alerta', '--fundo-espera', atras], ['--violeta', '--fundo-com-alguem', atras], ['--quente', '--fundo-quente', atras], ['--morno', '--fundo-morno', atras], ['--frio', '--fundo-frio', atras], ['--alerta', '--selo-alerta', atras], ['--ok', '--selo-ok', atras]]),
+      ['--violeta', '--selo-violeta'], ['--erro', '--selo-erro'], ['--sinal', '--selo-sinal', '--painel2'], ['--alerta', '--fila-alerta', '--painel2'], ['--quente', '--fila-quente', '--painel2'], ['--erro', '--fundo-pdf'], ['--frio', '--fundo-imagem'],
+      ['--sobre-alerta', '--alerta-cheio'], ['--sobre-quente', '--quente'], ['--sobre-morno', '--morno'], ['--sobre-frio', '--frio'], ['--sobre-erro', '--erro'],
+      ['--sinal-tinta', '--sinal'], ['--balao-cliente-texto', '--balao-cliente'], ['--balao-ia-texto', '--balao-ia', '--tinta'], ['--sinal-texto', '--balao-ia', '--tinta'], ['--balao-equipe-texto', '--balao-equipe'],
+    ];
+    const fracos = pares
+      .map(([t, f, atras = '--painel']) => [t, f, atras, contraste(cor(tema, v(t)), cor(tema, v(f), cor(tema, v(atras))))])
+      .filter((p) => p[3] < 4.5)
+      .map(([t, f, atras, r]) => `${t} em ${f} sobre ${atras}: ${r.toFixed(2)}`);
+    assert.deepEqual(fracos, []);
+  });
+}
+
+test('Quente, Morno, Frio, "Esperando" e "Com alguém" têm cores diferentes nos dois modos', () => {
+  for (const tema of [escuro, claro]) assert.equal(new Set(['--quente', '--morno', '--frio', '--alerta', '--violeta'].map((n) => cor(tema, `var(${n})`).join())).size, 5);
 });
 
 test('tema.js: escuro sem escolha, troca na hora, guarda por aparelho e aguenta armazenamento bloqueado', () => {
@@ -66,7 +85,7 @@ test('tema.js: escuro sem escolha, troca na hora, guarda por aparelho e aguenta 
   const guardado = {};
   const armazem = { getItem: (k) => guardado[k] ?? null, setItem: (k, v) => (guardado[k] = v) };
   let p = abrir(armazem);
-  assert.deepEqual([p.raiz.dataset.tema, p.tema.atual(), p.barra.cor], [undefined, 'escuro', variaveis('\n:root')['--tinta']]);
+  assert.deepEqual([p.raiz.dataset.tema, p.tema.atual(), p.barra.cor], [undefined, 'escuro', escuro['--tinta']]);
   p.tema.mudar('claro');
   assert.deepEqual([p.raiz.dataset.tema, p.tema.atual(), p.barra.cor], ['claro', 'claro', claro['--tinta']]);
   p = abrir(armazem);

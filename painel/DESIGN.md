@@ -33,6 +33,7 @@ O painel é de trabalho (registro "Operate"). Quem usa:
 
 Cores de significado, só para estado:
 - `--quente`: lead quente;
+- `--morno`: lead morno;
 - `--frio`: lead frio;
 - `--ok`: ativa / pronto;
 - `--alerta`: pede ação (alguém está esperando);
@@ -43,13 +44,17 @@ Cores de significado, só para estado:
 
 **Um lugar só:** toda cor fica em `:root`, no começo do `app.css`. As "de cada lugar" (balões, selo da IA, letra sobre cor cheia, sombras, logo) nascem das principais com `color-mix` ou `var`, então um tema novo troca as principais e quase tudo acompanha. O teste `cores.test.js` falha se aparecer cor fixa fora dali.
 
-**Escuro e claro:** o escuro é o padrão. O claro fica em `:root[data-tema='claro']`, logo abaixo do escuro, e só troca cores: nada de tamanho ou posição. `tema.js` lê a escolha do aparelho e põe o `data-tema` antes de a página aparecer; a escolha fica em Conta, "Aparência". Regras do claro:
+**Escuro e claro:** o escuro é o padrão. O claro fica em `:root[data-tema='claro']`, logo abaixo do escuro, e só troca cores: nada de tamanho ou posição. `tema.js` lê a escolha do aparelho e põe o `data-tema` antes de a página aparecer; a escolha fica em Conta, "Aparência". Nos dois modos, todo texto tem contraste de 4,5 ou mais no fundo em que aparece (o teste `cores.test.js` confere os pares). Regras do claro:
 
-- todo texto tem contraste de 4,5 ou mais no fundo em que aparece (o teste `cores.test.js` confere os pares);
 - etiqueta tem fundo bem claro da própria cor e texto escuro da mesma cor;
 - âmbar de texto é escuro (`--alerta`); âmbar preenchido é vivo com letra escura (`--alerta-cheio`, `--sobre-alerta`);
-- "Morno" tem cor própria (`--morno`), porque sobre fundo claro se confundia com o âmbar de "Esperando";
+- o que se clica ou se preenche (botão, campo, lista de escolher) é branco com borda; cinza é só para o que está desligado;
+- a aba ativa do menu tem fundo próprio (`--aba-ativa`), mais forte que os outros cinzas;
 - cliente é balão branco com borda, IA é ciano claro com o selo "IA", equipe é violeta cheio com letra branca.
+
+**Lead, nos dois modos:** Quente, Morno e Frio têm cada um a sua cor (`--quente`, `--morno`, `--frio`), e Morno é amarelo, diferente do âmbar de "Esperando". A área "Lead" só ganha cor depois de classificada. O número de "Quentes" usa a cor de Quente.
+
+**Desligado:** cinza, sem borda, com letra legível (`--fundo-desligado`). Nada de deixar meio transparente: a letra some.
 
 **Espera:** "Esperando a equipe" e "Esperando resposta" são âmbar. Acima de 1 h, a etiqueta fica preenchida (`.tag-cheia`). O número de Conversas no menu usa o mesmo âmbar.
 

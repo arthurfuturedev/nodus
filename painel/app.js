@@ -1520,7 +1520,7 @@ function desenharLado() {
     : `Preenchido por ${c.agente_nome} quando passa o cliente para a equipe. A equipe também pode escrever.`;
   lado.innerHTML = `
     <header class="lado-topo"><h2>Cliente</h2><button type="button" class="botao botao-pequeno botao-fantasma" id="fechar-lado">Fechar</button></header>
-    <section class="lado-bloco lead-card" aria-labelledby="titulo-lead">
+    <section class="lado-bloco lead-card"${ROTULO_TEMP[c.lead_temperatura] ? ` data-lead="${c.lead_temperatura.toLowerCase()}"` : ''} aria-labelledby="titulo-lead">
       <h3 id="titulo-lead">Lead</h3>
       <div class="temp-seletor" role="group" aria-label="Temperatura do lead">
         ${Object.keys(ROTULO_TEMP)
