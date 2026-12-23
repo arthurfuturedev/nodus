@@ -901,7 +901,7 @@ async function carregarConversas({ silencioso = false } = {}) {
   if (estado.busca) q.set('busca', estado.busca);
   try {
     // Com busca ou filtro a lista vem cortada: o número do menu continua o da empresa inteira.
-    const [conversas, fila] = await Promise.all([api(`/api/conversas?${q}`), q.size ? api('/api/fila') : null]);
+    const [conversas, fila] = await Promise.all([api(`/api/conversas?${q}`), String(q) ? api('/api/fila') : null]);
     estado.conversas = conversas;
     estado.totalEsperando = fila ? fila.esperando : conversas.filter((c) => c.esperando).length;
   } catch (e) {
