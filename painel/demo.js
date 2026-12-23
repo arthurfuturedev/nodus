@@ -55,6 +55,11 @@
     };
     // A pausa conta da passagem ou da última resposta da equipe, como no servidor.
     if (passadoEm) c.agente_ativo = false;
+    const primeira = msgs.find(([autor]) => autor === 'equipe');
+    c.marcos = [
+      ...(passadoEm ? [{ tipo: 'passou', quem: nomeAgente(agente_id), em: passadoEm }] : []),
+      ...(primeira ? [{ tipo: 'assumiu', quem: primeira[3], em: agora + primeira[2] - 1000 }] : []),
+    ];
     c.pausado_em = c.agente_ativo ? null : passadoEm || agora + (msgs.findLast(([autor]) => autor === 'equipe')?.[2] ?? 0);
     for (const [autor, texto, quando, usuario_nome, anexos] of msgs) c.mensagens.push({ id: proximoId++, autor, texto, criado_em: agora + quando, usuario_nome: usuario_nome || null, anexos: anexos || null });
     conversas.push(c);
@@ -435,7 +440,7 @@
       const eu = papel === 'nodus' ? { id: 1, nome: 'Você (demonstração)' } : { id: 2, nome: 'Rafael' };
       if (!mConversa[2]) {
         c.nao_lidas = 0;
-        return { conversa: resumo(c), mensagens: c.mensagens, tem_mais: false, notas: c.notas, humanAgentAprovado: false, pausaHoras: 24 };
+        return { conversa: resumo(c), mensagens: c.mensagens, tem_mais: false, notas: c.notas, marcos: c.marcos, humanAgentAprovado: false, pausaHoras: 24 };
       }
       if (mConversa[2] === '/presenca') return { pessoas: c.pessoas };
       if (mConversa[2] === '/lead') {
@@ -460,6 +465,7 @@
       }
       if (mConversa[2] === '/responder') {
         if (!janela(c).aberta) throw erro(409, 'Passaram mais de 24 horas da última mensagem do cliente.');
+        if (c.agente_ativo) c.marcos.push({ tipo: 'assumiu', quem: eu.nome, em: Date.now() - 1000 });
         c.mensagens.push({ id: proximoId++, autor: 'equipe', texto: corpo.texto, criado_em: Date.now(), usuario_nome: papel === 'nodus' ? 'Você' : 'Rafael' });
         c.agente_ativo = false;
         c.pausado_em = Date.now();
@@ -467,6 +473,7 @@
         return { ok: true, conversa: resumo(c) };
       }
       c.agente_ativo = corpo.ativo === true;
+      c.marcos.push({ tipo: c.agente_ativo ? 'devolveu' : 'assumiu', quem: eu.nome, em: Date.now() });
       c.pausado_em = c.agente_ativo ? null : Date.now();
       c.humano_em = null;
       return { conversa: resumo(c) };

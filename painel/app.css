@@ -163,7 +163,6 @@ textarea.campo { resize: vertical; line-height: 1.5; }
 .contato { font: 600 22px/1.2 var(--sans); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .contato-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0; color: var(--mudo); font-size: 13px; }
 .contato-meta .temp { margin-left: 0; }
-.janela-alerta { color: var(--alerta); }
 .conversa-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .quem-estado { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; font-size: 14px; color: var(--violeta); }
 .quem-estado[data-ativo='true'] { color: var(--sinal-texto); }
@@ -778,3 +777,14 @@ a.trilho-empresa-link:hover { background: var(--painel); }
   .trilho.com-mais [data-no-mais] { display: none; }
   .trilho.com-mais .trilho-mais { display: grid; }
 }
+
+/* ---------- Fase 4: prazo do Messenger, quem assumiu e devolveu, e o botão Assumir ---------- */
+.prazo[data-pouco='true'] { color: var(--alerta); font-weight: 600; }
+.prazo[data-vencido='true'] { color: var(--erro); font-weight: 600; }
+.marco { align-self: center; margin: 10px 0; font-size: 12px; text-align: center; color: var(--mudo); }
+/* Violeta é a cor de quem é gente; o ciano cheio continua só no Enviar. */
+.botao-assumir { font-weight: 600; background: color-mix(in srgb, var(--violeta) 18%, transparent); border-color: color-mix(in srgb, var(--violeta) 65%, transparent); }
+.botao-assumir:hover { background: color-mix(in srgb, var(--violeta) 28%, transparent); }
+
+/* O valor da conta nunca quebra em duas linhas; quem quebra é o rótulo. */
+.conta-linha dd { white-space: nowrap; }

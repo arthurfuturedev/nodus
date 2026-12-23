@@ -252,3 +252,25 @@ test('chamado urgente: o aviso em tempo real diz quem abriu e se é urgente', as
   assert.equal(sse.por, 'nodus');
   assert.equal(sse.assunto, 'Agente parou');
 });
+
+test('linha do tempo: quem passou, assumiu e devolveu, com nome e hora de verdade', async () => {
+  const msg = { pagina_id: '900000000000001', contato_id: '950', texto: 'Oi' };
+  const { dados } = await pedir(baseInterna, '/api/n8n/mensagem-recebida', { metodo: 'POST', corpo: msg });
+  const id = dados.conversa_id;
+  const marcos = async () => (await pedir(baseExterna, `/api/conversas/${id}`, { quem: 'arthur' })).dados.marcos.map((m) => [m.tipo, m.quem]);
+  const agente = (ativo) => pedir(baseExterna, `/api/conversas/${id}/agente`, { metodo: 'POST', quem: 'arthur', corpo: { ativo } });
+  assert.deepEqual(await marcos(), []);
+  const inicio = Date.now();
+  await pedir(baseInterna, '/api/n8n/evento', { metodo: 'POST', corpo: { ...msg, tipo: 'resumo', texto: 'Telles passou Rita para Keni' } });
+  await agente(false);
+  await agente(true);
+  assert.deepEqual(await marcos(), [['passou', 'Telles'], ['assumiu', 'Arthur'], ['devolveu', 'Arthur']]);
+
+  // Responder pelo app da Meta também tira do agente, mas só a primeira resposta vira uma linha.
+  const eco = (texto) => pedir(baseInterna, '/api/n8n/eco', { metodo: 'POST', corpo: { pagina_id: msg.pagina_id, contato_id: '950', texto } });
+  await eco('Aqui é o Keni');
+  await eco('Pode ser amanhã?');
+  assert.deepEqual((await marcos()).slice(3), [['assumiu', 'A equipe']]);
+  const { marcos: linhas } = (await pedir(baseExterna, `/api/conversas/${id}`, { quem: 'arthur' })).dados;
+  assert.ok(linhas.every((m) => m.em >= inicio - 1000 && m.em <= Date.now()));
+});

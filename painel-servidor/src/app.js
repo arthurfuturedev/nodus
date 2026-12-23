@@ -99,6 +99,29 @@ export function dividirResposta(textoResposta, dividir = true) {
   return saida;
 }
 
+/**
+ * Linhas discretas no meio da conversa: quem passou, assumiu e devolveu. Saem dos eventos já gravados, então valem
+ * também para conversas antigas. Resposta da equipe só vira linha quando foi ela que tirou a conversa do agente.
+ */
+export function marcosDaConversa(eventos, agente_nome) {
+  const saida = [];
+  for (const { tipo, texto, criado_em: em } of eventos) {
+    const antes = saida[saida.length - 1];
+    let m = null;
+    if (tipo === 'visita' || tipo === 'resumo') m = { tipo: 'passou', quem: agente_nome };
+    else if (tipo === 'equipe') {
+      const quem = / pausou nessa conversa\.$/.test(texto) && antes?.tipo !== 'assumiu' && /^(.+?) respondeu /.exec(texto)?.[1];
+      // O evento é gravado logo depois da mensagem; 1 s antes, a linha aparece acima dela.
+      if (quem) m = { tipo: 'assumiu', quem, em: em - 1000 };
+    } else {
+      const [, quem, acao] = /^(.+?) (assumiu a conversa|devolveu a conversa|voltou a atender) /.exec(texto) || [];
+      if (acao) m = { tipo: { 'assumiu a conversa': 'assumiu', 'devolveu a conversa': 'devolveu', 'voltou a atender': 'voltou' }[acao], quem };
+    }
+    if (m) saida.push({ em, ...m });
+  }
+  return saida;
+}
+
 export function janelaDaConversa(conversa, agora = Date.now()) {
   const ultima = conversa.ultima_entrada_em;
   if (!ultima) return { aberta: false, ate: null, humanAgentAte: null };
@@ -970,6 +993,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         mensagens,
         tem_mais,
         notas: repo.notas(c.id),
+        marcos: marcosDaConversa(repo.eventosDeAtendimento(c.id), nomeDoAgente(c.agente_id)),
         humanAgentAprovado: config.humanAgentAprovado,
         pausaHoras: config.pausaHoras,
       };

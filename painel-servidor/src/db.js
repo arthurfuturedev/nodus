@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS eventos (
 );
 CREATE INDEX IF NOT EXISTS eventos_data ON eventos (criado_em);
 CREATE INDEX IF NOT EXISTS eventos_agente ON eventos (agente_id, criado_em);
+CREATE INDEX IF NOT EXISTS eventos_conversa ON eventos (conversa_id);
 
 CREATE TABLE IF NOT EXISTS ajustes (
   chave TEXT PRIMARY KEY,
@@ -710,6 +711,11 @@ function criarRepositorio(db) {
         args.push(Number(antes));
       }
       return db.prepare(`SELECT * FROM eventos WHERE ${filtros.join(' AND ')} ORDER BY id DESC LIMIT ?`).all(...args, Math.min(limite, 300));
+    },
+
+    /** Eventos que mudaram quem atende a conversa, do mais antigo ao mais novo. */
+    eventosDeAtendimento(conversa_id) {
+      return db.prepare("SELECT tipo, texto, criado_em FROM eventos WHERE conversa_id = ? AND tipo IN ('pausa', 'equipe', 'visita', 'resumo') ORDER BY id").all(Number(conversa_id));
     },
 
     contarEventos({ agentes, desde, incluirSemAgente = false }) {

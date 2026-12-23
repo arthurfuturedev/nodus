@@ -89,10 +89,13 @@ const diaMes = (ms) => new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit'
 function atendimento(c, pausaHoras) {
   const HORA = 3600e3;
   const ate = c.agente_ativo ? c.humano_em && c.humano_em + 24 * HORA : pausaHoras > 0 && c.pausado_em ? c.pausado_em + pausaHoras * HORA : null;
-  if (ate && ate > Date.now()) return { equipe: true, texto: `Com a equipe até ${dataHora(ate)}` };
-  if (c.agente_ativo) return { equipe: false, texto: `${c.agente_nome} está respondendo` };
-  return { equipe: true, texto: ate ? `${c.agente_nome} volta na próxima mensagem` : 'Com a equipe' };
+  if (ate && ate > Date.now()) return { equipe: true, ate, texto: `${c.agente_nome} em pausa até ${dataHora(ate)}`, dica: `A conversa está com a equipe. Depois disso, ${c.agente_nome} volta a responder sozinho. Não é o prazo do Messenger.` };
+  if (c.agente_ativo) return { equipe: false, texto: `${c.agente_nome} está respondendo`, dica: '' };
+  return ate
+    ? { equipe: true, texto: `${c.agente_nome} volta na próxima mensagem`, dica: `A pausa venceu em ${dataHora(ate)}. ${c.agente_nome} responde quando o cliente escrever.` }
+    : { equipe: true, texto: `${c.agente_nome} em pausa`, dica: 'A conversa está com a equipe até alguém devolver.' };
 }
+const htmlEstado = (quem) => `<span class="quem-estado" data-ativo="${!quem.equipe}"${quem.dica ? ` title="${esc(quem.dica)}"` : ''}>${quem.equipe ? '' : '<svg aria-hidden="true"><use href="#i-ondas"/></svg>'}${esc(quem.texto)}</span>`;
 const nomeDe = (c) => c.contato_nome || (c.canal === 'whatsapp' ? `+${c.contato_id}` : `Contato final ${String(c.contato_id).slice(-4)}`);
 
 // Dentro de uma empresa, a equipe Nodus manda x-empresa: o servidor devolve só o que é dela.
@@ -1010,16 +1013,27 @@ async function carregarAntigas() {
 }
 
 const htmlLista = (d) =>
-  `${d.tem_mais ? '<li class="mais-antigas"><button type="button" class="botao botao-pequeno botao-fantasma" id="mais-antigas">Ver mensagens anteriores</button></li>' : ''}${htmlMensagens(d.mensagens, d.conversa.agente_nome)}`;
+  `${d.tem_mais ? '<li class="mais-antigas"><button type="button" class="botao botao-pequeno botao-fantasma" id="mais-antigas">Ver mensagens anteriores</button></li>' : ''}${htmlMensagens(
+    d.mensagens,
+    d.conversa.agente_nome,
+    // Com mensagens antigas por carregar, um marco de antes delas ficaria solto no topo.
+    (d.marcos || []).filter((m) => TEXTO_DO_MARCO[m.tipo] && (!d.tem_mais || m.em >= (d.mensagens[0]?.criado_em ?? 0))),
+  )}`;
 
 function etiquetaJanela(c, humanAgentAprovado) {
   const j = c.janela;
   if (!j.ate) return '';
-  if (j.aberta) return `<span>Responder até ${esc(dataHora(j.ate))}</span>`;
-  if (humanAgentAprovado && j.humanAgentAte && Date.now() < j.humanAgentAte) {
-    return `<span class="janela-alerta">Fora das 24 h: responder como agente humano até ${esc(dataHora(j.humanAgentAte))}</span>`;
+  const canal = c.canal === 'whatsapp' ? 'WhatsApp' : 'Messenger';
+  const falta = j.ate - Date.now();
+  if (falta > 0) {
+    const n = falta >= 3600e3 ? Math.floor(falta / 3600e3) : Math.ceil(falta / 60e3);
+    const dica = `A Meta deixa responder até ${dataHora(j.ate)}: 24 h depois da última mensagem do cliente. Não é a pausa de ${c.agente_nome}.`;
+    return `<span class="prazo"${falta < 3 * 3600e3 ? ' data-pouco="true"' : ''} title="${esc(dica)}">Prazo do ${canal}: ${n === 1 ? 'resta' : 'restam'} ${n} ${falta >= 3600e3 ? 'h' : 'min'}</span>`;
   }
-  return '<span class="janela-alerta">Fora da janela de 24 h</span>';
+  if (humanAgentAprovado && j.humanAgentAte && Date.now() < j.humanAgentAte) {
+    return `<span class="prazo" data-pouco="true">Prazo do ${canal} vencido: responder como agente humano até ${esc(dataHora(j.humanAgentAte))}</span>`;
+  }
+  return `<span class="prazo" data-vencido="true" title="${esc(`Venceu em ${dataHora(j.ate)}. A Meta só deixa responder de novo quando o cliente escrever.`)}">Prazo do ${canal} vencido</span>`;
 }
 
 function canalTemToken(agente_id, canal_id) {
@@ -1054,11 +1068,32 @@ function htmlCards(cards) {
   return `<div class="msg-balao msg-balao-cards">Mandou ${cards.length === 1 ? '1 imóvel' : `${cards.length} imóveis`}</div><div class="msg-cards" role="list">${itens}</div>`;
 }
 
-function htmlMensagens(mensagens, nomeAgente) {
+const TEXTO_DO_MARCO = {
+  passou: () => 'Passada para a equipe',
+  assumiu: (m) => `${m.quem} assumiu`,
+  devolveu: () => 'Devolvida para a IA',
+  voltou: () => 'Voltou para a IA',
+};
+const DICA_DO_MARCO = {
+  passou: (m) => `Por ${m.quem}`,
+  devolveu: (m) => `Por ${m.quem}`,
+  voltou: () => 'Sozinha: a pausa venceu sem resposta da equipe',
+};
+
+function htmlMensagens(mensagens, nomeAgente, marcos = []) {
   let diaAnterior = '';
   let autorAnterior = '';
-  return mensagens
+  // Os marcos entram pela hora. No mesmo instante, a mensagem vem antes (sort é estável).
+  const linhas = [...mensagens, ...marcos].sort((a, b) => (a.criado_em ?? a.em) - (b.criado_em ?? b.em));
+  return linhas
     .map((m) => {
+      if (m.em) {
+        const dia = new Date(m.em).toDateString();
+        const separador = dia !== diaAnterior ? `<li class="dia">${esc(rotuloDia(m.em))}</li>` : '';
+        diaAnterior = dia;
+        autorAnterior = '';
+        return `${separador}<li class="marco" title="${esc(DICA_DO_MARCO[m.tipo]?.(m) || '')}">${esc(TEXTO_DO_MARCO[m.tipo](m))} às ${esc(hhmm(m.em))}</li>`;
+      }
       const dia = new Date(m.criado_em).toDateString();
       let partes = '';
       if (dia !== diaAnterior) {
@@ -1132,8 +1167,8 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
         </p>
       </div>
       <div class="conversa-acoes">
-        <span class="quem-estado" data-ativo="${!quem.equipe}">${quem.equipe ? '' : '<svg aria-hidden="true"><use href="#i-ondas"/></svg>'}${esc(quem.texto)}</span>
-        <button type="button" class="botao botao-pequeno${c.agente_ativo ? '' : ' botao-devolver'}" id="trocar-quem" data-ativo="${!c.agente_ativo}" title="${esc(nota)}">${c.agente_ativo ? 'Assumir conversa' : `Devolver ao ${esc(nomeAgente)}`}</button>
+        ${htmlEstado(quem)}
+        <button type="button" class="botao botao-pequeno${c.agente_ativo ? ' botao-assumir' : ' botao-devolver'}" id="trocar-quem" data-ativo="${!c.agente_ativo}" title="${esc(nota)}">${c.agente_ativo ? 'Assumir conversa' : `Devolver ao ${esc(nomeAgente)}`}</button>
         <button type="button" class="botao botao-pequeno botao-fantasma alternar-lado" id="alternar-lado" aria-controls="lado" aria-expanded="${estado.ladoAberto}">Dados do cliente${nNotas ? ` <b>${nNotas}</b>` : ''}</button>
       </div>
     </header>
@@ -1191,6 +1226,24 @@ function desenharConversa({ mesma = false, manterRolagem = false } = {}) {
   }
   desenharLado();
 }
+
+// Os prazos do cabeçalho andam sozinhos, sem redesenhar a conversa. Quando o do Messenger vence, a caixa de resposta fecha.
+setInterval(() => {
+  const d = estado.detalhe;
+  if (!d || estado.aba !== 'conversas' || d.conversa.id !== estado.atual) return;
+  const c = d.conversa;
+  if (c.janela.aberta && c.janela.ate <= Date.now()) {
+    c.janela.aberta = false;
+    return desenharConversa({ mesma: true, manterRolagem: true });
+  }
+  for (const [seletor, html] of [['#conversa .prazo', etiquetaJanela(c, d.humanAgentAprovado)], ['#conversa .quem-estado', htmlEstado(atendimento(c, d.pausaHoras))]]) {
+    const molde = document.createElement('template');
+    molde.innerHTML = html;
+    const el = $(seletor);
+    const novo = molde.content.firstElementChild;
+    if (el && novo && !el.isEqualNode(novo)) el.replaceWith(novo);
+  }
+}, 30e3);
 
 // ---------- Respostas rápidas: / no campo de resposta ----------
 const rapidas = { aberto: false, itens: [], ativo: 0, inicio: 0 };
@@ -1359,8 +1412,9 @@ function desenharLado() {
     return;
   }
   const c = d.conversa;
-  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.humano_em, d.notas, c.lead_temperatura, c.lead_manual, c.lead_motivo, c.lead_orcamento, c.lead_interesse, c.lead_em, fichaDesatualizada(c)]);
+  const chave = JSON.stringify([c.id, c.contato_nome, c.telefone, c.resumo, c.resumo_por, c.resumo_em, c.agente_ativo, c.humano_em, c.pausado_em, c.janela.ate, d.notas, c.lead_temperatura, c.lead_manual, c.lead_motivo, c.lead_orcamento, c.lead_interesse, c.lead_em, fichaDesatualizada(c)]);
   if (lado.dataset.chave === chave && !lado.hidden) return;
+  const pausa = atendimento(c, d.pausaHoras);
   const mesma = lado.dataset.conversa === String(c.id);
   const guardado = mesma
     ? { nome: $('#lado-nome')?.value, telefone: $('#lado-telefone')?.value, resumo: $('#lado-resumo')?.value, nota: $('#nota-texto')?.value, foco: lado.contains(document.activeElement) ? document.activeElement.id : '' }
@@ -1418,6 +1472,8 @@ function desenharLado() {
       <h3>Atendimento</h3>
       <dl class="lado-fato">
         <dt>Situação</dt><dd>${esc(rotuloSituacao(c))}</dd>
+        ${pausa.ate ? `<dt>Pausa de ${esc(c.agente_nome)}</dt><dd>Até ${esc(dataHora(pausa.ate))}</dd>` : ''}
+        ${c.janela.ate ? `<dt>Prazo do ${c.canal === 'whatsapp' ? 'WhatsApp' : 'Messenger'}</dt><dd>${c.janela.ate > Date.now() ? 'Até' : 'Venceu em'} ${esc(dataHora(c.janela.ate))}</dd>` : ''}
         <dt>Canal</dt><dd>${esc(c.pagina_nome)} (${c.canal === 'whatsapp' ? 'WhatsApp' : 'Messenger'})</dd>
         <dt>Desde</dt><dd>${c.criado_em ? esc(dataHora(c.criado_em)) : '—'}</dd>
       </dl>
@@ -2274,7 +2330,7 @@ async function carregarCustos(empresaId = '') {
     : '<tbody><tr><td class="mudo">Sem dados neste mês.</td></tr></tbody>';
 }
 
-const FONTE_DA_IA = { real: 'valor real da Anthropic', rateio: 'parte dela no valor real da Anthropic', estimado: 'estimado pelo painel' };
+const FONTE_DA_IA = { real: 'valor real da Anthropic', rateio: 'valor real, dividido pelo uso', estimado: 'estimado pelo painel' };
 
 function desenharCustosPorEmpresa(r) {
   const grade = $('#custos-empresas');
