@@ -114,8 +114,12 @@ test('demonstração: a sobra e a IA da empresa são as mesmas em Visão geral, 
     const ficha = await pedir(`/api/empresas/${e.id}`);
     const custos = await pedir(`/api/custos?empresa_id=${e.id}`);
     const cartao = topo.porEmpresa.find((x) => x.id === e.id);
-    for (const [onde, sobra] of [['Visão geral', e.mes.sobra], ['Cadastro', ficha.mes.sobra], ['cartão de Custos', cartao.sobra]]) assert.ok(Math.abs(sobra - custos.assinatura.sobra) < 0.005, `${e.id} em ${onde}: ${sobra} e ${custos.assinatura.sobra}`);
-    for (const ia of [e.mes.ia, ficha.mes.ia]) assert.ok(Math.abs(ia - custos.assinatura.ia) < 0.005);
+    const sobras = [e.mes.sobra, ficha.mes.sobra, cartao.sobra, custos.assinatura.sobra];
+    if (e.status === 'implantacao') assert.deepEqual(sobras, [null, null, null, null], e.id);
+    else for (const sobra of sobras) assert.ok(Math.abs(sobra - custos.assinatura.sobra) < 0.005, `${e.id}: ${sobras}`);
+    for (const ia of [e.mes.ia, ficha.mes.ia]) assert.ok(Math.abs(ia - custos.assinatura.ia - custos.assinatura.implantacao) < 0.005);
   }
-  assert.ok(Math.abs(topo.porEmpresa.reduce((n, e) => n + e.sobra, 0) - topo.assinatura.sobra) < 0.005, 'as empresas somam o total');
+  assert.ok(topo.assinatura.implantacao > 0, 'a demonstração tem uma empresa em implantação');
+  const soma = topo.porEmpresa.reduce((n, e) => n + (e.sobra ?? 0), 0) - topo.assinatura.implantacao;
+  assert.ok(Math.abs(soma - topo.assinatura.sobra) < 0.005, 'as empresas ativas, menos a implantação, somam o total');
 });

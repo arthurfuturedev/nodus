@@ -57,10 +57,11 @@ const urlSegura = (u) => (typeof u === 'string' && /^(https:\/\/|data:image\/svg
 const nodus = () => estado.usuario?.papel === 'nodus';
 const agente = (id) => estado.agentes.find((a) => a.id === id);
 
-function brl(n, casas) {
+// Dinheiro sempre com 2 casas. Gasto de menos de um centavo não aparece como zero.
+function brl(n) {
   if (n == null || Number.isNaN(n)) return '—';
-  const c = casas ?? (n !== 0 && Math.abs(n) < 1 ? 4 : 2);
-  return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: c, maximumFractionDigits: c });
+  if (n > 0 && n < 0.01) return '<\u00a0R$\u00a00,01';
+  return (Math.abs(n) < 0.005 ? 0 : n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 const inteiro = (n) => Number(n || 0).toLocaleString('pt-BR');
 const precoCurto = (n) => (n ? n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }) : 'Preço sob consulta');
@@ -292,8 +293,36 @@ $('#abrir-conta').addEventListener('click', () => {
   $('#ir-acessos').hidden = !nodus();
   $('#senha-erro').textContent = '';
   $('#form-senha').reset();
+  $('#form-anthropic').reset();
   desenharAvisosConta();
+  desenharCustoReal();
   $('#dialogo-conta').showModal();
+});
+
+// Valor real cobrado pela Anthropic: só os donos ligam. A chave vai direto para o servidor e nunca volta para a tela.
+async function desenharCustoReal() {
+  const bloco = $('#conta-anthropic');
+  bloco.hidden = true;
+  if (!dono()) return;
+  const r = await api('/api/custos').catch(() => null);
+  if (!r) return;
+  bloco.hidden = false;
+  $('#anthropic-estado').textContent = r.realLigado
+    ? r.realErro || `Ligado. Custos usa o valor cobrado pela Anthropic${r.real ? `, atualizado em ${dataHora(r.real.atualizadoEm)}` : ''}.`
+    : 'Hoje o gasto com IA é estimado pelo painel. Para usar o valor cobrado, crie uma Admin key no Claude Console (Settings, Admin keys) e cole aqui. Ela só lê relatórios de custo e fica guardada no servidor.';
+  $('#form-anthropic').hidden = r.realLigado;
+}
+
+$('#form-anthropic').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const campo = $('#chave-anthropic');
+  await comBotao(e.submitter || $('#form-anthropic button'), async () => {
+    await api('/api/custos/chave', { metodo: 'POST', corpo: { chave: campo.value.trim() } });
+    campo.value = '';
+    aviso('Painel ligado ao custo real da Anthropic.');
+    await desenharCustoReal();
+    if (estado.aba === 'custos') await carregarCustos(estado.custosEmpresa);
+  });
 });
 
 $('#ir-acessos').addEventListener('click', () => {
@@ -1672,7 +1701,7 @@ $('#conversa').addEventListener('click', async (e) => {
 });
 
 // ---------- Eventos ----------
-const NOMES_EVENTO = { mensagem: 'mensagens recebidas', resposta: 'respostas do agente', equipe: 'respostas da equipe', visita: 'visitas agendadas', post: 'posts', chamado: 'chamados', erro: 'erros' };
+const RESUMO_24H = [['mensagem', 'Mensagens recebidas'], ['resposta', 'Respostas da IA'], ['visita', 'Visitas agendadas']];
 estado.eventosAgente = '';
 estado.eventosTipo = '';
 estado.eventos_ultimo = null;
@@ -1744,10 +1773,7 @@ async function carregarEventos({ mais = false } = {}) {
   if (r.itens.length) estado.eventos_ultimo = r.itens.at(-1);
   $('#mais-eventos').hidden = r.itens.length < 80;
   if (!mais) {
-    $('#resumo-24h').innerHTML = Object.entries(NOMES_EVENTO)
-      .filter(([tipo]) => tipo !== 'erro' || r.ultimas24h.erro)
-      .map(([tipo, nome]) => `<div class="numero-24h"><b>${inteiro(r.ultimas24h[tipo] || 0)}</b><span>${esc(nome)} em 24 h</span></div>`)
-      .join('');
+    $('#resumo-24h').innerHTML = RESUMO_24H.map(([tipo, nome]) => `<div class="numero-24h"><b>${inteiro(r.ultimas24h[tipo] || 0)}</b><span>${nome}</span></div>`).join('');
   }
 }
 
@@ -2226,7 +2252,8 @@ $('#custos-agente').addEventListener('change', (e) => {
 
 // Custos seguem a Visão geral: no topo, um cartão por empresa; clicar abre os custos só daquela empresa.
 async function carregarCustos(empresaId = '') {
-  if (empresaId !== estado.custosEmpresa) {
+  const outraTela = empresaId !== estado.custosEmpresa;
+  if (outraTela) {
     estado.custosEmpresa = empresaId;
     estado.custosAgente = '';
   }
@@ -2265,39 +2292,18 @@ async function carregarCustos(empresaId = '') {
   $('#bloco-por-empresa').hidden = Boolean(emp);
   if (!emp) desenharCustosPorEmpresa(r);
   $('#cotacao').innerHTML = `
-    <span>Dólar <b>${brl(r.cambio.dolar, 2)}</b> + IOF ${pct(r.cambio.iof)}</span>
-    <span class="mudo pequeno">${r.cambio.em ? `${esc(r.cambio.fonte)}, atualizado ${esc(dataHora(r.cambio.em))}` : 'valor fixo do .env, ainda sem atualização automática'}</span>
-    <span class="mudo pequeno">${
+    <span>Dólar a ${brl(r.cambio.dolar)} + IOF de ${pct(r.cambio.iof)}${r.cambio.em ? ` (${esc(r.cambio.fonte)}, ${esc(dataHora(r.cambio.em))})` : ', valor fixo, ainda sem atualização automática'}.</span>
+    <span>${
       r.real
-        ? `<span class="real-badge">Ligado ao painel da Claude</span>, atualizado ${esc(dataHora(r.real.atualizadoEm))}`
+        ? `Valor cobrado pela Anthropic atualizado em ${esc(dataHora(r.real.atualizadoEm))}.`
         : r.realLigado
           ? r.realErro
-            ? `Painel da Claude: ${esc(r.realErro)}`
-            : 'O valor cobrado pela Anthropic é um só: cada empresa entra com a parte dela, pelo uso'
-          : estado.usuario.dono
-            ? 'Valores estimados pelo painel. O valor real cobrado pela Anthropic ainda não está ligado.'
-            : 'Valor real da Anthropic: um dono da Nodus liga no painel'
+            ? `Anthropic: ${esc(r.realErro)}`
+            : 'O valor cobrado pela Anthropic é um só: cada empresa entra com a parte dela, pelo uso.'
+          : 'Gasto com IA estimado pelo painel. Para usar o valor cobrado pela Anthropic, <button type="button" class="link-botao" id="ligar-em-conta">ligue em Conta</button>.'
     }</span>
-    <button type="button" class="botao botao-pequeno" id="atualizar-custos">Atualizar agora</button>`;
-  const ligar = $('#ligar-anthropic');
-  ligar.hidden = estado.demo || r.realLigado || !estado.usuario.dono || Boolean(emp);
-  ligar.innerHTML = ligar.hidden
-    ? ''
-    : `<p class="pequeno">Ligue ao valor real cobrado pela Anthropic: crie uma Admin key no Claude Console (Settings, Admin keys) e cole aqui. Ela só lê relatórios de custo e fica guardada no servidor.</p>
-      <form class="ligar-linha" id="form-ligar-anthropic">
-        <input type="password" class="campo" id="chave-anthropic" autocomplete="off" spellcheck="false" placeholder="sk-ant-admin..." aria-label="Admin key da Anthropic" required>
-        <button type="submit" class="botao botao-principal">Ligar</button>
-      </form>`;
-  $('#form-ligar-anthropic')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const campo = $('#chave-anthropic');
-    await comBotao(e.submitter || $('#form-ligar-anthropic button'), async () => {
-      await api('/api/custos/chave', { metodo: 'POST', corpo: { chave: campo.value.trim() } });
-      campo.value = '';
-      aviso('Painel ligado ao custo real da Anthropic.');
-      await carregarCustos(estado.custosEmpresa);
-    });
-  });
+    <button type="button" class="link-botao" id="atualizar-custos">Atualizar agora</button>`;
+  $('#ligar-em-conta')?.addEventListener('click', () => $('#abrir-conta').click());
   $('#atualizar-custos').addEventListener('click', (e) =>
     comBotao(e.currentTarget, async () => {
       await api('/api/custos/atualizar', { metodo: 'POST' });
@@ -2307,30 +2313,46 @@ async function carregarCustos(empresaId = '') {
   );
   const a = r.assinatura;
   const umAgente = r.agentes.length === 1;
-  const quem = estado.custosAgente && umAgente ? r.agentes[0].nome : emp ? emp.nome : null;
+  const quem = estado.custosAgente && umAgente ? r.agentes[0].nome : emp ? emp.nome : 'Nodus';
+  const linha = (rotulo, valor, menos = true) => `<div class="conta-linha${menos ? ' menos' : ''}"><dt>${rotulo}</dt><dd>${brl(valor)}</dd></div>`;
+  const ia = `(${r.mesEmAndamento ? 'projeção do mês, ' : ''}${FONTE_DA_IA[r.ia.fonteDaProjecao] || FONTE_DA_IA.estimado})`;
+  const emImplantacao = r.porAgente.filter((x) => x.emImplantacao);
+  // Sem sobra: empresa em implantação. O gasto dela é da Nodus até ela virar Ativa.
+  const linhas =
+    a.sobra == null
+      ? [linha('Mensalidade, quando a empresa ficar Ativa', r.agentes.reduce((n, x) => n + x.assinatura, 0), false), linha(`Claude API, por conta da Nodus ${ia}`, a.implantacao)]
+      : [
+          linha(emp ? (umAgente ? 'Assinatura' : 'Assinaturas') : 'Assinaturas das empresas ativas', a.valor, false),
+          linha('Taxa do Mercado Pago', a.taxaCobranca),
+          linha(emp ? 'Parte da VPS' : 'VPS', a.vps),
+          linha(`Claude API ${ia}`, a.ia),
+          ...(emImplantacao.length ? [linha('Claude API das empresas em implantação', a.implantacao)] : []),
+        ];
+  const nota =
+    a.sobra == null
+      ? 'Em implantação: não paga VPS e só entra na conta quando a situação virar Ativa no Cadastro.'
+      : `${!emp && r.porAgente.length && emImplantacao.length === r.porAgente.length ? 'Nenhuma empresa ativa: a VPS inteira é custo da Nodus. ' : ''}${r.mesEmAndamento ? 'Previsão no ritmo de gasto dos dias que já passaram. ' : ''}Sem impostos nem o tempo da equipe.`;
   $('#conta').innerHTML = `
-    <h2>${quem ? `Quanto sobra de ${esc(quem)}` : 'Total da Nodus'}${r.mesEmAndamento ? ' neste mês' : ''}</h2>
-    <dl class="conta-linhas">
-      <div class="conta-linha"><dt>${umAgente ? 'Assinatura' : 'Assinaturas'}</dt><dd>${brl(a.valor, 2)}</dd></div>
-      <div class="conta-linha menos"><dt>Taxa do Mercado Pago</dt><dd>${brl(a.taxaCobranca, 2)}</dd></div>
-      <div class="conta-linha menos"><dt>${umAgente ? 'Parte da VPS' : 'VPS'}</dt><dd>${brl(a.vps, 2)}</dd></div>
-      <div class="conta-linha menos"><dt>Claude API (${r.mesEmAndamento ? 'projeção do mês, ' : ''}${FONTE_DA_IA[r.ia.fonteDaProjecao] || FONTE_DA_IA.estimado})</dt><dd>${brl(a.ia, 2)}</dd></div>
-    </dl>
-    <dl class="conta-total${a.sobra < 0 ? ' negativo' : ''}"><dt>Sobra</dt><dd>${brl(a.sobra, 2)}</dd></dl>
-    <p class="conta-nota">${r.mesEmAndamento ? 'A projeção segue o ritmo de gasto dos dias que já passaram. ' : ''}Não entram impostos nem o tempo da equipe.</p>`;
+    <div class="sobra">
+      <h2>Sobra ${emp || estado.custosAgente ? `de ${esc(quem)}` : 'da Nodus'} ${r.mesEmAndamento ? 'neste mês' : 'no mês'}</h2>
+      <p class="sobra-valor${a.sobra == null ? ' mudo' : a.sobra < 0 ? ' negativo' : ''}">${brl(a.sobra)}</p>
+      <p class="sobra-nota">${nota}</p>
+    </div>
+    <dl class="conta-linhas">${linhas.join('')}</dl>`;
   $('#indicadores').innerHTML = [
     ...(r.real ? [[brl(r.real.reais), `Cobrado pela Anthropic até ontem (US$ ${r.real.usd.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`]] : []),
     [brl(r.ia.total), r.real ? 'Estimado pelo painel até agora' : 'Gasto com IA até agora (estimado)'],
+    [brl(r.ia.conversas), 'IA nas conversas'],
+    [brl(r.ia.posts), 'IA nos posts'],
     [brl(r.conversas.custoMedio), `Custo médio por conversa (${inteiro(r.conversas.quantidade)} no mês)`],
     [brl(r.posts.custoMedio), `Custo médio por post (${inteiro(r.posts.publicados)} no mês)`],
-    [`${brl(r.ia.conversas)} / ${brl(r.ia.posts)}`, 'IA nas conversas / nos posts'],
   ]
     .map(([v, rot]) => `<div class="indicador"><span class="indicador-valor">${esc(v)}</span><span class="indicador-rotulo">${esc(rot)}</span></div>`)
     .join('');
   // No topo, a divisão é por empresa (os cartões); dentro de uma empresa com mais de um agente, por agente.
   $('#bloco-por-agente').hidden = !emp || r.porAgente.length < 2;
   $('#por-agente').innerHTML = `<thead><tr><th>Agente</th><th>Conversas</th><th>Posts</th><th>IA no mês</th><th>Assinatura</th><th>Sobra</th></tr></thead><tbody>${r.porAgente
-    .map((x) => `<tr><td>${esc(x.nome)}</td><td>${inteiro(x.conversas)}</td><td>${inteiro(x.posts)}</td><td>${brl(x.ia)}</td><td>${brl(x.assinatura, 2)}</td><td>${brl(x.sobra, 2)}</td></tr>`)
+    .map((x) => `<tr><td>${esc(x.nome)}</td><td>${inteiro(x.conversas)}</td><td>${inteiro(x.posts)}</td><td>${brl(x.ia)}</td><td>${brl(x.assinatura)}</td><td>${brl(x.sobra)}</td></tr>`)
     .join('')}</tbody>`;
   $('#por-modelo').innerHTML = r.porModelo.length
     ? `<thead><tr><th>Modelo</th><th>Chamadas</th><th>Entrada</th><th>Cache lido</th><th>Saída</th><th>Custo</th></tr></thead><tbody>${r.porModelo
@@ -2342,6 +2364,8 @@ async function carregarCustos(empresaId = '') {
         .map((d) => `<tr><td>${esc(d.dia.split('-').reverse().slice(0, 2).join('/'))}</td><td>${inteiro(d.conversas)}</td><td>${inteiro(d.chamadasPost)}</td><td>${brl(d.reais)}</td></tr>`)
         .join('')}</tbody>`
     : '<tbody><tr><td class="mudo">Sem dados neste mês.</td></tr></tbody>';
+  // Veio de um cartão lá embaixo: a sobra da empresa tem que aparecer sem rolar.
+  if (outraTela) $('#aba-custos').scrollTop = 0;
 }
 
 const FONTE_DA_IA = { real: 'valor real da Anthropic', rateio: 'valor real, dividido pelo uso', estimado: 'estimado pelo painel' };
@@ -2369,9 +2393,9 @@ function desenharCustosPorEmpresa(r) {
         </span>
         ${situacao}
         <span class="cartao-numeros">
-          <span><b>${reais(e.assinatura)}</b><small>por mês</small></span>
+          <span><b>${brl(e.assinatura)}</b><small>por mês</small></span>
           <span><b>${brl(e.ia)}</b><small>IA até agora (estimado)</small></span>
-          <span><b class="${e.sobra < 0 ? 'negativo' : ''}">${reais(e.sobra)}</b><small>${sobraRotulo}</small></span>
+          <span><b class="${e.sobra < 0 ? 'negativo' : ''}">${brl(e.sobra)}</b><small>${e.sobra == null ? 'sobra ao ativar' : sobraRotulo}</small></span>
         </span>
       </${tag}>`;
     })
@@ -2526,7 +2550,6 @@ function iniciais(nome) {
 }
 const tamanho = (b) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const desde = (ms) => new Date(ms).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-const reais = (n) => (n == null ? '—' : brl(n, Math.abs(n) >= 100 || Number.isInteger(n) ? 0 : 2));
 
 async function baixarArquivo(caminho) {
   if (estado.demo) throw new Error('Na demonstração os arquivos não abrem.');
@@ -2646,8 +2669,8 @@ function desenharEmpresas() {
             : ''
         }
         <span class="cartao-numeros">
-          <span><b>${reais(e.mensalidade)}</b><small>por mês</small></span>
-          <span><b class="${e.mes && e.mes.sobra < 0 ? 'negativo' : ''}">${e.mes ? reais(e.mes.sobra) : '—'}</b><small>sobra no mês</small></span>
+          <span><b>${brl(e.mensalidade)}</b><small>por mês</small></span>
+          <span><b class="${e.mes && e.mes.sobra < 0 ? 'negativo' : ''}">${e.mes ? brl(e.mes.sobra) : '—'}</b><small>${e.status === 'implantacao' ? 'sobra ao ativar' : 'sobra no mês'}</small></span>
           <span><b>${e.agentes.length}</b><small>${e.agentes.length === 1 ? 'agente' : 'agentes'}</small></span>
           <span><b>${e.acessos}</b><small>${e.acessos === 1 ? 'acesso' : 'acessos'}</small></span>
         </span>
@@ -2701,9 +2724,9 @@ function desenharFicha() {
       </p>
     </div>
     <dl class="identidade-numeros">
-      <div><dt>Mensalidade</dt><dd>${reais(e.mensalidade)}</dd></div>
-      <div><dt>IA no mês (projeção)</dt><dd>${mes ? reais(mes.ia) : '—'}</dd></div>
-      <div><dt>Sobra no mês</dt><dd class="${!mes ? '' : mes.sobra < 0 ? 'negativo' : 'positivo'}">${mes ? reais(mes.sobra) : '—'}</dd></div>
+      <div><dt>Mensalidade</dt><dd>${brl(e.mensalidade)}</dd></div>
+      <div><dt>IA no mês (projeção)</dt><dd>${mes ? brl(mes.ia) : '—'}</dd></div>
+      <div><dt>Sobra no mês</dt><dd class="${mes?.sobra == null ? '' : mes.sobra < 0 ? 'negativo' : 'positivo'}">${mes ? brl(mes.sobra) : '—'}</dd></div>
       <div><dt>Vencimento</dt><dd>${e.vencimento ? `Dia ${e.vencimento}` : '—'}</dd></div>
     </dl>`;
   pintarLogos($('#identidade'), [e]);
@@ -2723,7 +2746,7 @@ function desenharFicha() {
           (a) => `<article class="agente-ficha">
         <div class="agente-topo">
           <strong>${esc(a.nome)}</strong>
-          <span class="mudo pequeno">${reais(a.assinatura)} por mês</span>
+          <span class="mudo pequeno">${brl(a.assinatura)} por mês</span>
           <button type="button" class="botao botao-pequeno botao-fantasma" data-editar-agente="${esc(a.id)}">Editar</button>
         </div>
         <ul class="canais-ficha">${

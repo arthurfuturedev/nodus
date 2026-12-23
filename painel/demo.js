@@ -36,6 +36,18 @@
       conhecimento: true,
       posts: null,
     },
+    {
+      id: 'nilo',
+      nome: 'Nilo',
+      cliente: 'Madeireira Pinheiro',
+      numero: '5565900000003',
+      assinatura: 397,
+      canais: [{ id: 'w2', nome: 'WhatsApp da madeireira', tipo: 'whatsapp', numero: '5565900000003', temToken: false }],
+      temPosts: false,
+      temPaginas: false,
+      conhecimento: true,
+      posts: null,
+    },
   ];
   let escopo = ''; // empresa em que a equipe está "dentro" (cabeçalho x-empresa no servidor de verdade)
   const meusAgentes = () => (papel === 'nodus' ? agentes.filter((a) => !escopo || empresaDoAgente[a.id] === escopo) : agentes.filter((a) => a.id === 'bia'));
@@ -183,7 +195,7 @@
     { id: 'sabor-da-serra', nome: 'Sabor da Serra Delivery', razao_social: 'SABOR DA SERRA ALIMENTOS LTDA', cnpj: null, segmento: 'alimentacao', status: 'ativa', responsavel: 'José Ramos', telefone: '(19) 99000-0002', email: null, endereco: null, cidade: 'Holambra', uf: 'SP', cep: null, vencimento: 5, observacoes: '', criado_em: agora - 40 * dia, atualizado_em: agora - 9 * dia },
     { id: 'madeireira-pinheiro', nome: 'Madeireira Pinheiro', razao_social: 'MADEIREIRA PINHEIRO LTDA', cnpj: null, segmento: 'madeireira', status: 'implantacao', responsavel: null, telefone: null, email: null, endereco: null, cidade: 'Tangará da Serra', uf: 'MT', cep: null, vencimento: null, observacoes: 'Quer atendimento no WhatsApp e orçamento de tábuas.', criado_em: agora - 2 * dia, atualizado_em: agora - 2 * dia },
   ];
-  const empresaDoAgente = { bia: 'imobiliaria-horizonte', ana: 'sabor-da-serra' };
+  const empresaDoAgente = { bia: 'imobiliaria-horizonte', ana: 'sabor-da-serra', nilo: 'madeireira-pinheiro' };
   const empresaDoUsuario = { 2: 'imobiliaria-horizonte', 3: 'sabor-da-serra' };
   const documentos = [
     { id: 1, empresa_id: 'imobiliaria-horizonte', nome: 'Cartão CNPJ', tipo: 'cnpj', mime: 'application/pdf', tamanho: 108400, criado_em: agora - 90 * dia, usuario_nome: 'Você' },
@@ -206,20 +218,26 @@
   }
   const baseEmpresa = (e) => ({ ...e, tem_logo: false, cnpj_formatado: fmtCnpj(e.cnpj), segmento_nome: SEG[e.segmento], mensalidade: agentesDe(e.id).reduce((n, a) => n + a.assinatura, 0) });
   // Uma conta só para todas as telas, como no servidor: o que cada um usou, a taxa, a parte da VPS e a sobra.
-  const PESOS = { bia: 0.62, ana: 0.38 };
-  function contaDe(lista) {
-    const f = lista.length === agentes.length ? 1 : lista.reduce((s, a) => s + (PESOS[a.id] || 0), 0);
-    const valor = lista.reduce((s, a) => s + a.assinatura, 0);
+  // Empresa em implantação não paga VPS nem tem sobra: o gasto de IA dela sai da sobra total da Nodus.
+  const PESOS = { bia: 0.62, ana: 0.38, nilo: 0.04 };
+  const emImplantacao = (a) => empresas.find((e) => e.id === empresaDoAgente[a.id])?.status === 'implantacao';
+  function contaDe(lista, { daNodus = false } = {}) {
+    const f = lista.reduce((s, a) => s + (PESOS[a.id] || 0), 0);
+    const iaDe = (l) => l.reduce((s, a) => s + 61.4 * (PESOS[a.id] || 0), 0);
+    const ativos = lista.filter((a) => !emImplantacao(a));
+    const totalAtivos = agentes.filter((a) => !emImplantacao(a)).length;
+    const valor = ativos.reduce((s, a) => s + a.assinatura, 0);
     const taxaCobranca = valor * 0.0499;
-    const vps = (42.99 * lista.length) / Math.max(agentes.length, 1);
-    const ia = 61.4 * f;
-    return { f, valor, taxaCobranca, vps, ia, sobra: valor - taxaCobranca - vps - ia };
+    const vps = totalAtivos ? (42.99 * ativos.length) / totalAtivos : daNodus ? 42.99 : 0;
+    const ia = iaDe(ativos);
+    const implantacao = iaDe(lista.filter(emImplantacao));
+    return { f, valor, taxaCobranca, vps, ia, implantacao, sobra: daNodus || ativos.length ? valor - taxaCobranca - vps - ia - implantacao : null };
   }
   const mesDe = (e) => {
     const lista = agentesDe(e.id);
     if (!lista.length) return null;
-    const { f, ia, sobra } = contaDe(lista);
-    return { ia, sobra, conversas: Math.round(172 * f) };
+    const { f, ia, implantacao, sobra } = contaDe(lista);
+    return { ia: ia + implantacao, sobra, conversas: Math.round(172 * f) };
   };
   const resumoEmpresa = (e) => {
     const p = passosDe(e);
@@ -307,10 +325,10 @@
   function custos(agente_id, empresa_id) {
     let lista = empresa_id ? agentesDe(empresa_id) : agentes;
     if (agente_id) lista = agentes.filter((a) => a.id === agente_id);
-    const { f: fator, ...conta } = contaDe(lista);
-    agente_id = lista.length === 1 ? lista[0].id : agente_id;
-    const { ia } = conta;
-    const porDia = Array.from({ length: 16 }, (_, n) => ({ dia: new Date(agora - n * dia).toISOString().slice(0, 10), reais: (2.1 + (n % 4) * 0.35) * fator, conversas: Math.round((9 + (n % 5)) * fator), chamadasPost: agente_id === 'ana' ? 0 : 2 }));
+    const { f: fator, ...conta } = contaDe(lista, { daNodus: !agente_id && !empresa_id });
+    const comPosts = lista.some((a) => a.id === 'bia');
+    const ia = conta.ia + conta.implantacao;
+    const porDia = Array.from({ length: 16 }, (_, n) => ({ dia: new Date(agora - n * dia).toISOString().slice(0, 10), reais: (2.1 + (n % 4) * 0.35) * fator, conversas: Math.round((9 + (n % 5)) * fator), chamadasPost: comPosts ? 2 : 0 }));
     const realUsd = lista.length === agentes.length ? 5.62 : null;
     return {
       mes: new Date().toISOString().slice(0, 7),
@@ -322,18 +340,19 @@
       realErro: null,
       porAgente: lista.map((a) => {
         const { f, sobra } = contaDe([a]);
-        return { id: a.id, nome: a.nome, cliente: a.cliente, numero: a.numero, conversas: Math.round(172 * f), posts: a.id === 'bia' ? 32 : 0, ia: 35.9 * f, assinatura: a.assinatura, sobra };
+        return { id: a.id, nome: a.nome, cliente: a.cliente, numero: a.numero, conversas: Math.round(172 * f), posts: a.id === 'bia' ? 32 : 0, ia: 35.9 * f, assinatura: a.assinatura, emImplantacao: emImplantacao(a), sobra };
       }),
-      ia: { total: 35.9 * fator, projecao: ia, conversas: 35.7 * fator, posts: agente_id === 'ana' ? 0 : 0.21, fonteDaProjecao: realUsd ? 'real' : 'rateio' },
+      ia: { total: 35.9 * fator, projecao: ia, conversas: 35.7 * fator, posts: comPosts ? 0.21 : 0, fonteDaProjecao: realUsd ? 'real' : 'rateio' },
       conversas: { quantidade: Math.round(172 * fator), custoMedio: 0.2075 },
-      posts: { publicados: agente_id === 'ana' ? 0 : 32, custoMedio: agente_id === 'ana' ? null : 0.0066 },
+      posts: { publicados: comPosts ? 32 : 0, custoMedio: comPosts ? 0.0066 : null },
       assinatura: conta,
       empresa: empresa_id ? (({ id, nome, segmento, status, atualizado_em }) => ({ id, nome, segmento, status, atualizado_em, tem_logo: false }))(empresas.find((e) => e.id === empresa_id)) : undefined,
       porEmpresa: empresas
         .map((e) => {
           const meus = lista.filter((a) => empresaDoAgente[a.id] === e.id);
           if (!meus.length) return null;
-          const { f, valor: assinatura, sobra } = contaDe(meus);
+          const { f, sobra } = contaDe(meus);
+          const assinatura = meus.reduce((n, a) => n + a.assinatura, 0);
           return { id: e.id, nome: e.nome, segmento: e.segmento, status: e.status, tem_logo: false, atualizado_em: e.atualizado_em, agentes: meus.map((a) => a.id), assinatura, ia: 35.9 * f, sobra, conversas: Math.round(172 * f), posts: meus.some((a) => a.id === 'bia') ? 32 : 0 };
         })
         .filter(Boolean),

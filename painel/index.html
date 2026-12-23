@@ -10,10 +10,10 @@
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="preload" href="fontes/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=202612231200">
-  <script src="config.js?v=202612231200"></script>
-  <script src="demo.js?v=202612231200"></script>
-  <script src="app.js?v=202612231200" type="module"></script>
+  <link rel="stylesheet" href="app.css?v=202612231400">
+  <script src="config.js?v=202612231400"></script>
+  <script src="demo.js?v=202612231400"></script>
+  <script src="app.js?v=202612231400" type="module"></script>
 </head>
 <body>
   <svg width="0" height="0" class="sprites" aria-hidden="true">
@@ -211,7 +211,8 @@
           <select id="eventos-agente" class="campo campo-curto" aria-label="Agente"></select>
         </div>
       </header>
-      <div class="resumo-24h" id="resumo-24h" aria-label="Últimas 24 horas"></div>
+      <h2 class="titulo-24h" id="titulo-24h">Últimas 24 h</h2>
+      <div class="resumo-24h" id="resumo-24h" role="group" aria-labelledby="titulo-24h"></div>
       <div class="pilulas" id="filtro-eventos" aria-label="Tipo de evento">
         <button type="button" class="pilula" data-tipo="" aria-pressed="true">Tudo</button>
         <button type="button" class="pilula" data-tipo="mensagem" aria-pressed="false">Mensagens</button>
@@ -302,16 +303,12 @@
           <input type="month" id="mes" class="campo campo-curto" aria-label="Mês">
         </div>
       </header>
-      <div class="cotacao" id="cotacao"></div>
-      <div class="ligar" id="ligar-anthropic" hidden></div>
+      <section class="conta" aria-label="Conta do mês" id="conta"></section>
       <section class="bloco-empresas-custo" id="bloco-por-empresa" aria-labelledby="titulo-por-empresa">
         <h2 id="titulo-por-empresa" class="titulo-secao">Por empresa</h2>
         <div class="empresas-grade" id="custos-empresas"></div>
       </section>
-      <div class="custos-grade">
-        <section class="conta" aria-label="Conta do mês" id="conta"></section>
-        <section class="indicadores" id="indicadores"></section>
-      </div>
+      <section class="indicadores" id="indicadores" aria-label="Gasto com IA"></section>
       <section class="bloco custos-clientes" id="bloco-por-agente">
         <div class="bloco-topo"><h2>Por agente</h2></div>
         <div class="tabela-rolagem" role="region" aria-label="Custos por agente" tabindex="0"><table id="por-agente"></table></div>
@@ -320,6 +317,7 @@
         <section class="bloco"><div class="bloco-topo"><h2>Por modelo</h2></div><div class="tabela-rolagem" role="region" aria-label="Custos por modelo" tabindex="0"><table id="por-modelo"></table></div></section>
         <section class="bloco"><div class="bloco-topo"><h2>Por dia</h2></div><div class="tabela-rolagem" role="region" aria-label="Custos por dia" tabindex="0"><table id="por-dia"></table></div></section>
       </div>
+      <p class="cotacao" id="cotacao"></p>
     </section>
 
     <section id="aba-acessos" class="aba aba-larga" hidden>
@@ -515,7 +513,7 @@
   <dialog id="menu-mais" class="menu-mais" aria-label="Mais seções"><nav class="menu-mais-itens" id="menu-mais-itens" aria-label="Mais seções"></nav></dialog>
 
   <dialog id="dialogo-conta" class="dialogo" aria-labelledby="conta-titulo">
-    <form class="dialogo-corpo" id="form-senha">
+    <div class="dialogo-corpo">
       <header class="dialogo-topo">
         <h2 id="conta-titulo">Sua conta</h2>
         <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
@@ -538,6 +536,16 @@
         <li><kbd>Alt</kbd> + <kbd>↓</kbd> / <kbd>↑</kbd>: próxima ou anterior conversa</li>
         <li><kbd>Esc</kbd>: fecha o painel do cliente ou a lista de respostas</li>
       </ul>
+      <section id="conta-anthropic" class="conta-anthropic" aria-labelledby="titulo-anthropic" hidden>
+        <h3 class="subtitulo" id="titulo-anthropic">Custo real da Anthropic</h3>
+        <p class="pequeno mudo" id="anthropic-estado"></p>
+        <form class="ligar-linha" id="form-anthropic">
+          <input type="password" class="campo" id="chave-anthropic" autocomplete="off" spellcheck="false" placeholder="sk-ant-admin..." aria-label="Admin key da Anthropic" required>
+          <button type="submit" class="botao">Ligar</button>
+        </form>
+      </section>
+    </div>
+    <form class="dialogo-corpo form-senha" id="form-senha">
       <h3 class="subtitulo">Trocar senha</h3>
       <label for="senha-atual" class="pequeno mudo">Senha atual</label>
       <input id="senha-atual" type="password" class="campo" autocomplete="current-password" required>

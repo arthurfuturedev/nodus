@@ -113,8 +113,8 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 | `AVISO_CHAMADOS_URL` | Webhook do n8n que recebe um aviso quando o cliente abre ou responde um chamado (assunto, cliente, urgente, link). Com ele, o n8n manda no WhatsApp de vocês. |
 | `ORIGENS_PERMITIDAS` | Endereços que podem abrir o painel. Já vem com o GitHub Pages. |
 | `ANTHROPIC_API_KEY` | Para as legendas dos posts. |
-| `ANTHROPIC_ADMIN_KEY` | Chave de administrador da Anthropic (`sk-ant-admin01-...`). Com ela, a aba Custos busca a cada 3 horas o valor real cobrado no mês (até o fim de ontem, que é o que a Anthropic libera). Também dá para um dono colar a chave na própria aba **Custos**, sem mexer no `.env`. |
-| `IOF`, `TAXA_COBRANCA`, `VPS_MENSAL` | Números da aba Custos. O dólar se atualiza sozinho a cada 3 horas (AwesomeAPI e, se ela recusar por limite de uso, ExchangeRate-API); `DOLAR` só vale se as duas falharem. A VPS é dividida entre os agentes. |
+| `ANTHROPIC_ADMIN_KEY` | Chave de administrador da Anthropic (`sk-ant-admin01-...`). Com ela, a aba Custos busca a cada 3 horas o valor real cobrado no mês (até o fim de ontem, que é o que a Anthropic libera). Também dá para um dono colar a chave em **Conta**, sem mexer no `.env`. |
+| `IOF`, `TAXA_COBRANCA`, `VPS_MENSAL` | Números da aba Custos. O dólar se atualiza sozinho a cada 3 horas (AwesomeAPI e, se ela recusar por limite de uso, ExchangeRate-API); `DOLAR` só vale se as duas falharem. A VPS é dividida entre os agentes das empresas ativas. Empresa em implantação não paga VPS nem tem sobra: o gasto de IA dela aparece à parte e sai da sobra total da Nodus. Sem nenhuma empresa ativa, a VPS inteira é custo da Nodus. |
 | `PORTA_INTERNA` | Porta só para o n8n na rede Docker (padrão 3001; `0` desliga). |
 
 ## 5. Ligar no n8n
@@ -127,12 +127,12 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 **Pausa única (ainda não publicada no n8n).** O fluxo que está no ar tem uma pausa própria de 24 h, que o painel não vê: ele descarta o que o cliente escreve depois da passagem. `n8n/pausa-unica.js` gera a cópia corrigida:
 - só o painel pausa; a mensagem que chega na pausa aparece no painel, avisa a equipe no WhatsApp e o cliente recebe **um** aviso por passagem (`avisar_cliente` em `mensagem-recebida`), se ninguém da equipe assumiu ou respondeu;
 - o nome vem antes da passagem; quem deixa o WhatsApp e não diz o nome, ou some, é passado em 10 minutos (`lead-parado`);
-- sem o painel, o agente **continua respondendo**, menos quem está em pausa conhecida (`pausa_ate`, copiada no n8n), e a equipe é avisada da queda uma vez por hora;
+- sem o painel, o agente **continua respondendo**, menos quem está em pausa conhecida (`pausa_ate`, copiada no n8n), e **só os donos da Nodus** são avisados da queda, uma vez por hora. O corretor recebe só o aviso do cliente que está com ele. Os números dos donos entram em `corrigirFluxo(fluxo, { numerosNodus })` na hora de gerar a cópia: este repositório é público;
 - a leitura da ficha que volta vazia entra em Custos.
 
 Publique primeiro o painel, com `PAUSA_HORAS=24`, e depois troque o fluxo.
 
-Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`) porque quem posta é o n8n. O nó AI Agent não devolve os tokens, então `Painel: resposta enviada` manda uma estimativa (caracteres ÷ 3,5, com o modelo `claude-sonnet-5-5`). O valor certo vem da Admin key da Anthropic, colada na aba Custos.
+Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`) porque quem posta é o n8n. O nó AI Agent não devolve os tokens, então `Painel: resposta enviada` manda uma estimativa (caracteres ÷ 3,5, com o modelo `claude-sonnet-5-5`). O valor certo vem da Admin key da Anthropic, colada em Conta.
 
 **Outro agente que já funciona:** importe `n8n/ganchos-para-fluxo-que-ja-funciona.json` e copie os três nós para dentro dele:
 
@@ -172,7 +172,7 @@ cd painel-servidor
 cp .env.example .env && cp agentes.exemplo.json agentes.json   # preencha
 node --disable-warning=ExperimentalWarning scripts/conta.js dono "Arthur" seu@email.com
 npm run dev        # http://localhost:3000
-npm test           # 122 testes: custos só para donos, site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
+npm test           # 125 testes: custos só para donos, site, ranking, custos reais, dólar, eventos, postagens da Página, tokens colados pelos donos, porta interna do n8n, fila "Precisa de humano", avisos em tempo real, notas internas, dados do contato, presença, respostas rápidas, mensagens aos poucos, base de conhecimento, login, donos, chamados, Messenger, WhatsApp e agenda
 ```
 
 > **Ao mudar as telas (pasta `painel/`):** troque o `?v=` dos quatro arquivos no `painel/index.html` (app.css, config.js, demo.js, app.js) por um valor novo, por exemplo a data e hora. O GitHub Pages deixa o navegador guardar cada arquivo por alguns minutos; com o `?v=` novo, o HTML novo sempre carrega o JavaScript novo, e ninguém fica com metade de cada versão.
