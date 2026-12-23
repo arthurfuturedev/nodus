@@ -179,6 +179,8 @@ a { color: var(--sinal-texto); }
 a.botao { text-decoration: none; }
 a.botao:not(.botao-fantasma, .botao-principal) { color: var(--texto); }
 .botao:disabled { opacity: 0.5; cursor: progress; }
+/* No claro, meio transparente ficava ilegível: o botão desligado é cinza, com a letra inteira. */
+:root[data-tema='claro'] .botao:disabled { opacity: 1; color: var(--mudo); background: var(--painel3); border-color: var(--painel3); }
 .botao-principal { background: var(--sinal); color: var(--sinal-tinta); border-color: transparent; font-weight: 600; }
 .botao-principal:hover { background: var(--sinal-mouse); }
 .botao-fantasma { background: transparent; border-color: transparent; color: var(--mudo); }
