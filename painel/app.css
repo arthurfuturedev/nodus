@@ -198,7 +198,7 @@ a { color: var(--sinal-texto); }
 a.botao { text-decoration: none; }
 a.botao:not(.botao-fantasma, .botao-principal) { color: var(--texto); }
 /* Desligado é cinza, sem borda e com letra legível: meio transparente, não dava para ler. */
-.botao:disabled { color: var(--mudo); background: var(--fundo-desligado); border-color: var(--fundo-desligado); cursor: progress; }
+.botao:disabled, .botao:disabled:hover { color: var(--mudo); background: var(--fundo-desligado); border-color: var(--fundo-desligado); cursor: progress; }
 .botao-principal { background: var(--sinal); color: var(--sinal-tinta); border-color: transparent; font-weight: 600; }
 .botao-principal:hover { background: var(--sinal-mouse); }
 .botao-fantasma { background: transparent; border-color: transparent; color: var(--mudo); }
