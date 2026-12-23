@@ -21,7 +21,6 @@ const estado = {
   filtroFila: '',
   filtroTemp: '',
   busca: '',
-  totalNaoLidas: 0,
   totalEsperando: 0,
   chamadosNovos: 0,
   reconectando: false,
@@ -64,6 +63,9 @@ function brl(n) {
   return (Math.abs(n) < 0.005 ? 0 : n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 const inteiro = (n) => Number(n || 0).toLocaleString('pt-BR');
+// Meses como "2027-02", no fuso da conta.
+const mesDeHoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }).slice(0, 7);
+const nomeDoMes = (mes) => new Date(`${mes}-15T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const precoCurto = (n) => (n ? n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }) : 'Preço sob consulta');
 const mesmoDia = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const hhmm = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -234,7 +236,6 @@ function mensagemDeErro(texto, padrao = 'Algo falhou agora. Tente de novo em alg
 function mostrarEntrar() {
   pararEventos();
   estado.usuario = null;
-  estado.totalNaoLidas = 0;
   estado.totalEsperando = 0;
   estado.chamadosNovos = 0;
   sairDaConversa();
@@ -879,6 +880,7 @@ $('#busca').addEventListener('input', (e) => {
 async function carregarConversas({ silencioso = false } = {}) {
   if (dono() && !estado.empresa) {
     estado.conversas = [];
+    estado.totalEsperando = 0;
     return;
   }
   const q = new URLSearchParams();
@@ -886,7 +888,10 @@ async function carregarConversas({ silencioso = false } = {}) {
   if (estado.filtroCanal) q.set('pagina_id', estado.filtroCanal);
   if (estado.busca) q.set('busca', estado.busca);
   try {
-    estado.conversas = await api(`/api/conversas?${q}`);
+    // Com busca ou filtro a lista vem cortada: o número do menu continua o da empresa inteira.
+    const [conversas, fila] = await Promise.all([api(`/api/conversas?${q}`), q.size ? api('/api/fila') : null]);
+    estado.conversas = conversas;
+    estado.totalEsperando = fila ? fila.esperando : conversas.filter((c) => c.esperando).length;
   } catch (e) {
     if (silencioso && e.rede) return;
     return aviso(e.message, { erro: true });
@@ -906,18 +911,25 @@ function haQuanto(ms) {
   const d = Math.floor(h / 24);
   return `há ${d} ${d === 1 ? 'dia' : 'dias'}`;
 }
+// Acima de 1 h esperando, a etiqueta fica preenchida.
+const esperaDemais = (desde) => Date.now() - desde >= 3600e3;
 function tagDaFila(c) {
-  const [classe, texto, dica] =
-    {
-      esperando_equipe: ['tag-esperando', `Esperando a equipe ${haQuanto(c.humano_em)}`, `Passada em ${dataHora(c.humano_em)}. Ninguém assumiu ainda.`],
-      esperando_resposta: ['tag-esperando', 'Esperando resposta', `${comQuem(c)}. O cliente escreveu e ninguém respondeu.`],
-      com_equipe: ['tag-humano', comQuem(c), 'O cliente não está esperando resposta.'],
-    }[c.situacao] || [];
-  return texto ? `<span class="tag-fila ${classe}"${c.situacao === 'esperando_equipe' ? ` data-desde="${c.humano_em}"` : ''} title="${esc(dica)}">${esc(texto)}</span>` : '';
+  if (c.situacao === 'com_equipe') return `<span class="tag-fila tag-humano" title="O cliente não está esperando resposta.">${esc(comQuem(c))}</span>`;
+  if (!c.esperando) return '';
+  const desde = c.esperando_desde;
+  const [texto, dica] =
+    c.situacao === 'esperando_equipe'
+      ? ['Esperando a equipe', `Passada em ${dataHora(desde)}. Ninguém assumiu ainda.`]
+      : ['Esperando resposta', `${comQuem(c)}. O cliente escreveu em ${dataHora(desde)} e ninguém respondeu.`];
+  return `<span class="tag-fila tag-esperando${esperaDemais(desde) ? ' tag-cheia' : ''}" data-desde="${desde}" data-texto="${texto}" title="${esc(dica)}">${texto} ${haQuanto(desde)}</span>`;
 }
-// O "há 2 h" da lista anda sozinho.
+// O "há 2 h" da lista anda sozinho, e a etiqueta se preenche quando passa de 1 h.
 setInterval(() => {
-  document.querySelectorAll('.tag-fila[data-desde]').forEach((el) => (el.textContent = `Esperando a equipe ${haQuanto(Number(el.dataset.desde))}`));
+  document.querySelectorAll('.tag-fila[data-desde]').forEach((el) => {
+    const desde = Number(el.dataset.desde);
+    el.textContent = `${el.dataset.texto} ${haQuanto(desde)}`;
+    el.classList.toggle('tag-cheia', esperaDemais(desde));
+  });
 }, 30e3);
 
 // Presença: quem mais (fora eu) está com a conversa aberta.
@@ -945,7 +957,8 @@ function desenharLista() {
   const variosAgentes = estado.agentes.length > 1 && !estado.filtroAgente;
   // Dentro de uma empresa (ou para o cliente) todo mundo é da mesma empresa: sem a linha "telefone — empresa".
   const mostrarEmpresa = variosAgentes && !estado.empresa;
-  const naFila = estado.conversas.filter((c) => c.esperando);
+  // Quem espera há mais tempo primeiro.
+  const naFila = estado.conversas.filter((c) => c.esperando).sort((a, b) => a.esperando_desde - b.esperando_desde);
   let visiveis = estado.filtroFila === 'humano' ? naFila : estado.conversas;
   if (estado.filtroTemp) visiveis = visiveis.filter((c) => c.lead_temperatura === estado.filtroTemp);
   $('#num-humano').hidden = !naFila.length;
@@ -970,7 +983,7 @@ function desenharLista() {
         const dica = comIa ? (c.janela?.aberta === false ? 'Aguardando o cliente escrever' : `${c.agente_nome} respondendo`) : c.situacao === 'esperando_equipe' ? 'Esperando a equipe' : comQuem(c);
         return `<li><button type="button" class="item-conversa${c.nao_lidas ? ' nao-lida' : ''}${quenteSemAtendimento(c) ? ' item-quente' : ''}" data-id="${c.id}" aria-current="${c.id === estado.atual}">
           ${mostrarEmpresa ? ident(c) : ''}
-          <span class="item-nome"><span class="ponto ${comIa ? 'ponto-telles' : 'ponto-voce'}" title="${esc(dica)}"></span>${esc(nomeDe(c))}${tagTemp(c)}</span>
+          <span class="item-nome"><span class="ponto ${comIa ? 'ponto-telles' : 'ponto-voce'}" title="${esc(dica)}"></span><span class="item-nome-texto" title="${esc(nomeDe(c))}">${esc(nomeDe(c))}</span>${tagTemp(c)}</span>
           <span class="item-hora">${esc(horaCurta(c.ultima_em))}</span>
           <span class="item-previa">${esc(c.ultima_msg || '')}</span>
           <span class="item-lado">${c.nao_lidas ? `<span class="badge" aria-label="${c.nao_lidas} não lidas">${c.nao_lidas}</span>` : ''}</span>
@@ -980,11 +993,10 @@ function desenharLista() {
       .join('');
   }
   estado.visiveis = visiveis;
-  const total = estado.conversas.reduce((s, c) => s + (c.id === estado.atual ? 0 : c.nao_lidas), 0);
+  // O número do menu é o de "Precisa de você". As não lidas ficam marcadas na lista.
+  const total = estado.totalEsperando;
   $('#contador').hidden = !total;
-  $('#contador').textContent = total > 99 ? '99+' : String(total);
-  estado.totalNaoLidas = total;
-  estado.totalEsperando = estado.conversas.filter((c) => c.esperando).length;
+  $('#contador').innerHTML = `${total > 99 ? '99+' : total}<span class="sr-only"> ${total === 1 ? 'precisa' : 'precisam'} de você</span>`;
   atualizarTitulo();
 }
 
@@ -2796,7 +2808,7 @@ function desenharFicha() {
           (a) => `<article class="agente-ficha">
         <div class="agente-topo">
           <strong>${esc(a.nome)}</strong>
-          <span class="mudo pequeno">${brl(a.assinatura)} por mês</span>
+          <span class="mudo pequeno">${brl(a.assinatura)} por mês${a.mensalidades?.filter((m) => m.mes > mesDeHoje()).map((m) => `, ${brl(m.valor)} a partir de ${nomeDoMes(m.mes)}`).join('') || ''}</span>
           <button type="button" class="botao botao-pequeno botao-fantasma" data-editar-agente="${esc(a.id)}">Editar</button>
         </div>
         <ul class="canais-ficha">${
@@ -3058,6 +3070,31 @@ function linhaDeCanal(c = {}) {
   return linha;
 }
 
+// "Vale a partir de": deste mês em diante. Mês que já fechou não aparece, porque a conta dele não muda.
+function desenharMesesDaMensalidade() {
+  const [ano, mes] = mesDeHoje().split('-').map(Number);
+  $('#agente-assinatura-desde').innerHTML = Array.from({ length: 13 }, (_, n) => new Date(Date.UTC(ano, mes - 1 + n, 15)).toISOString().slice(0, 7))
+    .map((m, n) => `<option value="${m}">${nomeDoMes(m)}${n ? '' : ' (este mês)'}</option>`)
+    .join('');
+}
+const mensalidadeEm = (a, mes) => a.mensalidades?.findLast((m) => m.mes <= mes)?.valor ?? a.assinatura;
+// O que muda ao salvar, dito antes de salvar.
+function explicarMensalidade() {
+  const a = empresas.editandoAgente;
+  const desde = $('#agente-assinatura-desde').value;
+  const valor = Number($('#agente-assinatura').value || 0);
+  const marcadas = a?.mensalidades?.filter((m) => m.mes > mesDeHoje()) || [];
+  const muda = !a || valor !== mensalidadeEm(a, desde);
+  const partes = [];
+  if (a && muda) partes.push(`Os meses antes de ${nomeDoMes(desde)} continuam como estão.`);
+  const caem = marcadas.filter((m) => m.mes > desde || (m.mes === desde && m.valor !== valor));
+  if (muda) for (const m of caem) partes.push(`A mudança para ${brl(m.valor)} em ${nomeDoMes(m.mes)} deixa de valer.`);
+  else for (const m of marcadas) partes.push(`Já está marcado: ${brl(m.valor)} a partir de ${nomeDoMes(m.mes)}.`);
+  $('#agente-assinatura-dica').textContent = partes.join(' ');
+  return muda;
+}
+for (const id of ['#agente-assinatura', '#agente-assinatura-desde']) $(id).addEventListener('input', explicarMensalidade);
+
 function abrirFormAgente(a = null) {
   empresas.editandoAgente = a;
   $('#form-agente').reset();
@@ -3066,6 +3103,8 @@ function abrirFormAgente(a = null) {
   $('#agente-erro').textContent = '';
   $('#agente-nome').value = a?.nome || '';
   $('#agente-assinatura').value = a ? a.assinatura : '';
+  desenharMesesDaMensalidade();
+  explicarMensalidade();
   $('#agente-numero').value = a?.numero || '';
   $('#agente-fluxo').value = a?.fluxo || '';
   $('#agente-conhecimento').checked = Boolean(a?.conhecimento);
@@ -3089,7 +3128,8 @@ $('#form-agente').addEventListener('submit', async (ev) => {
     .filter((c) => c.id || c.nome);
   const corpo = {
     nome: $('#agente-nome').value.trim(),
-    assinatura: $('#agente-assinatura').value || 0,
+    // Só vai quando muda: salvar outra coisa do agente não mexe num aumento já marcado.
+    ...(explicarMensalidade() ? { assinatura: $('#agente-assinatura').value || 0, assinatura_desde: $('#agente-assinatura-desde').value } : {}),
     numero: $('#agente-numero').value,
     fluxo: $('#agente-fluxo').value.trim(),
     conhecimento: $('#agente-conhecimento').checked,

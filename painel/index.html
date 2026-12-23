@@ -10,10 +10,10 @@
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="preload" href="fontes/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=202612231700">
-  <script src="config.js?v=202612231700"></script>
-  <script src="demo.js?v=202612231700"></script>
-  <script src="app.js?v=202612231700" type="module"></script>
+  <link rel="stylesheet" href="app.css?v=202612231800">
+  <script src="config.js?v=202612231800"></script>
+  <script src="demo.js?v=202612231800"></script>
+  <script src="app.js?v=202612231800" type="module"></script>
 </head>
 <body>
   <svg width="0" height="0" class="sprites" aria-hidden="true">
@@ -431,8 +431,10 @@
         <button type="button" class="botao botao-fantasma" data-fechar>Fechar</button>
       </header>
       <div class="campos">
-        <div class="campo-grupo"><label for="agente-nome" class="pequeno mudo">Nome do agente</label><input id="agente-nome" class="campo" maxlength="60" required placeholder="Telles"></div>
-        <div class="campo-grupo"><label for="agente-assinatura" class="pequeno mudo">Mensalidade (R$)</label><input id="agente-assinatura" type="number" min="0" step="0.01" class="campo" placeholder="500"></div>
+        <div class="campo-grupo campo-inteiro"><label for="agente-nome" class="pequeno mudo">Nome do agente</label><input id="agente-nome" class="campo" maxlength="60" required placeholder="Telles"></div>
+        <div class="campo-grupo"><label for="agente-assinatura" class="pequeno mudo">Mensalidade (R$)</label><input id="agente-assinatura" type="number" min="0" step="0.01" class="campo" placeholder="500" aria-describedby="agente-assinatura-dica"></div>
+        <div class="campo-grupo"><label for="agente-assinatura-desde" class="pequeno mudo">Vale a partir de</label><select id="agente-assinatura-desde" class="campo"></select></div>
+        <p class="pequeno mudo campo-inteiro" id="agente-assinatura-dica" role="status"></p>
         <div class="campo-grupo campo-inteiro"><label for="agente-numero" class="pequeno mudo">WhatsApp que recebe os resumos</label><input id="agente-numero" class="campo" maxlength="20" inputmode="tel" placeholder="5565999999999"></div>
         <div class="campo-grupo campo-inteiro"><label for="agente-fluxo" class="pequeno mudo">Link do fluxo no n8n</label><input id="agente-fluxo" class="campo" maxlength="300" placeholder="https://n8n…/workflow/…"></div>
         <label class="marcar campo-inteiro"><input type="checkbox" id="agente-conhecimento"> O fluxo já lê os dados da empresa editados no painel</label>

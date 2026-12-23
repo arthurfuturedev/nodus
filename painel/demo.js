@@ -49,6 +49,18 @@
       posts: null,
     },
   ];
+  // Mensalidade por mês, com a mesma regra do servidor: o valor novo vale do mês escolhido em diante.
+  const mesEm = (n) => {
+    const d = new Date();
+    return new Date(Date.UTC(d.getFullYear(), d.getMonth() + n, 15)).toISOString().slice(0, 7);
+  };
+  function mudarMensalidade(a, valor, desde = mesEm(0)) {
+    a.mensalidades = (a.mensalidades || []).filter((m) => m.mes < desde);
+    if (a.mensalidades.at(-1)?.valor !== valor) a.mensalidades.push({ mes: desde, valor });
+    a.assinatura = a.mensalidades.findLast((m) => m.mes <= mesEm(0))?.valor ?? 0;
+  }
+  for (const a of agentes) mudarMensalidade(a, a.assinatura, mesEm(-2));
+  mudarMensalidade(agentes[1], 450, mesEm(2));
   let escopo = ''; // empresa em que a equipe está "dentro" (cabeçalho x-empresa no servidor de verdade)
   const meusAgentes = () => (papel === 'nodus' ? agentes.filter((a) => !escopo || empresaDoAgente[a.id] === escopo) : agentes.filter((a) => a.id === 'bia'));
   const vejo = (agente_id) => meusAgentes().some((a) => a.id === agente_id);
@@ -318,10 +330,12 @@
     const a = agentes.find((x) => x.id === c.agente_id);
     const precisa_humano = !c.agente_ativo || Boolean(c.humano_em);
     const situacao = c.humano_em ? 'esperando_equipe' : c.agente_ativo ? 'ia' : ultima?.autor === 'cliente' ? 'esperando_resposta' : 'com_equipe';
+    const semResposta = c.mensagens.slice(c.mensagens.findLastIndex((m) => m.autor !== 'cliente') + 1)[0]?.criado_em;
+    const esperando_desde = situacao === 'esperando_equipe' ? c.humano_em : situacao === 'esperando_resposta' ? semResposta : null;
     const com_quem = situacao.startsWith('com') || situacao === 'esperando_resposta' ? c.marcos.findLast((m) => m.tipo === 'assumiu')?.quem || null : null;
     const { telefone, resumo: interesse, resumo_por, resumo_em, pessoas, lead_temperatura, lead_motivo, lead_orcamento, lead_interesse, lead_manual, lead_em } = c;
     return {
-      precisa_humano, situacao, com_quem, esperando: situacao.startsWith('esperando'), humano_em: c.humano_em, pausado_em: c.pausado_em,
+      precisa_humano, situacao, com_quem, esperando: situacao.startsWith('esperando'), esperando_desde, humano_em: c.humano_em, pausado_em: c.pausado_em,
       telefone, resumo: interesse, resumo_por, resumo_em, pessoas, notas: c.notas.length, criado_em: c.mensagens[0]?.criado_em,
       lead_temperatura, lead_motivo, lead_orcamento, lead_interesse, lead_manual, lead_em,
       id: c.id, agente_id: c.agente_id, canal: c.canal, pagina_id: c.pagina_id, contato_id: c.contato_id, contato_nome: c.contato_nome, agente_ativo: c.agente_ativo, nao_lidas: c.nao_lidas, ultima_msg: ultima?.texto, ultima_em: ultima?.criado_em, agente_nome: a.nome, cliente: a.cliente, numero: a.numero, pagina_nome: nomeCanal(c.pagina_id), janela: janela(c) };
@@ -419,6 +433,7 @@
         const id = slugDemo(corpo.nome);
         agentes.push({ id, nome: corpo.nome, cliente: e.nome, numero: corpo.numero || '', assinatura: Number(corpo.assinatura) || 0, fluxo: corpo.fluxo || '', canais: (corpo.canais || []).map((c) => ({ ...c, temToken: false })), temPosts: false, temPaginas: (corpo.canais || []).some((c) => c.tipo === 'messenger'), conhecimento: Boolean(corpo.conhecimento), posts: null });
         empresaDoAgente[id] = e.id;
+        mudarMensalidade(agentes.at(-1), Number(corpo.assinatura) || 0, corpo.assinatura_desde);
         return { agente: agentes.at(-1), ...fichaEmpresa(e) };
       }
       if (sub === '/logo') throw erro(400, 'Na demonstração a logo não é guardada.');
@@ -436,7 +451,8 @@
     if (mAgente && metodo === 'POST') {
       const a = agentes.find((x) => x.id === mAgente[1]);
       if (!a) throw erro(404, 'Agente não encontrado.');
-      Object.assign(a, { nome: corpo.nome ?? a.nome, numero: corpo.numero ?? a.numero, assinatura: corpo.assinatura !== undefined ? Number(corpo.assinatura) : a.assinatura, fluxo: corpo.fluxo ?? a.fluxo, conhecimento: corpo.conhecimento ?? a.conhecimento });
+      Object.assign(a, { nome: corpo.nome ?? a.nome, numero: corpo.numero ?? a.numero, fluxo: corpo.fluxo ?? a.fluxo, conhecimento: corpo.conhecimento ?? a.conhecimento });
+      if (corpo.assinatura !== undefined) mudarMensalidade(a, Number(corpo.assinatura) || 0, corpo.assinatura_desde);
       if (corpo.canais) a.canais = corpo.canais.map((c) => ({ ...c, temToken: a.canais.find((x) => x.id === c.id)?.temToken ?? false }));
       return { agente: a };
     }
@@ -451,6 +467,7 @@
         .map(resumo)
         .sort((a, b) => b.ultima_em - a.ultima_em);
     }
+    if (rota === 'GET /api/fila') return { esperando: conversas.filter((c) => vejo(c.agente_id) && resumo(c).esperando).length };
     const mConversa = /^\/api\/conversas\/(\d+)(\/responder|\/agente|\/notas|\/notas\/\d+\/apagar|\/contato|\/presenca|\/lead|\/apagar)?$/.exec(p);
     if (mConversa) {
       const c = conversas.find((x) => x.id === Number(mConversa[1]));
