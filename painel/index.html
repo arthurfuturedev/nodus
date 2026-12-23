@@ -10,10 +10,10 @@
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="preload" href="fontes/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fontes/bricolage-grotesque-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=202612221900">
-  <script src="config.js?v=202612221900"></script>
-  <script src="demo.js?v=202612221900"></script>
-  <script src="app.js?v=202612221900" type="module"></script>
+  <link rel="stylesheet" href="app.css?v=202612231200">
+  <script src="config.js?v=202612231200"></script>
+  <script src="demo.js?v=202612231200"></script>
+  <script src="app.js?v=202612231200" type="module"></script>
 </head>
 <body>
   <svg width="0" height="0" class="sprites" aria-hidden="true">
@@ -23,6 +23,7 @@
     <symbol id="logo" viewBox="0 0 48 48"><path d="M12 36V12l18 24V12" fill="none" stroke="url(#lg)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="36" r="4.2" fill="#A99CFF"/><circle cx="12" cy="12" r="4.2" fill="#A99CFF"/><circle cx="30" cy="36" r="4.2" fill="#8DBFF5"/><circle cx="30" cy="12" r="4.2" fill="#6FE3EE"/><path d="M36.5 7.5a8 8 0 0 1 0 9M40.5 4a13 13 0 0 1 0 16" fill="none" stroke="#6FE3EE" stroke-width="2.6" stroke-linecap="round"/></symbol>
     <symbol id="i-conversas" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
     <symbol id="i-posts" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m4 16 4.5-4.5 3.5 3.5 2.5-2.5L20 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="15.5" cy="8.5" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-mais" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></g></symbol>
     <symbol id="i-custos" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7.5" ry="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 6.5v5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-5M4.5 11.5v5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-5" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
     <symbol id="i-acessos" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5M16 5.5a3.5 3.5 0 0 1 0 6.5M18 14.8c1.7.7 2.7 2.4 3 4.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-chamados" viewBox="0 0 24 24"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5V10a2 2 0 0 0 0 4v2.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5V14a2 2 0 0 0 0-4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14.5 5v14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2 2.2"/></symbol>
@@ -72,11 +73,12 @@
         <span class="trilho-icone"><svg aria-hidden="true"><use href="#i-chamados"/></svg><b class="contador" id="contador-chamados" hidden></b></span>
         <span>Chamados</span>
       </a>
-      <a class="trilho-item" href="#empresa" data-aba="empresa"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresa"/></svg></span><span id="rotulo-empresa">Empresa</span></a>
-      <a class="trilho-item" href="#posts" data-aba="posts"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-posts"/></svg></span><span>Posts</span></a>
-      <a class="trilho-item" href="#cadastro" data-aba="cadastro"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresas"/></svg></span><span>Cadastro</span></a>
+      <a class="trilho-item" href="#empresa" data-aba="empresa" data-no-mais><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresa"/></svg></span><span id="rotulo-empresa">Empresa</span></a>
+      <a class="trilho-item" href="#posts" data-aba="posts" data-no-mais><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-posts"/></svg></span><span>Posts</span></a>
+      <a class="trilho-item" href="#cadastro" data-aba="cadastro" data-no-mais><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-empresas"/></svg></span><span>Cadastro</span></a>
       <a class="trilho-item" href="#custos" data-aba="custos" data-so-nodus><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-custos"/></svg></span><span>Custos</span></a>
-      <button class="trilho-item trilho-conta" id="abrir-conta" type="button"><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-conta"/></svg></span><span>Conta</span></button>
+      <button class="trilho-item trilho-conta" id="abrir-conta" type="button" data-no-mais><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-conta"/></svg></span><span>Conta</span></button>
+      <button class="trilho-item trilho-mais" id="trilho-mais" type="button" aria-haspopup="dialog" hidden><span class="trilho-icone"><svg aria-hidden="true"><use href="#i-mais"/></svg></span><span>Mais</span></button>
     </nav>
 
     <div class="reconectando" id="reconectando" role="status" hidden>Reconectando ao painel…</div>
@@ -322,7 +324,7 @@
       <header class="aba-topo">
         <div>
           <h1 class="titulo-aba">Acessos</h1>
-          <p class="mudo">Quem entra no painel. A equipe Nodus vê todos os agentes, custos e acessos. O cliente vê só as conversas e os posts do agente dele.</p>
+          <p class="mudo">Quem entra no painel. A equipe Nodus vê todos os agentes e acessos; custos e cadastro das empresas, só os donos. O cliente vê só as conversas e os posts do agente dele.</p>
         </div>
         <button type="button" class="botao botao-principal" id="novo-acesso">Novo acesso</button>
       </header>
@@ -362,7 +364,7 @@
       <fieldset class="escolha">
         <legend class="pequeno mudo">Tipo de acesso</legend>
         <label class="marcar"><input type="radio" name="papel" value="cliente" checked> Cliente: vê só os agentes marcados abaixo</label>
-        <label class="marcar" id="opcao-equipe"><input type="radio" name="papel" value="nodus"> Equipe Nodus: vê tudo</label>
+        <label class="marcar" id="opcao-equipe"><input type="radio" name="papel" value="nodus"> Equipe Nodus: vê todos os agentes (custos, só os donos)</label>
       </fieldset>
       <fieldset class="escolha" id="acesso-agentes">
         <legend class="pequeno mudo">Agentes</legend>
@@ -508,6 +510,8 @@
     </form>
   </dialog>
 
+  <dialog id="menu-mais" class="menu-mais" aria-label="Mais seções"><nav class="menu-mais-itens" id="menu-mais-itens" aria-label="Mais seções"></nav></dialog>
+
   <dialog id="dialogo-conta" class="dialogo" aria-labelledby="conta-titulo">
     <form class="dialogo-corpo" id="form-senha">
       <header class="dialogo-topo">
@@ -524,8 +528,8 @@
         <button type="button" class="botao botao-pequeno" id="avisos-permitir" hidden>Permitir notificações</button>
         <button type="button" class="botao botao-pequeno botao-fantasma" id="avisos-testar">Testar aviso</button>
       </div>
-      <h3 class="subtitulo">Atalhos de teclado</h3>
-      <ul class="atalhos pequeno mudo">
+      <h3 class="subtitulo so-computador">Atalhos de teclado</h3>
+      <ul class="atalhos pequeno mudo so-computador">
         <li><kbd>/</kbd> no campo de resposta: respostas rápidas</li>
         <li><kbd>Enter</kbd> envia, <kbd>Shift</kbd> + <kbd>Enter</kbd> quebra a linha</li>
         <li><kbd>Ctrl</kbd> + <kbd>K</kbd>: buscar conversa</li>

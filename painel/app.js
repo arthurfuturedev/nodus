@@ -699,6 +699,12 @@ function desenharTrilho(permitidas) {
     bloco.innerHTML = `${dono() ? `<a href="#cadastro" class="trilho-empresa-link" title="Cadastro de ${esc(e.nome)}">` : '<span class="trilho-empresa-link">'}${htmlSelo(e, 'selo-trilho')}<span class="trilho-empresa-nome">${esc(e.nome)}</span>${dono() ? '</a>' : '</span>'}`;
     pintarLogos(bloco, [e]);
   }
+  // Celular do dono dentro de uma empresa: 4 itens embaixo e o resto em "Mais" (o CSS só esconde no celular).
+  const comMais = dono() && naEmpresa;
+  $('.trilho').classList.toggle('com-mais', comMais);
+  $('#trilho-mais').hidden = !comMais;
+  if (comMais && document.querySelector(`.trilho-item[data-no-mais][data-aba="${estado.aba}"]`)) $('#trilho-mais').setAttribute('aria-current', 'page');
+  else $('#trilho-mais').removeAttribute('aria-current');
   $('#trilho-marca').setAttribute('href', dono() ? '#empresas' : '#conversas');
   document.querySelectorAll('.trilho-item[data-aba]').forEach((a) => {
     a.hidden = !permitidas.includes(a.dataset.aba) || a.dataset.aba === 'acessos';
@@ -722,6 +728,20 @@ function marcarSobraDoTrilho() {
 }
 $('.trilho').addEventListener('scroll', marcarSobraDoTrilho, { passive: true });
 window.addEventListener('resize', marcarSobraDoTrilho);
+
+$('#trilho-mais').addEventListener('click', () => {
+  $('#menu-mais-itens').innerHTML = [...document.querySelectorAll('.trilho-item[data-no-mais]')]
+    .filter((x) => !x.hidden)
+    .map((x) => (x.id === 'abrir-conta' ? `<button type="button" class="menu-mais-item" id="mais-conta">${x.innerHTML}</button>` : `<a class="menu-mais-item" href="${esc(x.getAttribute('href'))}"${x.getAttribute('aria-current') ? ' aria-current="page"' : ''}>${x.innerHTML.replace(/ id="[^"]*"/g, '')}</a>`))
+    .join('');
+  $('#menu-mais').showModal();
+});
+$('#menu-mais').addEventListener('click', (e) => {
+  const naConta = e.target.closest('#mais-conta');
+  // Fecha ao escolher um item ou ao tocar fora da folha.
+  if (naConta || e.target.closest('a') || e.target === e.currentTarget) e.currentTarget.close();
+  if (naConta) $('#abrir-conta').click();
+});
 
 async function irPara(hash) {
   let partes = (hash && hash !== '#' ? hash : '#').slice(1).split('/');
@@ -1756,7 +1776,8 @@ function desenharChamado(mesmo) {
       const separador = dia !== diaAnterior ? `<li class="dia">${esc(rotuloDia(m.criado_em))}</li>` : '';
       diaAnterior = dia;
       const meu = (m.lado === 'nodus') === souNodus;
-      const classe = meu ? 'msg-voce' : m.lado === 'nodus' ? 'msg-telles msg-equipe-nodus' : 'msg-cliente';
+      // Quem está logado fica à direita; o outro lado, à esquerda.
+      const classe = meu ? 'msg-voce' : m.lado === 'nodus' ? 'msg-cliente msg-equipe-nodus' : 'msg-cliente';
       const quem = m.lado === 'nodus' ? `${m.usuario_nome || 'Equipe'} (Nodus)` : m.usuario_nome || 'Cliente';
       return `${separador}<li class="msg ${classe}"><span class="msg-autor">${esc(quem)}</span><div class="msg-balao">${esc(m.texto)}</div><span class="msg-hora">${esc(hhmm(m.criado_em))}</span></li>`;
     })
@@ -2167,7 +2188,7 @@ async function carregarCustos(empresaId = '') {
   selo.innerHTML = emp ? htmlSelo(emp) : '';
   if (emp) pintarLogos(selo, [emp]);
   $('#custos-sub').innerHTML = emp
-    ? `${daEmpresa.length || r.agentes.length} ${(daEmpresa.length || r.agentes.length) === 1 ? 'agente' : 'agentes'}. Só a equipe Nodus vê estes números.${dono() ? ` <a href="#e/${esc(emp.id)}/conversas">Abrir o painel da empresa</a>` : ''}`
+    ? `${daEmpresa.length || r.agentes.length} ${(daEmpresa.length || r.agentes.length) === 1 ? 'agente' : 'agentes'}. Só os donos veem estes números.${dono() ? ` <a href="#e/${esc(emp.id)}/conversas">Abrir o painel da empresa</a>` : ''}`
     : 'Quanto cada empresa paga, quanto a IA gastou e quanto sobra. Clique numa empresa para ver os custos dela.';
   estado.tituloDaTela = emp ? `Custos de ${emp.nome}` : 'Custos';
   atualizarTitulo();
@@ -2301,7 +2322,7 @@ async function carregarAcessos() {
       (u) => `<tr>
         <td>${esc(u.nome)}${u.dono ? '<span class="selo selo-dono">Dono</span>' : ''}${u.id === estado.usuario.id ? ' <span class="mudo pequeno">(você)</span>' : ''}</td>
         <td>${esc(u.email)}</td>
-        <td>${u.papel === 'nodus' ? 'Tudo (equipe Nodus)' : esc(nomes(u.agentes))}</td>
+        <td>${u.dono ? 'Tudo' : u.papel === 'nodus' ? 'Todos os agentes (custos, só os donos)' : esc(nomes(u.agentes))}</td>
         <td>${u.ultimo_acesso ? esc(dataHora(u.ultimo_acesso)) : '<span class="mudo">Nunca entrou</span>'}</td>
         <td>${
           u.dono || (u.papel === 'nodus' && !estado.usuario.dono)
