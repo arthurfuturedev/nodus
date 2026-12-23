@@ -51,8 +51,8 @@ before(async () => {
 });
 after(() => servidor.close());
 
-const pedir = async (caminho, quem, metodo = 'GET') => {
-  const r = await fetch(base + caminho, { method: metodo, headers: { authorization: `Bearer ${tokens[quem]}` } });
+const pedir = async (caminho, quem, metodo = 'GET', corpo) => {
+  const r = await fetch(base + caminho, { method: metodo, headers: { authorization: `Bearer ${tokens[quem]}`, 'content-type': 'application/json' }, body: corpo && JSON.stringify(corpo) });
   return { status: r.status, dados: await r.json() };
 };
 
@@ -86,4 +86,19 @@ test('Eventos: o custo de IA de cada resposta vai só para o dono', async () => 
     assert.ok(e, `${quem} vê o evento`);
     assert.equal(e.custo_usd, null, `${quem} não recebe o custo`);
   }
+});
+
+test('empresa em implantação: sem sobra em nenhuma tela; ao virar Ativa, a mesma sobra em todas', async () => {
+  const telas = async () => {
+    const [topo, empresa, visao, ficha] = (await Promise.all(['/api/custos', '/api/custos?empresa_id=imob', '/api/empresas', '/api/empresas/imob'].map((c) => pedir(c, 'dono')))).map((r) => r.dados);
+    return { nodus: topo.assinatura, cartao: topo.porEmpresa[0].sobra, empresa: empresa.assinatura, visao: visao[0].mes.sobra, ficha: ficha.mes.sobra };
+  };
+  const antes = await telas();
+  assert.deepEqual([antes.cartao, antes.empresa.sobra, antes.visao, antes.ficha], [null, null, null, null]);
+  assert.deepEqual([antes.nodus.valor, antes.nodus.vps, antes.empresa.vps], [0, 42.99, 0]);
+  assert.ok(Math.abs(antes.nodus.sobra - (-42.99 - antes.nodus.implantacao)) < 1e-9, 'sem empresa ativa, a Nodus paga a VPS inteira');
+  assert.equal((await pedir('/api/empresas/imob', 'dono', 'POST', { nome: 'Imobiliária Exemplo', segmento: 'imobiliaria', status: 'ativa' })).status, 200);
+  const depois = await telas();
+  for (const sobra of [depois.cartao, depois.empresa.sobra, depois.visao, depois.ficha]) assert.equal(sobra, depois.nodus.sobra);
+  assert.equal(depois.nodus.valor, 497);
 });

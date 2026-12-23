@@ -64,6 +64,43 @@ test('custos: o valor real é dividido pelo uso de cada um, e as partes somam o 
   assert.equal(resumoDoMes({ ...base, custoReal: null, agentes: [todos[0]] }).ia.fonteDaProjecao, 'estimado');
 });
 
+test('custos: empresa em implantação não paga VPS nem entra na sobra; o gasto dela aparece à parte e sai do total da Nodus', () => {
+  const gasto = { a: 3, b: 1, nova: 2 };
+  const linhas = Object.entries(gasto).map(([agente_id, custo_usd]) => ({ agente_id, tipo: 'conversa', conversa_id: 1, modelo: 'm', entrada: 1, saida: 1, cache_leitura: 0, cache_escrita: 0, custo_usd, criado_em: agora - 1000 }));
+  const todos = [ag('a'), ag('b'), ag('nova')];
+  const perto = (x, y, m) => assert.ok(Math.abs(x - y) < 1e-9, `${m}: ${x} e ${y}`);
+  for (const custoReal of [null, { ligado: true, mes: '2026-12', usd: 12, ate: agora, em: agora, porWorkspace: {} }]) {
+    const conta = (agentes, emImplantacao) =>
+      resumoDoMes({
+        repo: { usoNoIntervalo: (i, f, ids) => linhas.filter((l) => ids.includes(l.agente_id)), postsNoIntervalo: () => [] },
+        config, totalDeAgentes: 3, todos, mes: '2026-12', cambio, custoReal, agora, agentes, emImplantacao,
+      });
+    const nova = (x) => x.id === 'nova';
+    const total = conta(todos, nova);
+    const [a, b, n] = todos.map((x) => conta([x], nova));
+    // Só a e b dividem a VPS de R$ 30.
+    perto(a.assinatura.vps, 15, 'VPS por empresa ativa');
+    assert.deepEqual([n.assinatura.vps, n.assinatura.valor, n.assinatura.ia, n.assinatura.sobra], [0, 0, 0, null], 'em implantação: sem VPS, sem mensalidade, sem sobra');
+    assert.ok(n.assinatura.implantacao > 0, 'o gasto dela aparece à parte');
+    perto(total.assinatura.vps, 30, 'a VPS inteira continua na conta');
+    perto(total.assinatura.valor, 200, 'só as mensalidades de quem está ativo');
+    perto(total.assinatura.implantacao, n.assinatura.implantacao, 'à parte no total');
+    perto(total.assinatura.sobra, a.assinatura.sobra + b.assinatura.sobra - n.assinatura.implantacao, 'a sobra da Nodus desconta a implantação');
+    assert.equal(total.porAgente[2].sobra, null);
+    assert.equal(total.porAgente[2].emImplantacao, true);
+    perto(total.assinatura.ia + total.assinatura.implantacao, conta(todos).assinatura.ia, 'a IA não muda, só muda de linha');
+
+    // Ninguém ativo: a VPS inteira é custo da Nodus, e de nenhuma empresa.
+    const ninguem = conta(todos, () => true);
+    perto(ninguem.assinatura.vps, 30, 'VPS inteira na Nodus');
+    perto(ninguem.assinatura.sobra, -30 - ninguem.assinatura.implantacao, 'a Nodus paga tudo');
+    assert.equal(conta([todos[0]], () => true).assinatura.vps, 0);
+  }
+  // Com uma empresa só, a tela dela e a da Nodus têm os mesmos agentes: quem chama diz de quem é a conta.
+  const uma = (daNodus) => resumoDoMes({ repo: { usoNoIntervalo: () => [], postsNoIntervalo: () => [] }, config, totalDeAgentes: 1, mes: '2026-12', cambio, custoReal: null, agora, agentes: [ag('a')], emImplantacao: () => true, daNodus }).assinatura;
+  assert.deepEqual([uma(true).vps, uma(true).sobra, uma(false).vps, uma(false).sobra], [30, -30, 0, null]);
+});
+
 // A demonstração tinha números escritos à mão: a sobra de uma empresa mudava de uma tela para outra.
 test('demonstração: a sobra e a IA da empresa são as mesmas em Visão geral, Cadastro e Custos', async () => {
   const janela = {};

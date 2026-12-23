@@ -8,9 +8,12 @@ const DIA = 24 * 3600 * 1000;
 
 /**
  * agentes: de quem é a conta (todos, os de uma empresa, ou um). todos: todos os agentes da Nodus, para dividir o valor real.
+ * daNodus: a conta é a da Nodus inteira, não a de uma empresa (com uma empresa só, os agentes são os mesmos).
+ * emImplantacao(agente): a empresa dele ainda não está ativa. Não paga VPS e não entra na sobra; o gasto de IA dela aparece
+ * à parte e sai da sobra total da Nodus. Sem nenhuma empresa ativa, a VPS inteira é custo da Nodus.
  * A mesma função serve Visão geral, Cadastro e Custos: a sobra de uma empresa não pode mudar de uma tela para outra.
  */
-export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = agentes, mes, cambio, custoReal, agora = Date.now() }) {
+export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = agentes, mes, cambio, custoReal, emImplantacao = () => false, daNodus = agentes.length >= totalDeAgentes, agora = Date.now() }) {
   const fuso = FUSO_DA_CONTA;
   const mesTexto = /^\d{4}-\d{2}$/.test(mes || '') ? mes : mesAtual(agora, fuso);
   const { inicio, fim, diasNoMes } = intervaloDoMes(mesTexto, fuso);
@@ -103,11 +106,17 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = age
   };
 
   const c = config.custos;
+  const ativos = agentes.filter((a) => !emImplantacao(a));
+  const totalAtivos = totalDeAgentes - todos.filter(emImplantacao).length;
   const iaProjetada = real ? real.projecao : agentes.reduce((s, a) => s + iaDoAgente(a), 0);
-  const assinaturas = agentes.reduce((s, a) => s + a.assinatura, 0);
+  const implantacao = agentes.filter(emImplantacao).reduce((s, a) => s + iaDoAgente(a), 0);
+  const iaDosAtivos = ativos.length ? iaProjetada - implantacao : 0;
+  const assinaturas = ativos.reduce((s, a) => s + a.assinatura, 0);
   const taxa = assinaturas * c.taxaCobranca;
-  const vpsPorAgente = c.vps / Math.max(totalDeAgentes, 1);
-  const vps = vpsPorAgente * agentes.length;
+  const vpsPorAgente = totalAtivos > 0 ? c.vps / totalAtivos : 0;
+  const vps = totalAtivos > 0 ? vpsPorAgente * ativos.length : daNodus ? c.vps : 0;
+  // Uma empresa em implantação ainda não tem sobra. A Nodus tem sempre.
+  const temSobra = daNodus || ativos.length > 0;
 
   return {
     mes: mesTexto,
@@ -128,7 +137,7 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = age
     realErro: custoReal?.erro?.mensagem || null,
     conversas: { quantidade: conversas.size, custoMedio: conversas.size ? brl(usdConversas) / conversas.size : null },
     posts: { publicados: posts.length, custoMedio: posts.length ? brl(usdPosts) / posts.length : null },
-    assinatura: { valor: assinaturas, taxaCobranca: taxa, vps, ia: iaProjetada, sobra: assinaturas - taxa - vps - iaProjetada },
+    assinatura: { valor: assinaturas, taxaCobranca: taxa, vps, ia: iaDosAtivos, implantacao, sobra: temSobra ? assinaturas - taxa - vps - iaDosAtivos - implantacao : null },
     porAgente: agentes.map((a) => {
       const x = porAgenteUsd.get(a.id);
       const ia = iaDoAgente(a);
@@ -141,7 +150,8 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = age
         posts: x.posts,
         ia: brl(x.usd),
         assinatura: a.assinatura,
-        sobra: a.assinatura - a.assinatura * c.taxaCobranca - vpsPorAgente - ia,
+        emImplantacao: emImplantacao(a),
+        sobra: emImplantacao(a) ? null : a.assinatura - a.assinatura * c.taxaCobranca - vpsPorAgente - ia,
       };
     }),
     porModelo: [...porModelo.values()].map((m) => ({ ...m, reais: brl(m.usd) })).sort((a, b) => b.usd - a.usd),

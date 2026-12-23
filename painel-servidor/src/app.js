@@ -429,7 +429,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       g.agentes.push(l.id);
       g.assinatura += l.assinatura;
       g.ia += l.ia;
-      g.sobra += l.sobra;
+      g.sobra = l.sobra == null ? null : g.sobra + l.sobra;
       g.conversas += l.conversas;
       g.posts += l.posts;
     }
@@ -438,10 +438,12 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
 
   const empresaBase = (e) => ({ ...e, logo: undefined, tem_logo: Boolean(e.logo), cnpj_formatado: e.cnpj ? formatarCnpj(e.cnpj) : '', segmento_nome: SEGMENTOS[e.segmento] || SEGMENTOS.outro });
 
+  const emImplantacao = (a) => Boolean(a.empresa_id) && repo.empresa(a.empresa_id)?.status === 'implantacao';
+
   function mesDaEmpresa(lista) {
     if (!lista.length) return null;
-    const r = resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, todos: [...agentes.values()], cambio: cambioAtual(), custoReal: atualizacoes?.custoReal() || null });
-    return { ia: r.assinatura.ia, sobra: r.assinatura.sobra, conversas: r.conversas.quantidade };
+    const r = resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, todos: [...agentes.values()], cambio: cambioAtual(), custoReal: atualizacoes?.custoReal() || null, emImplantacao, daNodus: false });
+    return { ia: r.assinatura.ia + r.assinatura.implantacao, sobra: r.assinatura.sobra, conversas: r.conversas.quantidade };
   }
 
   function resumoDaEmpresa(e) {
@@ -1301,6 +1303,8 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         agentes: lista,
         totalDeAgentes: agentes.size,
         todos: [...agentes.values()],
+        emImplantacao,
+        daNodus: !empresa && !agente_id,
         mes: url.searchParams.get('mes'),
         cambio: atualizacoes?.cambio() || { dolar: config.custos.dolar, iof: config.custos.iof, fonte: 'valor fixo do .env', em: null },
         custoReal: atualizacoes?.custoReal() || null,
