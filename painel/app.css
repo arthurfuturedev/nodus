@@ -272,7 +272,7 @@ select.campo { appearance: none; padding-right: 34px; cursor: pointer;
 /* Conta: um diálogo só, com a troca de senha em formulário próprio. */
 .form-senha { padding-top: 0; }
 .conta-anthropic { display: grid; gap: 8px; }
-.conta-anthropic[hidden] { display: none; }
+.conta-anthropic .erro { min-height: 0; }
 .senha-nova { padding: 12px 14px; border-radius: 8px; background: rgba(74, 222, 149, 0.1); border: 1px solid rgba(74, 222, 149, 0.3); display: grid; gap: 6px; }
 .senha-nova code { font: 600 22px/1.2 var(--sans); letter-spacing: 0.04em; color: var(--ok); user-select: all; }
 .previa-fotos { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }

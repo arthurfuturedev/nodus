@@ -294,6 +294,7 @@ $('#abrir-conta').addEventListener('click', () => {
   $('#senha-erro').textContent = '';
   $('#form-senha').reset();
   $('#form-anthropic').reset();
+  $('#anthropic-erro').textContent = '';
   desenharAvisosConta();
   desenharCustoReal();
   $('#dialogo-conta').showModal();
@@ -317,11 +318,15 @@ $('#form-anthropic').addEventListener('submit', async (e) => {
   e.preventDefault();
   const campo = $('#chave-anthropic');
   await comBotao(e.submitter || $('#form-anthropic button'), async () => {
-    await api('/api/custos/chave', { metodo: 'POST', corpo: { chave: campo.value.trim() } });
-    campo.value = '';
-    aviso('Painel ligado ao custo real da Anthropic.');
-    await desenharCustoReal();
-    if (estado.aba === 'custos') await carregarCustos(estado.custosEmpresa);
+    $('#anthropic-erro').textContent = '';
+    try {
+      await api('/api/custos/chave', { metodo: 'POST', corpo: { chave: campo.value.trim() } });
+      campo.value = '';
+      await desenharCustoReal();
+      if (estado.aba === 'custos') await carregarCustos(estado.custosEmpresa);
+    } catch (err) {
+      $('#anthropic-erro').textContent = err.message;
+    }
   });
 });
 
