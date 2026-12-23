@@ -19,6 +19,7 @@ const config = {
   n8nChave: 'chave-n8n-de-teste-com-24-chars', graphVersao: 'v26.0', pausaHoras: 24, origens: [], custos: {},
   agentes: normalizarAgentes([{ id: 'telles', nome: 'Telles', cliente: 'Imobiliária', canais: [{ tipo: 'messenger', id: PAGINA, nome: 'Página do Keni' }] }]),
 };
+const NUMEROS_NODUS = ['5500000000001', '5500000000002']; // Arthur e Keni, falsos
 const semRede = async () => new Response('{}', { status: 500 });
 
 let repo;
@@ -54,7 +55,7 @@ after(() => {
 beforeEach(() => {
   painelNoAr = true;
   memoria = {};
-  enviado = { cliente: [], whatsapp: [] };
+  enviado = { cliente: [], whatsapp: [], nodus: [] };
   claude = () => 'Oi!';
   haiku = () => ({ temperatura: 'MORNO' });
   contagens = [];
@@ -101,7 +102,7 @@ async function executar(wf, messaging, { inicio = 'Config', itens: primeiros, es
         return { json: lido ? { model: 'claude-haiku-5-5', content: [{ type: 'text', text: JSON.stringify(lido) }], usage } : { model: 'claude-haiku-5-5', stop_reason: 'max_tokens', content: [{ type: 'thinking' }], usage } };
       }
       if (p.url.endsWith('/me/messages')) enviado.cliente.push(corpo.texto);
-      if (p.url.includes('waha')) enviado.whatsapp.push(corpo.text);
+      if (p.url.includes('waha')) (NUMEROS_NODUS.some((n) => corpo.chatId === `${n}@c.us`) ? enviado.nodus : enviado.whatsapp).push(corpo.text);
       return { json: {} };
     }));
   };
@@ -138,7 +139,7 @@ test('hoje, no fluxo original: a resposta ao "qual é o seu nome?" é descartada
 });
 
 test('sem o nome, o Telles pergunta e não passa; com o nome, passa com os dados completos', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   claude = () => PASSAR('');
   await doCliente(wf, 'p1', '65 90000-0000');
   assert.deepEqual(enviado.whatsapp, []);
@@ -157,7 +158,7 @@ test('sem o nome, o Telles pergunta e não passa; com o nome, passa com os dados
 });
 
 test('cliente que não diz o nome é passado na segunda vez, e a conversa não ganha um nome inventado', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   claude = () => PASSAR('');
   await doCliente(wf, 'p2', '65 90000-0000');
   claude = () => PASSAR('não informou');
@@ -168,10 +169,10 @@ test('cliente que não diz o nome é passado na segunda vez, e a conversa não g
 });
 
 test('na pausa: a mensagem aparece no painel, avisa no WhatsApp e o Telles não responde; "Devolver" desfaz', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   claude = () => PASSAR('Arthur');
   await doCliente(wf, 'p3', 'Quero visitar, sou o Arthur');
-  enviado = { cliente: [], whatsapp: [] };
+  enviado = { cliente: [], whatsapp: [], nodus: [] };
   await doCliente(wf, 'p3', 'Pode ser às 10h?');
   assert.ok((await mensagens('p3')).includes('cliente: Pode ser às 10h?'));
   assert.deepEqual(enviado.cliente, [AVISO]);
@@ -191,7 +192,7 @@ test('na pausa: a mensagem aparece no painel, avisa no WhatsApp e o Telles não 
 });
 
 test('resposta da equipe pelo app da Meta aparece no painel e pausa; a do próprio Telles não', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   await doCliente(wf, 'p4', 'Oi');
   await daEquipePelaMeta(wf, 'p4', 'Oi! (balão do Telles)', APP);
   assert.equal((await conversa('p4')).agente_ativo, true);
@@ -201,11 +202,11 @@ test('resposta da equipe pelo app da Meta aparece no painel e pausa; a do própr
 });
 
 test('pausa: um aviso só ao cliente, e nenhum depois que a equipe assume ou responde', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   const passar = async (psid) => {
     claude = () => PASSAR('Arthur');
     await doCliente(wf, psid, 'Sou o Arthur');
-    enviado = { cliente: [], whatsapp: [] };
+    enviado = { cliente: [], whatsapp: [], nodus: [] };
   };
   await passar('a1');
   // Duas mensagens ao mesmo tempo: quem conta é o painel, então sai um aviso só.
@@ -234,7 +235,7 @@ test('pausa: um aviso só ao cliente, e nenhum depois que a equipe assume ou res
 });
 
 test('deixou o WhatsApp e não disse o nome em 10 minutos: o corretor recebe o lead uma vez só', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   haiku = () => ({ temperatura: 'QUENTE', motivo: 'Quer visitar', telefone: '65 90000-0000', orcamento: '600 mil', interesse: 'Casa no Floriza', nome: null });
   claude = () => 'Qual é o seu nome?';
   await doCliente(wf, 'n1', 'Quero visitar, 65 90000-0000');
@@ -258,7 +259,7 @@ test('deixou o WhatsApp e não disse o nome em 10 minutos: o corretor recebe o l
 });
 
 test('disse o nome e continua conversando: não corta a conversa; parou de responder: aí passa, com o nome', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   claude = () => 'Prefere às 9h ou às 10h30?';
   haiku = () => ({ temperatura: 'QUENTE', telefone: '65 90000-0000', nome: 'Arthur' });
   await doCliente(wf, 'n2', 'Arthur, 65 90000-0000');
@@ -276,7 +277,7 @@ test('disse o nome e continua conversando: não corta a conversa; parou de respo
 });
 
 test('sem WhatsApp, ou com o lead já passado, não há contagem; WhatsApp na mensagem conta mesmo com a leitura vazia', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   await doCliente(wf, 'n3', 'Procuro casa até 300000, CPF 12345678901');
   assert.equal(contagens.length, 0);
   haiku = () => null;
@@ -289,7 +290,7 @@ test('sem WhatsApp, ou com o lead já passado, não há contagem; WhatsApp na me
 });
 
 test('leitura que volta vazia entra em Custos, uma vez', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   const doHaiku = () => repo.db.prepare("SELECT COUNT(*) AS n, SUM(saida) AS saida, SUM(custo_usd) AS usd FROM uso WHERE modelo = 'claude-haiku-5-5'").get();
   const antes = doHaiku();
   haiku = () => null;
@@ -302,24 +303,26 @@ test('leitura que volta vazia entra em Custos, uma vez', async () => {
   assert.equal(doHaiku().n, antes.n + 2, 'a leitura boa continua contando uma vez');
 });
 
-test('painel fora do ar: o Telles responde quem não está em pausa conhecida, e a equipe é avisada da queda uma vez', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+test('painel fora do ar: o Telles responde quem não está em pausa conhecida, e só Arthur e Keni são avisados da queda, uma vez', async () => {
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   claude = () => PASSAR('Rita');
   await doCliente(wf, 'f1', 'Sou a Rita');
   claude = () => 'Oi!';
   await doCliente(wf, 'f2', 'Oi');
-  enviado = { cliente: [], whatsapp: [] };
+  enviado = { cliente: [], whatsapp: [], nodus: [] };
   painelNoAr = false;
 
   await doCliente(wf, 'f2', 'Tem casa?');
   await doCliente(wf, 'f3', 'Oi, sou novo');
   assert.deepEqual(enviado.cliente, ['Oi!', 'Oi!']);
-  assert.equal(enviado.whatsapp.length, 1);
-  assert.match(enviado.whatsapp[0], /painel da Nodus não respondeu[\s\S]*continua respondendo/);
+  assert.equal(enviado.nodus.length, 2, 'um aviso para cada dono, uma vez só');
+  assert.match(enviado.nodus[0], /painel da Nodus não respondeu[\s\S]*Página do Keni[\s\S]*continua respondendo/);
+  assert.deepEqual(enviado.whatsapp, [], 'o corretor não fica sabendo da queda');
 
   await doCliente(wf, 'f1', 'Keni?');
   assert.deepEqual(enviado.cliente, ['Oi!', 'Oi!'], 'pausa conhecida: o Telles não fala por cima da equipe');
-  assert.match(enviado.whatsapp[1], /Cliente da equipe[\s\S]*Cliente: Rita\nMensagem: "Keni\?"/);
+  assert.match(enviado.whatsapp[0], /Cliente esperando a equipe[\s\S]*Cliente: Rita\nMensagem: "Keni\?"[\s\S]*caixa de entrada da Página/);
+  assert.doesNotMatch(enviado.whatsapp[0], /painel|fora do ar/i, 'o corretor sabe do cliente, não da queda');
 
   // A pausa guardada também vence.
   mock.timers.tick(25 * 3600e3);
@@ -327,17 +330,29 @@ test('painel fora do ar: o Telles responde quem não está em pausa conhecida, e
   await doCliente(wf, 'f1', 'Oi?');
   assert.equal(enviado.cliente.length, 3);
 
-  // Voltou: a próxima queda avisa de novo.
+  // Voltou: a próxima queda avisa de novo. E a primeira mensagem dela pode ser de quem está em pausa.
   painelNoAr = true;
-  await doCliente(wf, 'f2', 'Oi');
+  claude = () => PASSAR('Rita');
+  await doCliente(wf, 'f1', 'Sou a Rita');
   painelNoAr = false;
-  const antes = enviado.whatsapp.length;
-  await doCliente(wf, 'f2', 'Oi');
-  assert.equal(enviado.whatsapp.length, antes + 1);
+  enviado = { cliente: [], whatsapp: [], nodus: [] };
+  await doCliente(wf, 'f1', 'Alguém aí?');
+  assert.deepEqual([enviado.nodus.length, enviado.whatsapp.length, enviado.cliente.length], [2, 1, 0]);
+});
+
+test('lead parado com o painel fora do ar: o corretor recebe o lead, sem saber da queda', async () => {
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
+  haiku = () => ({ temperatura: 'QUENTE', telefone: '65 90000-0000' });
+  await doCliente(wf, 'q1', 'Meu WhatsApp é 65 90000-0000');
+  painelNoAr = false;
+  enviado = { cliente: [], whatsapp: [], nodus: [] };
+  await passar10min();
+  assert.match(enviado.whatsapp[0], /Novo cliente[\s\S]*65 90000-0000[\s\S]*caixa de entrada da Página/);
+  assert.doesNotMatch(enviado.whatsapp[0], /painel/i);
 });
 
 test('devolvida no painel: a cópia da pausa no n8n é apagada na mensagem seguinte', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   claude = () => PASSAR('Bia');
   await doCliente(wf, 'g1', 'Bia');
   await pedirAoPainel(`/api/conversas/${(await conversa('g1')).id}/agente`, { ativo: true });
@@ -350,7 +365,7 @@ test('devolvida no painel: a cópia da pausa no n8n é apagada na mensagem segui
 });
 
 test('mensagem repetida pela Meta (mesmo mid) não gera segunda resposta nem segundo aviso', async () => {
-  const wf = corrigirFluxo(fluxoMessenger());
+  const wf = corrigirFluxo(fluxoMessenger(), { numerosNodus: NUMEROS_NODUS });
   await doCliente(wf, 'p6', 'Oi');
   mid--;
   await doCliente(wf, 'p6', 'Oi');
@@ -361,7 +376,7 @@ test('mensagem repetida pela Meta (mesmo mid) não gera segunda resposta nem seg
 test('a cópia nasce desativada, em outro endereço, sem mexer no original, e reclama se o fluxo mudou', () => {
   const original = fluxoMessenger();
   const antes = JSON.stringify(original);
-  const wf = corrigirFluxo(original);
+  const wf = corrigirFluxo(original, { numerosNodus: NUMEROS_NODUS });
   assert.equal(JSON.stringify(original), antes);
   assert.equal(wf.active, false);
   assert.deepEqual([...new Set(wf.nodes.filter((n) => n.type.endsWith('.webhook')).map((n) => n.parameters.path))], ['messenger-copia-de-teste']);
@@ -369,5 +384,6 @@ test('a cópia nasce desativada, em outro endereço, sem mexer no original, e re
   const saemDeCasa = wf.nodes.filter((n) => (n.type.endsWith('.httpRequest') || n.type.endsWith('.executeWorkflow')) && n.name !== 'Lead: ler conversa').map((n) => n.name);
   for (const n of saemDeCasa) assert.ok(wf.pinData[n], `${n} tem dados presos`);
   assert.match(wf.nodes.find((n) => n.name === 'Lead: ler conversa').parameters.jsonBody, /thinking: \{ type: 'disabled' \}/);
-  assert.throws(() => corrigirFluxo(wf), /esperava 1|Falta a etapa/);
+  assert.throws(() => corrigirFluxo(wf, { numerosNodus: NUMEROS_NODUS }), /esperava 1|Falta a etapa/);
+  for (const numerosNodus of [undefined, [], ['']]) assert.throws(() => corrigirFluxo(original, { numerosNodus }), /WhatsApp dos donos/, 'sem número, ninguém saberia da queda');
 });

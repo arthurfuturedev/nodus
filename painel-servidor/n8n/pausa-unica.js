@@ -70,32 +70,43 @@ $('Filtrar mensagem').all().forEach((o, i) => {
 });
 return saida;`;
 
-const AVISAR_EQUIPE = `// WhatsApp da equipe: cliente que escreveu e está com a equipe (sempre), e queda do painel (uma vez por hora, até ele voltar).
+const AVISAR_EQUIPE = `// WhatsApp do corretor: cliente que escreveu e está com a equipe. A queda do painel não é assunto dele: vai em "Avisar a Nodus?".
 const cfg = $('Config').first().json;
 const st = $getWorkflowStaticData('global');
 st.nomes = st.nomes || {};
 const respostas = $input.all();
 const saida = [];
-const avisar = (i, linhas) => saida.push({ json: { session: 'default', chatId: String(cfg.NUMERO_CORRETOR || '').replace(/\\D/g, '') + '@c.us', text: linhas.join('\\n') }, pairedItem: { item: i } });
 $('Filtrar mensagem').all().forEach((o, i) => {
   const r = (respostas[i] && respostas[i].json) || {};
   const { psid, texto, em } = o.json;
   if (r.contato_nome) st.nomes[psid] = r.contato_nome;
-  if (r.duplicada) return;
-  const cliente = ['Cliente: ' + (r.contato_nome || st.nomes[psid] || 'sem nome (contato final ' + String(psid).slice(-4) + ')'), 'Mensagem: "' + String(texto).slice(0, 500) + '"', ''];
-  if (typeof r.agente_deve_responder === 'boolean') {
-    delete st.queda;
-    if (!r.agente_deve_responder) avisar(i, ['*Cliente esperando a equipe*', ...cliente, 'O Telles não respondeu. Responda pelo painel, ou clique em "Devolver ao Telles" para ele voltar.']);
-    return;
-  }
-  // Pausa que já existia quando a mensagem chegou (a que nasceu nesta mesma execução não conta).
+  if (r.duplicada || r.agente_deve_responder === true) return;
+  const painelRespondeu = r.agente_deve_responder === false;
+  // Sem o painel, vale a pausa que já existia quando a mensagem chegou (a que nasceu nesta mesma execução não conta).
   const p = (st.pausas || {})[psid];
-  if (p && p.desde < em) {
-    avisar(i, ['*Cliente da equipe escreveu com o painel fora do ar*', ...cliente, 'O Telles não respondeu. Responda pela caixa de entrada da Página (Meta Business Suite).']);
-  } else if (!st.queda || Date.now() - st.queda > 3600e3) {
-    st.queda = Date.now();
-    avisar(i, ['*O painel da Nodus não respondeu*', 'O Telles continua respondendo, menos quem já está com a equipe. As conversas deste período não ficam gravadas no painel.', '', 'Primeira mensagem sem o painel:', ...cliente, 'Avise a Nodus.']);
-  }
+  if (!painelRespondeu && !(p && p.desde < em)) return;
+  const text = ['*Cliente esperando a equipe*', 'Cliente: ' + (r.contato_nome || st.nomes[psid] || 'sem nome (contato final ' + String(psid).slice(-4) + ')'), 'Mensagem: "' + String(texto).slice(0, 500) + '"', '',
+    painelRespondeu ? 'O Telles não respondeu. Responda pelo painel, ou clique em "Devolver ao Telles" para ele voltar.' : 'O Telles não respondeu. Responda pela caixa de entrada da Página (Meta Business Suite).'].join('\\n');
+  saida.push({ json: { session: 'default', chatId: String(cfg.NUMERO_CORRETOR || '').replace(/\\D/g, '') + '@c.us', text }, pairedItem: { item: i } });
+});
+return saida;`;
+
+// Os números entram só na cópia que vai para o n8n: este repositório é público.
+const AVISAR_NODUS = (numeros) => `// Queda do painel: só para os donos da Nodus, uma vez por hora, até o painel voltar.
+const DONOS = ${JSON.stringify(numeros)};
+const cfg = $('Config').first().json;
+const st = $getWorkflowStaticData('global');
+const respostas = $input.all();
+const saida = [];
+$('Filtrar mensagem').all().forEach((o, i) => {
+  const r = (respostas[i] && respostas[i].json) || {};
+  if (r.duplicada) return;
+  if (typeof r.agente_deve_responder === 'boolean') { delete st.queda; return; }
+  if (st.queda && Date.now() - st.queda <= 3600e3) return;
+  st.queda = Date.now();
+  const text = ['*O painel da Nodus não respondeu*', 'Chegou uma mensagem na Página do ' + cfg.NOME_CORRETOR + ' e o painel não atendeu.', '',
+    'O Telles continua respondendo, menos quem já está com a equipe. As conversas deste período não ficam gravadas no painel.'].join('\\n');
+  for (const numero of DONOS) saida.push({ json: { session: 'default', chatId: numero + '@c.us', text }, pairedItem: { item: i } });
 });
 return saida;`;
 
@@ -137,7 +148,7 @@ const text = [
   '',
   r.nome ? 'Ele parou de responder há 10 minutos.' : 'Ele deixou o WhatsApp e não disse o nome em 10 minutos.',
   semPainel
-    ? 'O painel não respondeu: veja a conversa na caixa de entrada da Página (Meta Business Suite).'
+    ? 'Veja a conversa na caixa de entrada da Página (Meta Business Suite).'
     : 'O Telles fica quieto com esse cliente até alguém clicar em "Devolver ao Telles" ou passar 24 h sem resposta da equipe.',
 ].join('\\n');
 return [{ json: { session: 'default', chatId: String(t.numero || '').replace(/\\D/g, '') + '@c.us', text } }];`;
@@ -182,7 +193,9 @@ const REGRA_DO_NOME =
   'Peça o nome no máximo duas vezes: se ele falar de outra coisa e não disser, passe com o nome \\"não informou\\". ' +
   'Na mensagem em que você passa, não faça pergunta nova: daí em diante quem responde é o corretor.';
 
-export function corrigirFluxo(original, { nome = 'Agente Messenger (cópia corrigida, NÃO publicar)', caminho = 'messenger-copia-de-teste' } = {}) {
+export function corrigirFluxo(original, { nome = 'Agente Messenger (cópia corrigida, NÃO publicar)', caminho = 'messenger-copia-de-teste', numerosNodus = [] } = {}) {
+  const donos = numerosNodus.map((n) => String(n).replace(/\D/g, '')).filter(Boolean);
+  if (!donos.length) throw new Error('Falta o WhatsApp dos donos da Nodus: sem ele, ninguém saberia da queda do painel.');
   const wf = structuredClone({ nodes: original.nodes, connections: original.connections, settings: original.settings || {} });
   const no = (n) => {
     const achado = wf.nodes.find((x) => x.name === n);
@@ -234,12 +247,16 @@ export function corrigirFluxo(original, { nome = 'Agente Messenger (cópia corri
   Object.assign(no('Painel: passou ao corretor'), INSISTIR);
   no('Painel: pode responder?').parameters.jsCode = PODE_RESPONDER;
 
-  // 5. Mensagem que chega na pausa avisa a equipe no WhatsApp, e o cliente recebe um aviso só. Queda do painel também avisa.
+  // 5. Mensagem que chega na pausa avisa o corretor no WhatsApp, e o cliente recebe um aviso só. Queda do painel avisa os donos.
   const codigo = no('Painel: pode responder?');
   criar('Avisar a equipe?', codigo, [820, 880], { ...codigo.parameters, jsCode: AVISAR_EQUIPE });
   criar('Avisar a equipe (WhatsApp)', no('Avisar corretor'), [1040, 880], structuredClone(no('Avisar corretor').parameters));
   ligar('Painel: mensagem recebida', 'Avisar a equipe?');
   ligar('Avisar a equipe?', 'Avisar a equipe (WhatsApp)');
+  criar('Avisar a Nodus?', codigo, [820, 1280], { ...codigo.parameters, jsCode: AVISAR_NODUS(donos) });
+  criar('Avisar a Nodus (WhatsApp)', no('Avisar corretor'), [1040, 1280], structuredClone(no('Avisar corretor').parameters));
+  ligar('Painel: mensagem recebida', 'Avisar a Nodus?');
+  ligar('Avisar a Nodus?', 'Avisar a Nodus (WhatsApp)');
   criar('Avisar cliente da pausa?', codigo, [820, 1080], { ...codigo.parameters, jsCode: AVISAR_CLIENTE });
   criar('Enviar aviso da pausa', no('Enviar balões'), [1040, 1080], structuredClone(no('Enviar balões').parameters));
   criar('Painel: aviso enviado', no('Painel: resposta enviada'), [1260, 1080], {
@@ -281,15 +298,15 @@ export function corrigirFluxo(original, { nome = 'Agente Messenger (cópia corri
   nova('executeWorkflow', 1.2, 'Contar 10 minutos', [2940, -500], {
     source: 'database', workflowId: { __rl: true, mode: 'id', value: '={{ $workflow.id }}' }, mode: 'once', options: { waitForSubWorkflow: false },
   }, { onError: 'continueRegularOutput' });
-  nova('executeWorkflowTrigger', 1.1, 'Depois de 10 minutos', [0, 1300], { inputSource: 'passthrough' });
-  nova('wait', 1.1, 'Esperar 10 minutos', [220, 1300], { resume: 'timeInterval', amount: MINUTOS_SEM_NOME, unit: 'minutes' }, { webhookId: crypto.randomUUID() });
-  criar('Painel: lead parado?', no('Painel: resposta da equipe'), [440, 1300], {
+  nova('executeWorkflowTrigger', 1.1, 'Depois de 10 minutos', [0, 1500], { inputSource: 'passthrough' });
+  nova('wait', 1.1, 'Esperar 10 minutos', [220, 1500], { resume: 'timeInterval', amount: MINUTOS_SEM_NOME, unit: 'minutes' }, { webhookId: crypto.randomUUID() });
+  criar('Painel: lead parado?', no('Painel: resposta da equipe'), [440, 1500], {
     ...structuredClone(no('Painel: resposta da equipe').parameters),
     url: `${PAINEL}/lead-parado`,
     jsonBody: `={{ JSON.stringify({ pagina_id: $json.pagina_id, contato_id: $json.contato_id, telefone: $json.telefone, corretor: $json.corretor, minutos: ${MINUTOS_SEM_NOME} }) }}`,
   });
-  criar('Resumir lead parado', codigo, [660, 1300], { ...codigo.parameters, jsCode: RESUMIR_PARADO });
-  criar('Avisar corretor (lead parado)', no('Avisar corretor'), [880, 1300], structuredClone(no('Avisar corretor').parameters));
+  criar('Resumir lead parado', codigo, [660, 1500], { ...codigo.parameters, jsCode: RESUMIR_PARADO });
+  criar('Avisar corretor (lead parado)', no('Avisar corretor'), [880, 1500], structuredClone(no('Avisar corretor').parameters));
   ligar('Lead: ler conversa', 'Deixou o WhatsApp?');
   ligar('Deixou o WhatsApp?', 'Contar 10 minutos');
   ligar('Depois de 10 minutos', 'Esperar 10 minutos');
@@ -322,7 +339,7 @@ export function dadosDeTeste({
     'Enviar balões': ok(4),
     ...Object.fromEntries(
       [
-        'Digitando...', 'Avisar corretor', 'Avisar a equipe (WhatsApp)', 'Avisar bloqueio', 'Enviar cards', 'Contato: perfil no Facebook',
+        'Digitando...', 'Avisar corretor', 'Avisar a equipe (WhatsApp)', 'Avisar a Nodus (WhatsApp)', 'Avisar bloqueio', 'Enviar cards', 'Contato: perfil no Facebook',
         'Painel: resposta enviada', 'Painel: passou ao corretor', 'Painel: resposta não entregue', 'Painel: cards enviados', 'Painel: lead', 'Painel: nome do contato', 'Painel: resposta da equipe',
         'Enviar aviso da pausa', 'Painel: aviso enviado', 'Painel: custo da leitura vazia', 'Contar 10 minutos', 'Painel: lead parado?', 'Avisar corretor (lead parado)',
       ].map((n) => [n, ok()]),
