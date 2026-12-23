@@ -9,14 +9,25 @@ const DIA = 24 * 3600 * 1000;
 /**
  * agentes: de quem é a conta (todos, os de uma empresa, ou um). todos: todos os agentes da Nodus, para dividir o valor real.
  * daNodus: a conta é a da Nodus inteira, não a de uma empresa (com uma empresa só, os agentes são os mesmos).
- * emImplantacao(agente): a empresa dele ainda não está ativa. Não paga VPS e não entra na sobra; o gasto de IA dela aparece
- * à parte e sai da sobra total da Nodus. Sem nenhuma empresa ativa, a VPS inteira é custo da Nodus.
+ * situacao(agente, fim): como a empresa dele estava no fim do mês. Em implantação ou arquivada, não paga VPS e não entra na sobra;
+ * o gasto de IA dela no mês aparece à parte e sai da sobra total da Nodus. null: ainda não estava no painel, fica fora da conta.
+ * Sem nenhuma empresa ativa, a VPS inteira é custo da Nodus.
  * A mesma função serve Visão geral, Cadastro e Custos: a sobra de uma empresa não pode mudar de uma tela para outra.
  */
-export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = agentes, mes, cambio, custoReal, emImplantacao = () => false, daNodus = agentes.length >= totalDeAgentes, agora = Date.now() }) {
+export function resumoDoMes({ repo, config, agentes: pedidos, totalDeAgentes: cadastrados, todos: conhecidos = pedidos, mes, cambio, custoReal, situacao = () => 'ativa', daNodus = pedidos.length >= cadastrados, agora = Date.now() }) {
   const fuso = FUSO_DA_CONTA;
   const mesTexto = /^\d{4}-\d{2}$/.test(mes || '') ? mes : mesAtual(agora, fuso);
   const { inicio, fim, diasNoMes } = intervaloDoMes(mesTexto, fuso);
+  // Quem não existia no mês sai da conta, a não ser que tenha gasto: aí o gasto não pode sumir do total.
+  const doMes = new Map(conhecidos.concat(pedidos).map((a) => [a.id, situacao(a, fim)]));
+  const semCadastro = [...doMes].filter(([, s]) => !s).map(([id]) => id);
+  if (semCadastro.length) for (const u of repo.usoNoIntervalo(inicio, fim, semCadastro)) doMes.set(u.agente_id, 'implantacao');
+  const noMes = (a) => Boolean(doMes.get(a.id));
+  const agentes = pedidos.filter(noMes);
+  const todos = conhecidos.filter(noMes);
+  const totalDeAgentes = cadastrados - (conhecidos.length - todos.length);
+  const situacaoDe = (a) => doMes.get(a.id);
+  const naSobra = (a) => !['implantacao', 'arquivada'].includes(situacaoDe(a));
   const ids = agentes.map((a) => a.id);
   const uso = repo.usoNoIntervalo(inicio, fim, ids);
   const posts = repo.postsNoIntervalo(inicio, fim, ids);
@@ -79,7 +90,7 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = age
     // O total da organização só descreve todos os agentes juntos. Um grupo (uma empresa) só tem valor real
     // se cada agente dele tiver o próprio workspace na Anthropic.
     const saoTodos = agentes.length >= totalDeAgentes;
-    const comWorkspace = agentes.every((a) => a.workspace);
+    const comWorkspace = agentes.length > 0 && agentes.every((a) => a.workspace);
     const usd = saoTodos
       ? custoReal.usd
       : comWorkspace
@@ -106,17 +117,21 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = age
   };
 
   const c = config.custos;
-  const ativos = agentes.filter((a) => !emImplantacao(a));
-  const totalAtivos = totalDeAgentes - todos.filter(emImplantacao).length;
+  const ativos = agentes.filter(naSobra);
+  const totalAtivos = totalDeAgentes - todos.filter((a) => !naSobra(a)).length;
   const iaProjetada = real ? real.projecao : agentes.reduce((s, a) => s + iaDoAgente(a), 0);
-  const implantacao = agentes.filter(emImplantacao).reduce((s, a) => s + iaDoAgente(a), 0);
-  const iaDosAtivos = ativos.length ? iaProjetada - implantacao : 0;
+  const iaDe = (qual) => agentes.filter((a) => situacaoDe(a) === qual).reduce((s, a) => s + iaDoAgente(a), 0);
+  const implantacao = iaDe('implantacao');
+  const arquivadas = iaDe('arquivada');
+  const iaDosAtivos = ativos.length ? iaProjetada - implantacao - arquivadas : 0;
   const assinaturas = ativos.reduce((s, a) => s + a.assinatura, 0);
   const taxa = assinaturas * c.taxaCobranca;
   const vpsPorAgente = totalAtivos > 0 ? c.vps / totalAtivos : 0;
-  const vps = totalAtivos > 0 ? vpsPorAgente * ativos.length : daNodus ? c.vps : 0;
-  // Uma empresa em implantação ainda não tem sobra. A Nodus tem sempre.
-  const temSobra = daNodus || ativos.length > 0;
+  // Mês anterior à primeira empresa do painel: não há conta a fazer.
+  const contaDaNodus = daNodus && (todos.length > 0 || !conhecidos.length);
+  const vps = totalAtivos > 0 ? vpsPorAgente * ativos.length : contaDaNodus ? c.vps : 0;
+  // Empresa em implantação ou arquivada não tem sobra. A Nodus tem sempre.
+  const temSobra = contaDaNodus || ativos.length > 0;
 
   return {
     mes: mesTexto,
@@ -137,7 +152,7 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = age
     realErro: custoReal?.erro?.mensagem || null,
     conversas: { quantidade: conversas.size, custoMedio: conversas.size ? brl(usdConversas) / conversas.size : null },
     posts: { publicados: posts.length, custoMedio: posts.length ? brl(usdPosts) / posts.length : null },
-    assinatura: { valor: assinaturas, taxaCobranca: taxa, vps, ia: iaDosAtivos, implantacao, sobra: temSobra ? assinaturas - taxa - vps - iaDosAtivos - implantacao : null },
+    assinatura: { valor: assinaturas, taxaCobranca: taxa, vps, ia: iaDosAtivos, implantacao, arquivadas, sobra: temSobra ? assinaturas - taxa - vps - iaDosAtivos - implantacao - arquivadas : null },
     porAgente: agentes.map((a) => {
       const x = porAgenteUsd.get(a.id);
       const ia = iaDoAgente(a);
@@ -150,8 +165,8 @@ export function resumoDoMes({ repo, config, agentes, totalDeAgentes, todos = age
         posts: x.posts,
         ia: brl(x.usd),
         assinatura: a.assinatura,
-        emImplantacao: emImplantacao(a),
-        sobra: emImplantacao(a) ? null : a.assinatura - a.assinatura * c.taxaCobranca - vpsPorAgente - ia,
+        situacao: situacaoDe(a),
+        sobra: !naSobra(a) ? null : a.assinatura - a.assinatura * c.taxaCobranca - vpsPorAgente - ia,
       };
     }),
     porModelo: [...porModelo.values()].map((m) => ({ ...m, reais: brl(m.usd) })).sort((a, b) => b.usd - a.usd),

@@ -134,12 +134,15 @@ test('aguardando humano: passado para a equipe conta até alguém responder ou a
   assert.equal((await ler()).esperando, false);
   await pedir(I, '/api/n8n/evento', { metodo: 'POST', corpo: { pagina_id: PAGINA, contato_id: 'a1', tipo: 'resumo', texto: 'Quer corretor' } });
   assert.equal((await ler()).esperando, true);
+  assert.equal((await ler()).situacao, 'esperando_equipe');
   await pedir(B, `/api/conversas/${conversa_id}/agente`, { metodo: 'POST', quem: 'arthur', corpo: { ativo: false } });
   const c = await ler();
   assert.equal(c.esperando, false);
   assert.equal(c.precisa_humano, true);
+  assert.deepEqual([c.situacao, c.com_quem], ['com_equipe', 'Arthur']);
   await novaConversa('a1', 'Alguém aí?');
   assert.equal((await ler()).esperando, true);
+  assert.equal((await ler()).situacao, 'esperando_resposta');
 });
 
 test('presença: quem está vendo e digitando aparece para os outros e some ao sair', async () => {

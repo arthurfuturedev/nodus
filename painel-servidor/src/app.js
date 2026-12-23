@@ -9,6 +9,7 @@ import { custoUsd, lerUso } from './claude.js';
 import { buscarCnpj, cnpjValido, formatarCnpj, limparCnpj, SEGMENTOS } from './cnpj.js';
 import { CAMPOS_CONHECIMENTO, camposAlterados, limparAtalho, limparConhecimento, textoDoConhecimento, tokensEstimados } from './conhecimento.js';
 import { resumoDoMes } from './custos.js';
+import { esperaGente, situacaoDaConversa } from './db.js';
 import { REGRAS } from './ranking.js';
 import { slug } from './registro.js';
 import { DIA } from './tempo.js';
@@ -414,7 +415,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
           id,
           nome: e?.nome || 'Sem empresa',
           segmento: e?.segmento || 'outro',
-          status: e?.status || 'ativa',
+          status: l.situacao,
           tem_logo: Boolean(e?.logo),
           atualizado_em: e?.atualizado_em || null,
           agentes: [],
@@ -438,12 +439,17 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
 
   const empresaBase = (e) => ({ ...e, logo: undefined, tem_logo: Boolean(e.logo), cnpj_formatado: e.cnpj ? formatarCnpj(e.cnpj) : '', segmento_nome: SEGMENTOS[e.segmento] || SEGMENTOS.outro });
 
-  const emImplantacao = (a) => Boolean(a.empresa_id) && repo.empresa(a.empresa_id)?.status === 'implantacao';
+  // Como a empresa do agente estava no fim do mês (null: ela ou o agente ainda não estavam no painel).
+  function situacaoNoMes(a, fim) {
+    const desde = repo.agenteCriadoEm(a.id);
+    if (desde && desde >= fim) return null;
+    return a.empresa_id && repo.empresa(a.empresa_id) ? repo.situacaoDaEmpresaEm(a.empresa_id, fim) : 'ativa';
+  }
 
   function mesDaEmpresa(lista) {
     if (!lista.length) return null;
-    const r = resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, todos: [...agentes.values()], cambio: cambioAtual(), custoReal: atualizacoes?.custoReal() || null, emImplantacao, daNodus: false });
-    return { ia: r.assinatura.ia + r.assinatura.implantacao, sobra: r.assinatura.sobra, conversas: r.conversas.quantidade };
+    const r = resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, todos: [...agentes.values()], cambio: cambioAtual(), custoReal: atualizacoes?.custoReal() || null, situacao: situacaoNoMes, daNodus: false });
+    return { ia: r.assinatura.ia + r.assinatura.implantacao + r.assinatura.arquivadas, sobra: r.assinatura.sobra, conversas: r.conversas.quantidade };
   }
 
   function resumoDaEmpresa(e) {
@@ -662,10 +668,11 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       // No WhatsApp o id do contato é o telefone.
       telefone: c.telefone || (c.canal === 'whatsapp' ? c.contato_id : null),
       lead_manual: Boolean(c.lead_manual),
-      // Fila "Precisa de humano": a equipe assumiu ("Eu respondo") ou o fluxo passou o cliente ao corretor.
+      // O agente não está atendendo: a equipe assumiu ou o fluxo passou o cliente ao corretor.
       precisa_humano: !c.agente_ativo || Boolean(c.humano_em),
-      // Aguardando resposta humana: passado para a equipe e ninguém respondeu, ou a equipe assumiu e o cliente escreveu por último.
-      esperando: Boolean(c.humano_em) || (!c.agente_ativo && Boolean(c.ultima_entrada_em) && c.ultima_entrada_em >= (c.ultima_em || 0)),
+      // Fila "Precisa de você": passado e ninguém assumiu, ou está com alguém e o cliente ficou sem resposta.
+      situacao: situacaoDaConversa(c),
+      esperando: esperaGente(c),
       pessoas: pessoasNaConversa(c.id, agora),
     };
   }
@@ -1134,7 +1141,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
 
     'POST /api/conversas/:id/agente': async ({ usuario, params, corpo }) => {
       const c = exigirConversa(usuario, params.id);
-      const atualizada = repo.definirAgente(c.id, corpo.ativo === true);
+      const atualizada = repo.definirAgente(c.id, corpo.ativo === true, Date.now(), usuario.nome);
       avisar('conversa', { agente_id: c.agente_id, id: c.id });
       evento({
         agente_id: c.agente_id,
@@ -1303,14 +1310,15 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         agentes: lista,
         totalDeAgentes: agentes.size,
         todos: [...agentes.values()],
-        emImplantacao,
+        situacao: situacaoNoMes,
         daNodus: !empresa && !agente_id,
         mes: url.searchParams.get('mes'),
         cambio: atualizacoes?.cambio() || { dolar: config.custos.dolar, iof: config.custos.iof, fonte: 'valor fixo do .env', em: null },
         custoReal: atualizacoes?.custoReal() || null,
       });
-      if (empresa) resumo.empresa = { id: empresa.id, nome: empresa.nome, segmento: empresa.segmento, status: empresa.status, tem_logo: Boolean(empresa.logo), atualizado_em: empresa.atualizado_em };
-      resumo.porEmpresa = porEmpresa(resumo.porAgente, lista);
+      if (empresa) resumo.empresa = { id: empresa.id, nome: empresa.nome, segmento: empresa.segmento, status: resumo.porAgente[0]?.situacao ?? (lista.length ? null : empresa.status), tem_logo: Boolean(empresa.logo), atualizado_em: empresa.atualizado_em };
+      // Arquivada sem gasto no mês não aparece na lista.
+      resumo.porEmpresa = porEmpresa(resumo.porAgente, lista).filter((e) => e.status !== 'arquivada' || e.ia > 0 || empresa);
       return resumo;
     },
 

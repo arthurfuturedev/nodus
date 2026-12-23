@@ -70,10 +70,10 @@ test('custos: empresa em implantação não paga VPS nem entra na sobra; o gasto
   const todos = [ag('a'), ag('b'), ag('nova')];
   const perto = (x, y, m) => assert.ok(Math.abs(x - y) < 1e-9, `${m}: ${x} e ${y}`);
   for (const custoReal of [null, { ligado: true, mes: '2026-12', usd: 12, ate: agora, em: agora, porWorkspace: {} }]) {
-    const conta = (agentes, emImplantacao) =>
+    const conta = (agentes, impl = () => false) =>
       resumoDoMes({
         repo: { usoNoIntervalo: (i, f, ids) => linhas.filter((l) => ids.includes(l.agente_id)), postsNoIntervalo: () => [] },
-        config, totalDeAgentes: 3, todos, mes: '2026-12', cambio, custoReal, agora, agentes, emImplantacao,
+        config, totalDeAgentes: 3, todos, mes: '2026-12', cambio, custoReal, agora, agentes, situacao: (x) => (impl(x) ? 'implantacao' : 'ativa'),
       });
     const nova = (x) => x.id === 'nova';
     const total = conta(todos, nova);
@@ -87,7 +87,7 @@ test('custos: empresa em implantação não paga VPS nem entra na sobra; o gasto
     perto(total.assinatura.implantacao, n.assinatura.implantacao, 'à parte no total');
     perto(total.assinatura.sobra, a.assinatura.sobra + b.assinatura.sobra - n.assinatura.implantacao, 'a sobra da Nodus desconta a implantação');
     assert.equal(total.porAgente[2].sobra, null);
-    assert.equal(total.porAgente[2].emImplantacao, true);
+    assert.equal(total.porAgente[2].situacao, 'implantacao');
     perto(total.assinatura.ia + total.assinatura.implantacao, conta(todos).assinatura.ia, 'a IA não muda, só muda de linha');
 
     // Ninguém ativo: a VPS inteira é custo da Nodus, e de nenhuma empresa.
@@ -97,8 +97,30 @@ test('custos: empresa em implantação não paga VPS nem entra na sobra; o gasto
     assert.equal(conta([todos[0]], () => true).assinatura.vps, 0);
   }
   // Com uma empresa só, a tela dela e a da Nodus têm os mesmos agentes: quem chama diz de quem é a conta.
-  const uma = (daNodus) => resumoDoMes({ repo: { usoNoIntervalo: () => [], postsNoIntervalo: () => [] }, config, totalDeAgentes: 1, mes: '2026-12', cambio, custoReal: null, agora, agentes: [ag('a')], emImplantacao: () => true, daNodus }).assinatura;
+  const uma = (daNodus) => resumoDoMes({ repo: { usoNoIntervalo: () => [], postsNoIntervalo: () => [] }, config, totalDeAgentes: 1, mes: '2026-12', cambio, custoReal: null, agora, agentes: [ag('a')], situacao: () => 'implantacao', daNodus }).assinatura;
   assert.deepEqual([uma(true).vps, uma(true).sobra, uma(false).vps, uma(false).sobra], [30, -30, 0, null]);
+});
+
+test('custos: arquivada sai da sobra e da VPS, mas o que ela gastou no mês ainda é custo da Nodus; quem não existia no mês some', () => {
+  const gasto = { a: 3, b: 1, velha: 2 };
+  const linhas = Object.entries(gasto).map(([agente_id, custo_usd]) => ({ agente_id, tipo: 'conversa', conversa_id: 1, modelo: 'm', entrada: 1, saida: 1, cache_leitura: 0, cache_escrita: 0, custo_usd, criado_em: agora - 1000 }));
+  const todos = [ag('a'), ag('b'), ag('velha'), ag('futura')];
+  const situacao = (x) => ({ velha: 'arquivada', futura: null })[x.id] ?? (x.id === 'futura' ? null : 'ativa');
+  const conta = (agentes, extra = {}) =>
+    resumoDoMes({ repo: { usoNoIntervalo: (i, f, ids) => linhas.filter((l) => ids.includes(l.agente_id)), postsNoIntervalo: () => [] }, config, totalDeAgentes: 4, todos, mes: '2026-12', cambio, custoReal: null, agora, agentes, situacao, ...extra });
+  const total = conta(todos);
+  const perto = (x, y, m) => assert.ok(Math.abs(x - y) < 1e-9, `${m}: ${x} e ${y}`);
+  assert.deepEqual(total.porAgente.map((x) => [x.id, x.situacao]), [['a', 'ativa'], ['b', 'ativa'], ['velha', 'arquivada']]);
+  assert.equal(total.assinatura.valor, 200);
+  perto(conta([todos[0]]).assinatura.vps, 15, 'a VPS é só de a e b');
+  assert.ok(total.assinatura.arquivadas > 0 && total.assinatura.implantacao === 0);
+  perto(total.assinatura.sobra, 200 - 30 - total.assinatura.ia - total.assinatura.arquivadas, 'o gasto da arquivada sai do total');
+  assert.equal(conta([todos[2]]).assinatura.sobra, null);
+  assert.equal(conta([todos[3]]).assinatura.sobra, null);
+  // Uso num mês em que o cadastro ainda não existia: o gasto não pode sumir do total.
+  const comUso = conta(todos, { repo: { usoNoIntervalo: (i, f, ids) => [...linhas, { ...linhas[0], agente_id: 'futura' }].filter((l) => ids.includes(l.agente_id)), postsNoIntervalo: () => [] } });
+  assert.equal(comUso.porAgente[3].situacao, 'implantacao');
+  assert.ok(comUso.assinatura.implantacao > 0);
 });
 
 // A demonstração tinha números escritos à mão: a sobra de uma empresa mudava de uma tela para outra.

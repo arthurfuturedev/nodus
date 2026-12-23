@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS conversas (
   lead_quente_em INTEGER,
   lead_nome TEXT,
   pausa_avisada INTEGER,
+  passado_em INTEGER,
+  equipe_em INTEGER,
+  com_quem TEXT,
   criado_em INTEGER NOT NULL,
   UNIQUE (canal, pagina_id, contato_id)
 );
@@ -221,6 +224,15 @@ CREATE TABLE IF NOT EXISTS empresas (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS empresas_cnpj ON empresas (cnpj) WHERE cnpj IS NOT NULL;
 
+-- Desde quando cada empresa está em cada situação: a sobra de um mês usa a situação daquele mês.
+CREATE TABLE IF NOT EXISTS empresas_situacao (
+  id INTEGER PRIMARY KEY,
+  empresa_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  desde INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS empresas_situacao_empresa ON empresas_situacao (empresa_id, desde);
+
 -- Agentes vendidos: o mesmo formato do antigo agentes.json, em JSON (com os tokens, que nunca saem pela API).
 CREATE TABLE IF NOT EXISTS agentes (
   id TEXT PRIMARY KEY,
@@ -280,10 +292,28 @@ export function abrirBanco(arquivo) {
     ['lead_manual', 'INTEGER NOT NULL DEFAULT 0'], ['lead_em', 'INTEGER'], ['lead_quente_em', 'INTEGER'],
     // lead_nome: o nome que o cliente disse (contato_nome pode ser só o do Facebook). pausa_avisada: 0 = o cliente ainda não foi avisado desta passagem.
     ['lead_nome', 'TEXT'], ['pausa_avisada', 'INTEGER'],
+    // passado_em: última passagem para a equipe. equipe_em: última resposta da equipe. com_quem: quem assumiu ou respondeu por último.
+    ['passado_em', 'INTEGER'], ['equipe_em', 'INTEGER'], ['com_quem', 'TEXT'],
   ]) {
     if (!colunasConversa.has(nome)) db.exec(`ALTER TABLE conversas ADD COLUMN ${nome} ${tipo}`);
   }
+  acertarHistoricoDeSituacao(db);
   return criarRepositorio(db);
+}
+
+/**
+ * Empresa sem histórico (banco antigo): vale a situação de hoje desde o cadastro. A arquivada esteve ativa até a última mudança.
+ * Situação diferente do histórico (uma versão antiga do painel mudou sem gravar): entra a de hoje, na data da mudança.
+ */
+function acertarHistoricoDeSituacao(db) {
+  const ultima = db.prepare('SELECT status FROM empresas_situacao WHERE empresa_id = ? ORDER BY desde DESC, id DESC LIMIT 1');
+  const gravar = db.prepare('INSERT INTO empresas_situacao (empresa_id, status, desde) VALUES (?, ?, ?)');
+  for (const e of db.prepare('SELECT id, status, criado_em, atualizado_em FROM empresas').all()) {
+    const antes = ultima.get(e.id)?.status;
+    if (antes === e.status) continue;
+    if (!antes) gravar.run(e.id, e.status === 'arquivada' ? 'ativa' : e.status, e.criado_em);
+    if (antes || e.status === 'arquivada') gravar.run(e.id, e.status, e.atualizado_em);
+  }
 }
 
 function lerImovel(linha) {
@@ -296,9 +326,28 @@ function lerConversa(linha) {
   return { ...linha, agente_ativo: !!linha.agente_ativo };
 }
 
+/**
+ * Quem tem de agir nesta conversa:
+ * ia (o agente atende), esperando_equipe (passada e ninguém assumiu), com_equipe (alguém assumiu ou respondeu),
+ * esperando_resposta (está com alguém, o cliente escreveu depois e ninguém respondeu).
+ */
+export function situacaoDaConversa(c) {
+  if (c.humano_em) return 'esperando_equipe';
+  if (c.agente_ativo) return 'ia';
+  const entrada = c.ultima_entrada_em;
+  if (!entrada) return 'com_equipe';
+  // Depois de uma passagem, só conta o que o cliente escreveu depois dela. O aviso automático da pausa não é resposta de gente.
+  const semResposta = c.passado_em ? entrada > c.passado_em && entrada > (c.equipe_em || 0) : entrada >= (c.ultima_em || 0);
+  return semResposta ? 'esperando_resposta' : 'com_equipe';
+}
+export const esperaGente = (c) => ['esperando_equipe', 'esperando_resposta'].includes(situacaoDaConversa(c));
+
 function criarRepositorio(db) {
   const q = (sql) => db.prepare(sql);
   const sql = {
+    gravarSituacao: q('INSERT INTO empresas_situacao (empresa_id, status, desde) VALUES (?, ?, ?)'),
+    situacaoEm: q('SELECT status FROM empresas_situacao WHERE empresa_id = ? AND desde < ? ORDER BY desde DESC, id DESC LIMIT 1'),
+    agenteCriadoEm: q('SELECT criado_em FROM agentes WHERE id = ?'),
     acharConversa: q('SELECT * FROM conversas WHERE canal = ? AND pagina_id = ? AND contato_id = ?'),
     conversaPorId: q('SELECT * FROM conversas WHERE id = ?'),
     criarConversa: q('INSERT INTO conversas (agente_id, canal, pagina_id, contato_id, contato_nome, criado_em) VALUES (?, ?, ?, ?, ?, ?)'),
@@ -307,10 +356,12 @@ function criarRepositorio(db) {
     aposCliente: q('UPDATE conversas SET ultima_msg = ?, ultima_em = ?, ultima_entrada_em = ?, nao_lidas = nao_lidas + 1 WHERE id = ?'),
     aposResposta: q('UPDATE conversas SET ultima_msg = ?, ultima_em = ? WHERE id = ?'),
     // Resposta da equipe ou "Eu respondo": a conversa fica com a equipe e sai o aviso de "passado ao corretor".
-    pausarPelaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?, humano_em = NULL WHERE id = ?'),
-    definirAgente: q('UPDATE conversas SET agente_ativo = ?, pausado_em = CASE WHEN ? = 1 THEN NULL ELSE ? END, humano_em = NULL WHERE id = ?'),
+    // Resposta pelo app da Meta vem sem usuário: fica o nome de quem já estava com a conversa.
+    pausarPelaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?1, equipe_em = ?1, humano_em = NULL, com_quem = COALESCE((SELECT nome FROM usuarios WHERE id = ?2), com_quem) WHERE id = ?3'),
+    assumir: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?, humano_em = NULL, com_quem = COALESCE(?, com_quem) WHERE id = ?'),
+    devolver: q('UPDATE conversas SET agente_ativo = 1, pausado_em = NULL, humano_em = NULL, passado_em = NULL, com_quem = NULL WHERE id = ?'),
     // O agente passou o cliente: a equipe assume na hora. É a mesma pausa do botão, então "Devolver" e o prazo valem aqui também.
-    passarParaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?, humano_em = ?, pausa_avisada = 0 WHERE id = ?'),
+    passarParaEquipe: q('UPDATE conversas SET agente_ativo = 0, pausado_em = ?1, humano_em = ?1, passado_em = ?1, com_quem = NULL, pausa_avisada = 0 WHERE id = ?2'),
     avisarDaPausa: q('UPDATE conversas SET pausa_avisada = 1 WHERE id = ? AND humano_em IS NOT NULL AND pausa_avisada = 0'),
     jaPassou: q("SELECT 1 FROM eventos WHERE conversa_id = ? AND tipo IN ('visita', 'resumo') LIMIT 1"),
     marcarLida: q('UPDATE conversas SET nao_lidas = 0 WHERE id = ?'),
@@ -415,7 +466,7 @@ function criarRepositorio(db) {
 
     /** O fluxo passou o cliente para um humano (visita, resumo para o corretor): entra na fila e o agente pausa. */
     passarParaEquipe(id, agora = Date.now()) {
-      sql.passarParaEquipe.run(agora, agora, Number(id));
+      sql.passarParaEquipe.run(agora, Number(id));
       return lerConversa(sql.conversaPorId.get(Number(id)));
     },
 
@@ -441,14 +492,15 @@ function criarRepositorio(db) {
       if (!erro) {
         if (autor === 'cliente') sql.aposCliente.run(texto, agora, agora, conversa_id);
         else sql.aposResposta.run(texto, agora, conversa_id);
-        if (autor === 'equipe') sql.pausarPelaEquipe.run(agora, conversa_id);
+        if (autor === 'equipe') sql.pausarPelaEquipe.run(agora, v(usuario_id), conversa_id);
       }
       return Number(r.lastInsertRowid);
     },
 
-    definirAgente(id, ativo, agora = Date.now()) {
-      const a = ativo ? 1 : 0;
-      sql.definirAgente.run(a, a, agora, Number(id));
+    /** quem: nome de quem assumiu. */
+    definirAgente(id, ativo, agora = Date.now(), quem = null) {
+      if (ativo) sql.devolver.run(Number(id));
+      else sql.assumir.run(agora, quem, Number(id));
       return lerConversa(sql.conversaPorId.get(Number(id)));
     },
 
@@ -887,6 +939,7 @@ function criarRepositorio(db) {
       const campos = { segmento: 'outro', status: 'implantacao', ...dados, criado_em: agora, atualizado_em: agora };
       const nomes = Object.keys(campos).filter((k) => COLUNAS_EMPRESA.has(k) || k === 'criado_em' || k === 'atualizado_em');
       db.prepare(`INSERT INTO empresas (${nomes.join(', ')}) VALUES (${nomes.map(() => '?').join(', ')})`).run(...nomes.map((k) => v(campos[k])));
+      sql.gravarSituacao.run(String(campos.id), campos.status, agora);
       return campos.id;
     },
 
@@ -894,7 +947,19 @@ function criarRepositorio(db) {
     atualizarEmpresa(id, dados, agora = Date.now()) {
       const nomes = Object.keys(dados).filter((k) => COLUNAS_EMPRESA.has(k) && k !== 'id' && dados[k] !== undefined);
       if (!nomes.length) return;
+      const antes = sql.empresa.get(String(id))?.status;
+      if (dados.status && antes && dados.status !== antes) sql.gravarSituacao.run(String(id), dados.status, agora);
       db.prepare(`UPDATE empresas SET ${nomes.map((k) => `${k} = ?`).join(', ')}, atualizado_em = ? WHERE id = ?`).run(...nomes.map((k) => v(dados[k])), agora, String(id));
+    },
+
+    /** Situação da empresa no fim de um período (antes de `limite`), ou null se ela ainda não estava no painel. */
+    situacaoDaEmpresaEm(id, limite) {
+      return sql.situacaoEm.get(String(id), limite)?.status || null;
+    },
+
+    /** Quando o agente foi cadastrado, ou null para os que não vêm do banco. */
+    agenteCriadoEm(id) {
+      return sql.agenteCriadoEm.get(String(id))?.criado_em ?? null;
     },
 
     listarAgentesSalvos() {
@@ -936,13 +1001,13 @@ function criarRepositorio(db) {
     /** Fila de uma empresa: conversas esperando a equipe e leads quentes ainda sem atendimento humano. */
     filaDosAgentes(ids) {
       if (!ids.length) return { esperando: 0, quentes: 0 };
-      const esperando = `(humano_em IS NOT NULL OR (agente_ativo = 0 AND ultima_entrada_em IS NOT NULL AND ultima_entrada_em >= COALESCE(ultima_em, 0)))`;
-      const r = db
-        .prepare(`SELECT SUM(CASE WHEN ${esperando} THEN 1 ELSE 0 END) AS esperando,
-            SUM(CASE WHEN lead_temperatura = 'QUENTE' AND (agente_ativo = 1 OR ${esperando}) THEN 1 ELSE 0 END) AS quentes
-          FROM conversas WHERE agente_id IN (${ids.map(() => '?').join(',')})`)
-        .get(...ids);
-      return { esperando: r.esperando || 0, quentes: r.quentes || 0 };
+      const lista = db
+        .prepare(`SELECT * FROM conversas WHERE (agente_ativo = 0 OR humano_em IS NOT NULL OR lead_temperatura = 'QUENTE') AND agente_id IN (${ids.map(() => '?').join(',')})`)
+        .all(...ids);
+      return {
+        esperando: lista.filter(esperaGente).length,
+        quentes: lista.filter((c) => c.lead_temperatura === 'QUENTE' && (c.agente_ativo || esperaGente(c))).length,
+      };
     },
 
     contarConversasDosAgentes(ids) {
