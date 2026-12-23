@@ -12,7 +12,7 @@ import { resumoDoMes } from './custos.js';
 import { esperaGente, situacaoDaConversa } from './db.js';
 import { REGRAS } from './ranking.js';
 import { slug } from './registro.js';
-import { DIA } from './tempo.js';
+import { DIA, FUSO_DA_CONTA, mesAtual } from './tempo.js';
 
 const TELAS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'painel');
 const HORA = 3600 * 1000;
@@ -236,6 +236,12 @@ function camposDoAgente(corpo) {
     const v = Number(corpo.assinatura || 0);
     if (!Number.isFinite(v) || v < 0) throw new ErroHttp(400, 'Mensalidade inválida.');
     c.assinatura = Math.round(v * 100) / 100;
+    if (corpo.assinatura_desde !== undefined) {
+      if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(corpo.assinatura_desde)) throw new ErroHttp(400, 'Escolha o mês em que a mensalidade começa a valer.');
+      // Conta de mês que já fechou não muda.
+      if (corpo.assinatura_desde < mesAtual(Date.now(), FUSO_DA_CONTA)) throw new ErroHttp(400, 'A mensalidade só pode mudar deste mês em diante.');
+      c.assinatura_desde = corpo.assinatura_desde;
+    }
   }
   if (corpo.fluxo !== undefined) c.fluxo = String(corpo.fluxo || '').trim();
   if (corpo.conhecimento !== undefined) c.conhecimento = corpo.conhecimento === true;
@@ -385,9 +391,13 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
   const agentesDaEmpresa = (id) => [...agentes.values()].filter((a) => a.empresa_id === id);
   const cambioAtual = () => atualizacoes?.cambio() || { dolar: config.custos.dolar, iof: config.custos.iof, fonte: 'valor fixo do .env', em: null };
 
+  const mensalidadeNoMes = (a, mes) => repo.mensalidadeEm(a.id, mes) ?? a.assinatura;
+  const mensalidadeDeHoje = (a) => mensalidadeNoMes(a, mesAtual(Date.now(), FUSO_DA_CONTA));
+
   const agenteDaFicha = (a) => ({
     ...agentePublico(a, temToken),
-    assinatura: a.assinatura,
+    assinatura: mensalidadeDeHoje(a),
+    mensalidades: repo.mensalidades(a.id),
     fluxo: a.fluxo || '',
     canais: a.canais.map(({ id, nome, tipo, numero, creci }) => ({ id, nome, tipo, numero, creci, temToken: temToken(id) })),
   });
@@ -448,7 +458,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
 
   function mesDaEmpresa(lista) {
     if (!lista.length) return null;
-    const r = resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, todos: [...agentes.values()], cambio: cambioAtual(), custoReal: atualizacoes?.custoReal() || null, situacao: situacaoNoMes, daNodus: false });
+    const r = resumoDoMes({ repo, config, agentes: lista, totalDeAgentes: agentes.size, todos: [...agentes.values()], cambio: cambioAtual(), custoReal: atualizacoes?.custoReal() || null, situacao: situacaoNoMes, mensalidade: mensalidadeNoMes, daNodus: false });
     return { ia: r.assinatura.ia + r.assinatura.implantacao + r.assinatura.arquivadas, sobra: r.assinatura.sobra, conversas: r.conversas.quantidade };
   }
 
@@ -462,7 +472,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       canais: lista.reduce((n, a) => n + a.canais.length, 0),
       acessos: acessos.length,
       ultimo_acesso: acessos.reduce((m, u) => Math.max(m, u.ultimo_acesso || 0), 0) || null,
-      mensalidade: lista.reduce((n, a) => n + a.assinatura, 0),
+      mensalidade: lista.reduce((n, a) => n + mensalidadeDeHoje(a), 0),
       mes: mesDaEmpresa(lista),
       fila: repo.filaDosAgentes(lista.map((a) => a.id)),
       implantacao: { feitos: passos.filter((p) => p.feito).length, total: passos.length },
@@ -473,7 +483,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
     const lista = agentesDaEmpresa(e.id);
     const acessos = repo.usuariosDaEmpresa(e.id).map((u) => ({ ...u, agentes: repo.agentesDoUsuario(u.id) }));
     return {
-      empresa: { ...empresaBase(e), mensalidade: lista.reduce((n, a) => n + a.assinatura, 0) },
+      empresa: { ...empresaBase(e), mensalidade: lista.reduce((n, a) => n + mensalidadeDeHoje(a), 0) },
       agentes: lista.map(agenteDaFicha),
       acessos,
       documentos: repo.documentos(e.id),
@@ -673,6 +683,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       // Fila "Precisa de você": passado e ninguém assumiu, ou está com alguém e o cliente ficou sem resposta.
       situacao: situacaoDaConversa(c),
       esperando: esperaGente(c),
+      esperando_desde: repo.esperandoDesde(c),
       pessoas: pessoasNaConversa(c.id, agora),
     };
   }
@@ -988,6 +999,9 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       const notas = repo.contarNotas(lista.map((c) => c.id));
       return lista.map((c) => ({ ...conversaCompleta(c, agora), notas: notas.get(c.id) || 0 }));
     },
+
+    // O número do menu: quem espera em toda a empresa, sem os filtros da lista.
+    'GET /api/fila': async ({ usuario }) => ({ esperando: repo.filaDosAgentes(usuario.agentes).esperando }),
 
     // ?limite=50 (até 500) traz as últimas; ?antes=<id da mensagem> traz as anteriores, para carregar ao rolar.
     'GET /api/conversas/:id': async ({ usuario, params, url }) => {
@@ -1311,6 +1325,7 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
         totalDeAgentes: agentes.size,
         todos: [...agentes.values()],
         situacao: situacaoNoMes,
+        mensalidade: mensalidadeNoMes,
         daNodus: !empresa && !agente_id,
         mes: url.searchParams.get('mes'),
         cambio: atualizacoes?.cambio() || { dolar: config.custos.dolar, iof: config.custos.iof, fonte: 'valor fixo do .env', em: null },

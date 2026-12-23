@@ -72,3 +72,47 @@ test('resposta só pelo app da Meta, sem ninguém ter assumido no painel: com a 
   msg('equipe', 2);
   assert.deepEqual(ver(), ['com_equipe', null]);
 });
+
+test('desde quando espera: da passagem, ou da primeira mensagem do cliente que ficou sem resposta', () => {
+  const { repo, id, msg, arthur } = montar();
+  const desde = () => {
+    const em = repo.esperandoDesde(repo.conversaPorId(id));
+    return em && (em - T) / H;
+  };
+  msg('cliente', 0);
+  assert.equal(desde(), null, 'com a IA ninguém espera');
+  repo.passarParaEquipe(id, T + 1 * H);
+  msg('cliente', 2);
+  assert.equal(desde(), 1);
+  msg('equipe', 3, { usuario_id: arthur });
+  assert.equal(desde(), null);
+  msg('cliente', 4);
+  msg('cliente', 5);
+  assert.equal(desde(), 4, 'a segunda mensagem não zera o relógio');
+  msg('equipe', 6, { usuario_id: arthur, erro: 'fora da janela' });
+  assert.equal(desde(), 4, 'mensagem que não saiu também não');
+  // Assumida sem ter sido passada: conta depois da última resposta do agente.
+  repo.definirAgente(id, true, T + 7 * H, 'Arthur Lima');
+  msg('cliente', 8);
+  msg('agente', 8.1);
+  repo.definirAgente(id, false, T + 9 * H, 'Arthur Lima');
+  msg('cliente', 10);
+  msg('cliente', 11);
+  assert.equal(desde(), 10);
+});
+
+test('quem espera nunca some da lista, mesmo com muitas conversas mais novas na frente', () => {
+  const { repo, id, msg } = montar();
+  msg('cliente', 0);
+  repo.passarParaEquipe(id, T + 1 * H);
+  for (let n = 0; n < 4; n++) {
+    const c = repo.conversa({ agente_id: 'telles', canal: 'messenger', pagina_id: 'p', contato_id: `n${n}` });
+    repo.registrarMensagem({ conversa_id: c.id, autor: 'cliente', texto: 'x' }, T + (2 + n) * H);
+  }
+  const ids = (extra) => repo.listarConversas({ agentes: ['telles'], limite: 2, ...extra }).map((c) => c.id);
+  assert.equal(ids().length, 3);
+  assert.equal(ids().at(-1), id, 'as mais novas primeiro, e a que espera no fim');
+  assert.deepEqual(ids({ limite: 50 }).filter((x) => x === id), [id], 'sem repetir');
+  assert.ok(!ids({ busca: 'nada disso' }).length, 'os filtros continuam valendo');
+  assert.ok(!ids({ pagina_id: 'outra' }).length);
+});

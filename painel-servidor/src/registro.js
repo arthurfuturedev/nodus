@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import { lerAgentes, normalizarAgentes } from './config.js';
+import { FUSO_DA_CONTA, mesAtual } from './tempo.js';
 
 /** "Edna Telles Imóveis" -> "edna-telles-imoveis" */
 export function slug(texto, max = 40) {
@@ -57,6 +58,7 @@ export function criarRegistro({ repo }) {
         porCliente.set(nome, empresa_id);
       }
       repo.salvarAgente({ id: a.id, empresa_id, dados: a });
+      repo.definirMensalidade(a.id, mesAtual(Date.now(), FUSO_DA_CONTA), a.assinatura);
     }
     // Acessos de cliente que já existiam passam a pertencer à empresa do agente que veem.
     for (const u of repo.listarUsuarios()) {
@@ -76,6 +78,7 @@ export function criarRegistro({ repo }) {
   /**
    * Cria ou muda um agente da empresa. Valida a lista inteira antes de gravar (canal repetido, id, fluxo).
    * O que não veio fica como estava; canal sem token mantém o token já salvo (a tela nunca recebe tokens).
+   * assinatura_desde ("AAAA-MM"): a mensalidade vale desse mês em diante. Sem ele, vale do mês atual em diante.
    */
   function salvarAgente(dados, empresa_id) {
     const atual = mapa.get(dados.id);
@@ -87,7 +90,10 @@ export function criarRegistro({ repo }) {
     const outros = [...mapa.values()].filter((a) => a.id !== novo.id);
     const validado = normalizarAgentes([...outros, novo]).at(-1);
     const { cliente, ...guardar } = validado;
-    repo.salvarAgente({ id: validado.id, empresa_id, dados: guardar });
+    const hoje = mesAtual(Date.now(), FUSO_DA_CONTA);
+    const mudou = repo.mensalidadeEm(validado.id, hoje) !== validado.assinatura;
+    if (dados.assinatura_desde || (mudou && (dados.assinatura !== undefined || !atual))) repo.definirMensalidade(validado.id, dados.assinatura_desde || hoje, validado.assinatura);
+    repo.salvarAgente({ id: validado.id, empresa_id, dados: { ...guardar, assinatura: repo.mensalidadeEm(validado.id, hoje) } });
     recarregar();
     return mapa.get(validado.id);
   }

@@ -453,6 +453,11 @@ describe('rotas de empresas', () => {
     assert.equal(eu.dados.empresa.id, 'edna-telles-imoveis');
     assert.equal(eu.dados.agentes[0].empresa_id, 'edna-telles-imoveis');
     assert.equal((await pedirNa('nao-existe', '/api/eu', 'arthur')).dados.agentes.length, 0);
+    // O número do menu respeita o mesmo escopo.
+    const fila = async (empresa, quem) => (await pedirNa(empresa, '/api/fila', quem)).dados.esperando;
+    const antes = [await fila('edna-telles-imoveis', 'arthur'), await fila('sabor-da-serra', 'arthur'), await fila('edna-telles-imoveis', 'rafael')];
+    repo.passarParaEquipe(tudo.dados.find((c) => c.agente_id === 'telles' && c.situacao === 'ia').id);
+    assert.deepEqual([await fila('edna-telles-imoveis', 'arthur'), await fila('sabor-da-serra', 'arthur'), await fila('sabor-da-serra', 'rafael')], [antes[0] + 1, antes[1], antes[2] + 1]);
     const cliente = await pedirNa('sabor-da-serra', '/api/eu', 'rafael');
     assert.ok(cliente.dados.agentes.every((a) => a.empresa_id === 'edna-telles-imoveis'), 'cliente não troca de empresa pelo cabeçalho');
     assert.equal(cliente.dados.empresa.id, 'edna-telles-imoveis');

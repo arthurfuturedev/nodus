@@ -1,9 +1,8 @@
 // Resumo de custo do mês: quanto a IA gastou (estimado pelo painel e, quando ligado, o valor real da Anthropic),
 // por conversa, por post, por cliente, e quanto sobra das assinaturas.
 
-import { chaveDoDia, intervaloDoMes, mesAtual } from './tempo.js';
+import { chaveDoDia, FUSO_DA_CONTA, intervaloDoMes, mesAtual } from './tempo.js';
 
-const FUSO_DA_CONTA = 'America/Sao_Paulo';
 const DIA = 24 * 3600 * 1000;
 
 /**
@@ -11,10 +10,11 @@ const DIA = 24 * 3600 * 1000;
  * daNodus: a conta é a da Nodus inteira, não a de uma empresa (com uma empresa só, os agentes são os mesmos).
  * situacao(agente, fim): como a empresa dele estava no fim do mês. Em implantação ou arquivada, não paga VPS e não entra na sobra;
  * o gasto de IA dela no mês aparece à parte e sai da sobra total da Nodus. null: ainda não estava no painel, fica fora da conta.
+ * mensalidade(agente, mes): quanto ele pagava naquele mês (um aumento não muda os meses anteriores).
  * Sem nenhuma empresa ativa, a VPS inteira é custo da Nodus.
  * A mesma função serve Visão geral, Cadastro e Custos: a sobra de uma empresa não pode mudar de uma tela para outra.
  */
-export function resumoDoMes({ repo, config, agentes: pedidos, totalDeAgentes: cadastrados, todos: conhecidos = pedidos, mes, cambio, custoReal, situacao = () => 'ativa', daNodus = pedidos.length >= cadastrados, agora = Date.now() }) {
+export function resumoDoMes({ repo, config, agentes: pedidos, totalDeAgentes: cadastrados, todos: conhecidos = pedidos, mes, cambio, custoReal, situacao = () => 'ativa', mensalidade = (a) => a.assinatura, daNodus = pedidos.length >= cadastrados, agora = Date.now() }) {
   const fuso = FUSO_DA_CONTA;
   const mesTexto = /^\d{4}-\d{2}$/.test(mes || '') ? mes : mesAtual(agora, fuso);
   const { inicio, fim, diasNoMes } = intervaloDoMes(mesTexto, fuso);
@@ -23,7 +23,7 @@ export function resumoDoMes({ repo, config, agentes: pedidos, totalDeAgentes: ca
   const semCadastro = [...doMes].filter(([, s]) => !s).map(([id]) => id);
   if (semCadastro.length) for (const u of repo.usoNoIntervalo(inicio, fim, semCadastro)) doMes.set(u.agente_id, 'implantacao');
   const noMes = (a) => Boolean(doMes.get(a.id));
-  const agentes = pedidos.filter(noMes);
+  const agentes = pedidos.filter(noMes).map((a) => ({ ...a, assinatura: mensalidade(a, mesTexto) }));
   const todos = conhecidos.filter(noMes);
   const totalDeAgentes = cadastrados - (conhecidos.length - todos.length);
   const situacaoDe = (a) => doMes.get(a.id);

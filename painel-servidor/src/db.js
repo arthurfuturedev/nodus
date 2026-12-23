@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { FUSO_DA_CONTA, mesAtual } from './tempo.js';
 
 const ESQUEMA = `
 PRAGMA journal_mode = WAL;
@@ -233,6 +234,14 @@ CREATE TABLE IF NOT EXISTS empresas_situacao (
 );
 CREATE INDEX IF NOT EXISTS empresas_situacao_empresa ON empresas_situacao (empresa_id, desde);
 
+-- Mensalidade de cada agente a partir de cada mês ("AAAA-MM"): um aumento não muda os meses anteriores.
+CREATE TABLE IF NOT EXISTS mensalidades (
+  agente_id TEXT NOT NULL,
+  mes TEXT NOT NULL,
+  valor REAL NOT NULL,
+  PRIMARY KEY (agente_id, mes)
+);
+
 -- Agentes vendidos: o mesmo formato do antigo agentes.json, em JSON (com os tokens, que nunca saem pela API).
 CREATE TABLE IF NOT EXISTS agentes (
   id TEXT PRIMARY KEY,
@@ -298,6 +307,7 @@ export function abrirBanco(arquivo) {
     if (!colunasConversa.has(nome)) db.exec(`ALTER TABLE conversas ADD COLUMN ${nome} ${tipo}`);
   }
   acertarHistoricoDeSituacao(db);
+  acertarMensalidades(db);
   return criarRepositorio(db);
 }
 
@@ -313,6 +323,22 @@ function acertarHistoricoDeSituacao(db) {
     if (antes === e.status) continue;
     if (!antes) gravar.run(e.id, e.status === 'arquivada' ? 'ativa' : e.status, e.criado_em);
     if (antes || e.status === 'arquivada') gravar.run(e.id, e.status, e.atualizado_em);
+  }
+}
+
+/**
+ * Agente sem histórico: a mensalidade do cadastro vale desde o mês em que ele entrou.
+ * Cadastro com um valor que o histórico nunca teve: uma versão antiga do painel mudou sem gravar, e entra no mês atual.
+ */
+function acertarMensalidades(db) {
+  const deAntes = db.prepare('SELECT mes, valor FROM mensalidades WHERE agente_id = ? AND mes <= ?');
+  const gravar = db.prepare('INSERT OR REPLACE INTO mensalidades (agente_id, mes, valor) VALUES (?, ?, ?)');
+  const temHistorico = db.prepare('SELECT 1 FROM mensalidades WHERE agente_id = ? LIMIT 1');
+  const atual = mesAtual(Date.now(), FUSO_DA_CONTA);
+  for (const a of db.prepare('SELECT id, dados, criado_em FROM agentes').all()) {
+    const valor = Number(JSON.parse(a.dados).assinatura) || 0;
+    if (!temHistorico.get(a.id)) gravar.run(a.id, mesAtual(a.criado_em, FUSO_DA_CONTA), valor);
+    else if (!deAntes.all(a.id, atual).some((m) => m.valor === valor)) gravar.run(a.id, atual, valor);
   }
 }
 
@@ -348,6 +374,12 @@ function criarRepositorio(db) {
     gravarSituacao: q('INSERT INTO empresas_situacao (empresa_id, status, desde) VALUES (?, ?, ?)'),
     situacaoEm: q('SELECT status FROM empresas_situacao WHERE empresa_id = ? AND desde < ? ORDER BY desde DESC, id DESC LIMIT 1'),
     agenteCriadoEm: q('SELECT criado_em FROM agentes WHERE id = ?'),
+    mensalidadeEm: q('SELECT valor FROM mensalidades WHERE agente_id = ? AND mes <= ? ORDER BY mes DESC LIMIT 1'),
+    mensalidades: q('SELECT mes, valor FROM mensalidades WHERE agente_id = ? ORDER BY mes'),
+    apagarMensalidades: q('DELETE FROM mensalidades WHERE agente_id = ? AND mes >= ?'),
+    gravarMensalidade: q('INSERT INTO mensalidades (agente_id, mes, valor) VALUES (?, ?, ?)'),
+    ultimaResposta: q("SELECT MAX(criado_em) AS em FROM mensagens WHERE conversa_id = ? AND autor <> 'cliente' AND erro IS NULL"),
+    primeiraDoCliente: q("SELECT MIN(criado_em) AS em FROM mensagens WHERE conversa_id = ? AND autor = 'cliente' AND criado_em > ?"),
     acharConversa: q('SELECT * FROM conversas WHERE canal = ? AND pagina_id = ? AND contato_id = ?'),
     conversaPorId: q('SELECT * FROM conversas WHERE id = ?'),
     criarConversa: q('INSERT INTO conversas (agente_id, canal, pagina_id, contato_id, contato_nome, criado_em) VALUES (?, ?, ?, ?, ?, ?)'),
@@ -520,10 +552,23 @@ function criarRepositorio(db) {
         filtros.push('(contato_nome LIKE ? OR ultima_msg LIKE ?)');
         args.push(`%${busca}%`, `%${busca}%`);
       }
-      return db
-        .prepare(`SELECT * FROM conversas WHERE ${filtros.join(' AND ')} ORDER BY ultima_em DESC NULLS LAST LIMIT ?`)
-        .all(...args, limite)
-        .map(lerConversa);
+      const buscar = (mais, fim) => db.prepare(`SELECT * FROM conversas WHERE ${filtros.concat(mais).join(' AND ')} ORDER BY ultima_em DESC NULLS LAST ${fim}`);
+      const lista = buscar([], 'LIMIT ?').all(...args, limite);
+      // Quem espera a equipe há muito tempo não pode sair da lista porque chegaram conversas mais novas.
+      if (lista.length === limite) {
+        const ids = new Set(lista.map((c) => c.id));
+        lista.push(...buscar('(agente_ativo = 0 OR humano_em IS NOT NULL)', '').all(...args).filter((c) => !ids.has(c.id) && esperaGente(c)));
+      }
+      return lista.map(lerConversa);
+    },
+
+    /** Desde quando o cliente espera gente: da passagem, ou da primeira mensagem dele que ficou sem resposta. null: não espera. */
+    esperandoDesde(c) {
+      const situacao = situacaoDaConversa(c);
+      if (situacao === 'esperando_equipe') return c.humano_em;
+      if (situacao !== 'esperando_resposta') return null;
+      const respondido = Math.max(c.equipe_em || 0, c.passado_em || sql.ultimaResposta.get(c.id).em || 0);
+      return sql.primeiraDoCliente.get(c.id, respondido).em ?? c.ultima_entrada_em;
     },
 
     mensagens(conversa_id, limite = 200) {
@@ -960,6 +1005,22 @@ function criarRepositorio(db) {
     /** Quando o agente foi cadastrado, ou null para os que não vêm do banco. */
     agenteCriadoEm(id) {
       return sql.agenteCriadoEm.get(String(id))?.criado_em ?? null;
+    },
+
+    /** Mensalidade que valia num mês, ou null se o agente não tem histórico (não vem do banco). Antes do primeiro mês: 0. */
+    mensalidadeEm(agente_id, mes) {
+      const linha = sql.mensalidadeEm.get(String(agente_id), mes);
+      return linha ? linha.valor : sql.mensalidades.get(String(agente_id)) ? 0 : null;
+    },
+
+    mensalidades(agente_id) {
+      return sql.mensalidades.all(String(agente_id)).map(({ mes, valor }) => ({ mes, valor }));
+    },
+
+    /** O valor vale do mês em diante: o que estava marcado para depois sai. */
+    definirMensalidade(agente_id, mes, valor) {
+      sql.apagarMensalidades.run(String(agente_id), mes);
+      if (this.mensalidadeEm(agente_id, mes) !== valor) sql.gravarMensalidade.run(String(agente_id), mes, valor);
     },
 
     listarAgentesSalvos() {

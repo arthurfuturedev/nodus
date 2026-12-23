@@ -72,6 +72,9 @@ export function intervaloDoMes(mesTexto, fuso) {
   return { inicio, fim, diasNoMes: Math.round((fim - inicio) / DIA) };
 }
 
+/** O mês da conta (mensalidade, custo, situação da empresa) vira à meia-noite deste fuso. */
+export const FUSO_DA_CONTA = 'America/Sao_Paulo';
+
 export function mesAtual(ms, fuso) {
   const p = partesNoFuso(ms, fuso);
   return `${p.ano}-${String(p.mes).padStart(2, '0')}`;
