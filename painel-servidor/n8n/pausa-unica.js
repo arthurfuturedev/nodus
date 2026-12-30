@@ -7,12 +7,12 @@
 
 const PAINEL = 'http://painel-nodus:3001/api/n8n';
 // Com o cliente esperando a resposta: 3 tentativas, no máximo uns 20 s.
-const INSISTIR_RAPIDO = { retryOnFail: true, maxTries: 3, waitBetweenTries: 3000 };
+export const INSISTIR_RAPIDO = { retryOnFail: true, maxTries: 3, waitBetweenTries: 3000 };
 // O que não pode se perder (passagem, resposta da equipe): 5 tentativas, o máximo do n8n, cerca de 45 s.
-const INSISTIR = { retryOnFail: true, maxTries: 5, waitBetweenTries: 5000 };
-const MINUTOS_SEM_NOME = 10;
+export const INSISTIR = { retryOnFail: true, maxTries: 5, waitBetweenTries: 5000 };
+export const MINUTOS_SEM_NOME = 10;
 
-const EQUIPE_RESPONDEU = `// A equipe respondeu pelo app da Meta (não foi o Telles nem o painel): o painel guarda a mensagem e pausa o Telles.
+export const EQUIPE_RESPONDEU = `// A equipe respondeu pelo app da Meta (não foi o Telles nem o painel): o painel guarda a mensagem e pausa o Telles.
 const cfg = $('Config').first().json;
 const st = $getWorkflowStaticData('global');
 st.pausas = st.pausas || {};
@@ -33,7 +33,7 @@ for (const item of $input.all()) {
 }
 return out;`;
 
-const PODE_RESPONDER = `// Quem decide se o Telles responde é o painel. Se o painel não responder, o Telles segue atendendo,
+export const PODE_RESPONDER = `// Quem decide se o Telles responde é o painel. Se o painel não responder, o Telles segue atendendo,
 // menos quem está em pausa conhecida: st.pausas guarda aqui no n8n uma cópia da última pausa de cada cliente.
 const st = $getWorkflowStaticData('global');
 st.comEquipe = st.comEquipe || {};
@@ -70,7 +70,7 @@ $('Filtrar mensagem').all().forEach((o, i) => {
 });
 return saida;`;
 
-const AVISAR_EQUIPE = `// WhatsApp do corretor: cliente que escreveu e está com a equipe. A queda do painel não é assunto dele: vai em "Avisar a Nodus?".
+export const AVISAR_EQUIPE = `// WhatsApp do corretor: cliente que escreveu e está com a equipe. A queda do painel não é assunto dele: vai em "Avisar a Nodus?".
 const cfg = $('Config').first().json;
 const st = $getWorkflowStaticData('global');
 st.nomes = st.nomes || {};
@@ -110,7 +110,7 @@ $('Filtrar mensagem').all().forEach((o, i) => {
 });
 return saida;`;
 
-const AVISAR_CLIENTE = `// Primeira mensagem do cliente depois da passagem, sem ninguém da equipe ainda: um aviso só. Quem conta é o painel.
+export const AVISAR_CLIENTE = `// Primeira mensagem do cliente depois da passagem, sem ninguém da equipe ainda: um aviso só. Quem conta é o painel.
 const cfg = $('Config').first().json;
 const respostas = $input.all();
 const saida = [];
@@ -120,7 +120,7 @@ $('Filtrar mensagem').all().forEach((o, i) => {
 });
 return saida;`;
 
-const DEIXOU_WHATSAPP = `// Deixou o WhatsApp e ainda não foi passado: começa a contar os minutos em outra execução, para não segurar esta.
+export const DEIXOU_WHATSAPP = `// Deixou o WhatsApp e ainda não foi passado: começa a contar os minutos em outra execução, para não segurar esta.
 // Usa a leitura da ficha e, se ela falhar, procura um celular no que o cliente escreveu.
 if ($('Montar balões').first().json.passar === true) return [];
 const cfg = $('Config').first().json;
@@ -133,7 +133,7 @@ const telefone = (ficha.match(/"telefone"\\s*:\\s*"([^"]{8,30})"/) || [])[1]
 if (!telefone) return [];
 return [{ json: { pagina_id: cfg.PAGE_ID, contato_id: ctx.psid, corretor: cfg.NOME_CORRETOR, numero: cfg.NUMERO_CORRETOR, telefone } }];`;
 
-const RESUMIR_PARADO = `// O painel disse que é hora de passar este cliente (ou não respondeu: aí avisa assim mesmo, o corretor não pode ficar sem saber).
+export const RESUMIR_PARADO = `// O painel disse que é hora de passar este cliente (ou não respondeu: aí avisa assim mesmo, o corretor não pode ficar sem saber).
 const r = $input.first().json || {};
 const t = $('Esperar 10 minutos').first().json;
 if (r.passar === false) return [];
@@ -153,7 +153,7 @@ const text = [
 ].join('\\n');
 return [{ json: { session: 'default', chatId: String(t.numero || '').replace(/\\D/g, '') + '@c.us', text } }];`;
 
-const LEITURA_VAZIA = `// Leitura da ficha cobrada mas sem resposta útil: o custo vai para Custos mesmo assim. A leitura boa já conta em "Painel: lead".
+export const LEITURA_VAZIA = `// Leitura da ficha cobrada mas sem resposta útil: o custo vai para Custos mesmo assim. A leitura boa já conta em "Painel: lead".
 const resposta = $input.first().json || {};
 if (!resposta.usage) return [];
 const bruto = (resposta.content || []).map((c) => c.text || '').join('');
@@ -162,7 +162,7 @@ for (const t of [bruto, (bruto.match(/\\{[\\s\\S]*\\}/) || [])[0]]) { try { lead
 if (['QUENTE', 'MORNO', 'FRIO'].includes(String((lead || {}).temperatura || '').trim().toUpperCase())) return [];
 return [{ json: { pagina_id: $('Config').first().json.PAGE_ID, conversa_id: ($('Painel: mensagem recebida').first().json || {}).conversa_id || null, modelo: resposta.model || 'claude-haiku-5-5', uso: resposta.usage } }];`;
 
-const SEGURAR_SEM_NOME = `// Sem o nome do cliente o lead ainda não passa: o Telles pergunta uma vez e espera a resposta.
+export const SEGURAR_SEM_NOME = `// Sem o nome do cliente o lead ainda não passa: o Telles pergunta uma vez e espera a resposta.
 const st = $getWorkflowStaticData('global');
 st.faltaNome = st.faltaNome || {};
 let passar = !!resumo;

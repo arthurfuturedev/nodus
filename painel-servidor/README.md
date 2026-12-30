@@ -124,7 +124,19 @@ Permissões do app na Meta: `pages_messaging`, `pages_manage_metadata`, `pages_m
 - **Agente Messenger**: `Painel: mensagem recebida` e `Painel: pode responder?` entre "Filtrar mensagem" e o agente (se alguém clicar em **Eu respondo** no painel, o Telles fica quieto naquela conversa); `Painel: resposta enviada` depois de "Enviar balões"; `Painel: passou ao corretor` depois de "Pausar e resumir" (vira evento de visita ou resumo); `Painel: resposta não entregue` depois de "Checar bloqueio".
 - **Postar imóveis na Página do Keni / do Eliel**: `Painel: post feito` depois de "Marcar como postado" chama `POST /api/n8n/post` com `pagina_id`, `ref`, `fb_post_id`, `erro`, `texto` e `foto`.
 
-**Pausa única (ainda não publicada no n8n).** O fluxo que está no ar tem uma pausa própria de 24 h, que o painel não vê: ele descarta o que o cliente escreve depois da passagem. `n8n/pausa-unica.js` gera a cópia corrigida:
+**O fluxo do Messenger agora mora aqui.** O que rodava na VPS antiga se perdeu com ela em 27/12/2026. `n8n/telles.js` monta o fluxo inteiro, pronto para importar, e serve de cópia de segurança:
+
+```bash
+node n8n/gerar.js dados.json instrucoes.md > fluxo.json
+```
+
+- `dados.json` e `instrucoes.md` são do cliente: guarde fora deste repositório, que é público. As chaves ficam nas credenciais do n8n e os telefones no nó "Config", que se recusa a rodar enquanto algum estiver como `PREENCHER`.
+- Taxas e tetos da Caixa ficam só em `n8n/credito.js` (nó "Simular parcela"). Hoje valem as regras de 04/01/2027, conferidas em 30/12/2026.
+- Os donos da Nodus recebem um WhatsApp, no máximo por hora, se o painel cair, a Meta recusar um envio, a leitura do lead falhar ou qualquer etapa parar com erro (sem crédito na Claude, por exemplo).
+- `test/telles.test.js` roda o fluxo de ponta a ponta contra o painel local, com o n8n, a Meta, o WhatsApp e o Claude simulados. **Ainda não rodou num n8n de verdade.**
+- O painel já lê o catálogo e faz os posts, então os outros três fluxos antigos (posts do Keni, posts do Eliel e catálogo) não precisam ser refeitos no n8n.
+
+**Pausa única (histórico).** O fluxo antigo tinha uma pausa própria de 24 h, que o painel não vê: ele descarta o que o cliente escreve depois da passagem. `n8n/pausa-unica.js` gera a cópia corrigida:
 - só o painel pausa; a mensagem que chega na pausa aparece no painel, avisa a equipe no WhatsApp e o cliente recebe **um** aviso por passagem (`avisar_cliente` em `mensagem-recebida`), se ninguém da equipe assumiu ou respondeu;
 - o nome vem antes da passagem; quem deixa o WhatsApp e não diz o nome, ou some, é passado em 10 minutos (`lead-parado`);
 - sem o painel, o agente **continua respondendo**, menos quem está em pausa conhecida (`pausa_ate`, copiada no n8n), e **só os donos da Nodus** são avisados da queda, uma vez por hora. O corretor recebe só o aviso do cliente que está com ele. Os números dos donos entram em `corrigirFluxo(fluxo, { numerosNodus })` na hora de gerar a cópia: este repositório é público;
@@ -164,7 +176,7 @@ Se o fluxo usa o nó AI Agent do n8n, ele não devolve os tokens. Para o custo a
 
 ## 6. Posts: como o imóvel é escolhido
 
-Pesos em `src/ranking.js`: priorizado no painel +50, Minha Casa Minha Vida +30, preço baixou +20, até R$ 350 mil +15 (até R$ 600 mil +8), pronto para morar +10, 8 fotos ou mais +10, nunca postado +10, anúncio atualizado há pouco +8, aceita financiamento +10, postado nos últimos 60 dias −15. Fica fora: imóvel que saiu do site ou não está disponível, com menos de 3 fotos, pulado no painel, ou postado em qualquer Página nos últimos 7 dias (nesta Página, 30). O catálogo é lido do `sitemap.xml` do site todo domingo às 6h. Se a Meta recusar as fotos, o post sai com o link do imóvel.
+Pesos em `src/ranking.js`: priorizado no painel +50, Minha Casa Minha Vida +30, preço baixou +20, até R$ 350 mil +15 (até R$ 600 mil +8), pronto para morar +10, 8 fotos ou mais +10, nunca postado +10, anúncio atualizado há pouco +8, aceita financiamento +10, postado nos últimos 60 dias −15. Fica fora: imóvel que saiu do site ou não está disponível, com menos de 3 fotos, pulado no painel, ou postado em qualquer Página nos últimos 7 dias (nesta Página, 30). O catálogo é lido do `sitemap.xml` do site todo dia às 6h (também para agente com site e sem posts: ele procura imóveis nesse catálogo). Se a Meta recusar as fotos, o post sai com o link do imóvel.
 
 ## 7. Rodar no computador e testes
 
