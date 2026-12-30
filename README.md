@@ -1,4 +1,4 @@
-# Nodus · hubs digitais NFC para comércios locais
+# Nodus · hubs digitais NFC e agentes de IA para comércios locais
 
 O cliente aproxima o celular de uma placa NFC no balcão ou na mesa e abre uma página com tudo do estabelecimento: cardápio com vídeo dos pratos, agendamento, catálogo, Wi‑Fi, WhatsApp, Instagram e avaliação no Google. Não é preciso baixar nenhum aplicativo.
 
@@ -49,7 +49,7 @@ Demonstrações de estudo (empresas fictícias, fora do site): [restaurante com 
 
 A Nodus também vende agentes de IA que atendem no WhatsApp, no Messenger e no Instagram. O painel junta todos eles num lugar só: conversas em tempo real (a equipe assume uma conversa e o agente pausa), chamados de suporte abertos pelo cliente, posts automáticos no Facebook para imobiliárias, custo de cada agente e acesso por login, em que cada cliente vê só o agente dele, com a cor e o logo da empresa dele.
 
-**Demonstração com dados fictícios:** https://arthurfuturedev.github.io/nodus/painel/?demo=1
+**Demonstração com dados fictícios:** https://arthurfuturedev.github.io/nodus/painel/?demo=1 · **[Aba por aba, em 13 páginas](https://github.com/arthurfuturedev/arthurfuturedev/blob/main/painel-nodus/carrossel-painel-nodus.pdf)**
 
 ![Painel Nodus](docs/painel.jpg)
 
