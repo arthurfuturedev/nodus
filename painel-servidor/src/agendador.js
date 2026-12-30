@@ -1,10 +1,12 @@
-// Relógio do painel: para cada agente com posts, um post por dia em cada Página e catálogo lido toda semana.
+// Relógio do painel: para cada agente com posts, um post por dia em cada Página e catálogo do site lido todo dia.
 
 import { atualizarCatalogo } from './catalogo.js';
 import { chaveDoDia, horaMinuto, meiaNoite, partesNoFuso, podePostar } from './tempo.js';
 
 export function criarAgendador({ config, repo, posts, avisar = () => {}, evento = () => {}, log = console, opcoesCatalogo = {} }) {
   const agentesComPosts = () => config.agentes.filter((a) => a.posts.ativo);
+  // O catálogo também responde o cliente (o agente procura imóveis nele): vale para todo agente com site, com ou sem posts.
+  const agentesComSite = () => config.agentes.filter((a) => a.posts.site);
   const estados = new Map(); // catálogo de cada agente
   const postando = new Set();
   const feitos = new Set();
@@ -78,8 +80,12 @@ export function criarAgendador({ config, repo, posts, avisar = () => {}, evento 
         feitos.add(`posts:${agente.id}:${dia}`);
         rodarPostsDoDia(agente, agora);
       }
-      if (p.diaSemana === 0 && hm === '06:00' && !feitos.has(`catalogo:${agente.id}:${dia}`)) {
-        feitos.add(`catalogo:${agente.id}:${dia}`);
+    }
+    for (const agente of agentesComSite()) {
+      const { fuso } = agente.posts;
+      const vez = `catalogo:${agente.id}:${chaveDoDia(agora, fuso)}`;
+      if (horaMinuto(agora, fuso) === '06:00' && !feitos.has(vez)) {
+        feitos.add(vez);
         rodarCatalogo(agente);
       }
     }
@@ -92,7 +98,7 @@ export function criarAgendador({ config, repo, posts, avisar = () => {}, evento 
       timer.unref?.();
       // Primeira vez: catálogo vazio é lido logo, um agente depois do outro.
       setTimeout(async () => {
-        for (const a of agentesComPosts()) if (repo.resumoCatalogo(a.id).total === 0) await rodarCatalogo(a);
+        for (const a of agentesComSite()) if (repo.resumoCatalogo(a.id).total === 0) await rodarCatalogo(a);
       }, 5_000).unref?.();
     },
     parar() {

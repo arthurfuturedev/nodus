@@ -154,6 +154,7 @@ Os posts automáticos do painel ficam desligados (`"posts": { "ativo": false }`)
 | `POST /api/n8n/lead` | `pagina_id` e `contato_id` (ou `conversa_id`), `temperatura` (`QUENTE`, `MORNO`, `FRIO`), e `motivo`, `telefone`, `orcamento`, `interesse`, `nome` (o que o cliente disse) | grava a leitura do lead. Se a equipe ajustou à mão, a temperatura fica; na primeira vez quente, evento e alerta |
 | `POST /api/n8n/lead-parado` | `pagina_id` e `contato_id`, `minutos`, `corretor`, `telefone` | o cliente deixou o WhatsApp e não foi passado: `passar` diz se passa agora (não disse o nome, ou disse e parou de responder). Uma vez por cliente; se passa, o painel já pausa o agente |
 | `POST /api/n8n/contato` | `pagina_id` e `contato_id` (ou `conversa_id`), e `nome`, `telefone`, `resumo` | preenche o painel do cliente. Não passa por cima do que a equipe escreveu à mão |
+| `GET /api/n8n/imoveis` | `?pagina_id=` e `tipo`, `bairro`, `quartos`, `valor_max`, `limite`, ou `refs=101,102` | `imoveis` à venda no catálogo do site, `total`, `afrouxado` (o critério que precisou ceder) e `catalogo_vazio` |
 | `GET /api/n8n/conhecimento` | `?agente_id=` ou `?pagina_id=` | `texto`, `valores` e `atualizado_em` dos dados da empresa |
 | `POST /api/n8n/post` | `pagina_id`, `ref`, `fb_post_id` ou `erro`, `texto`, `foto` | aparece em Posts e em Eventos |
 

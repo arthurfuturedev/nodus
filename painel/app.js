@@ -2098,7 +2098,7 @@ async function carregarCatalogo() {
   $('#atualizar-catalogo').disabled = c.rodando;
   if (c.rodando) el.textContent = c.total_site ? `Lendo o site: ${c.feitos} de ${c.total_site} imóveis.` : 'Lendo o site da imobiliária.';
   else if (c.erro) el.textContent = nodus() ? `A última leitura do site falhou: ${c.erro}` : 'A última leitura do site não deu certo. O painel tenta de novo sozinho.';
-  else if (c.total) el.textContent = `${inteiro(c.ativos)} imóveis à venda no catálogo, lido em ${dataHora(c.atualizado_em)}. Atualiza sozinho todo domingo.`;
+  else if (c.total) el.textContent = `${inteiro(c.ativos)} imóveis à venda no catálogo, lido em ${dataHora(c.atualizado_em)}. Atualiza sozinho todo dia, às 6h.`;
   else el.textContent = 'O catálogo ainda está vazio. Clique em Atualizar catálogo para ler o site.';
 }
 

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chaveConfere, criarLimitador, DURACAO_CURTA, DURACAO_LONGA, hashSenha, hashToken, lerBearer, novoToken, senhaConfere, senhaProvisoria } from './auth.js';
+import { buscarImoveis } from './busca-imoveis.js';
 import { custoUsd, lerUso } from './claude.js';
 import { buscarCnpj, cnpjValido, formatarCnpj, limparCnpj, SEGMENTOS } from './cnpj.js';
 import { CAMPOS_CONHECIMENTO, camposAlterados, limparAtalho, limparConhecimento, textoDoConhecimento, tokensEstimados } from './conhecimento.js';
@@ -930,6 +931,15 @@ export function criarApp({ config, repo, meta, posts, agendador, atualizacoes, r
       if (!agente) throw new ErroHttp(404, 'Agente não encontrado (mande agente_id ou pagina_id).');
       const k = conhecimentoDe(agente);
       return { agente_id: agente.id, texto: k.texto, valores: k.valores, atualizado_em: k.atualizado_em };
+    },
+
+    // O agente procura imóveis no catálogo do site (?pagina_id= e tipo, bairro, quartos, valor_max, limite; ou refs=101,102).
+    'GET /api/n8n/imoveis': async ({ url }) => {
+      const p = Object.fromEntries(url.searchParams);
+      const id = p.agente_id || meta.agenteDoCanal(p.pagina_id);
+      if (!agentes.has(id || '')) throw new ErroHttp(404, 'Agente não encontrado (mande agente_id ou pagina_id).');
+      const lista = repo.imoveisAtivos(id);
+      return { catalogo_vazio: !lista.length, ...buscarImoveis(lista, p) };
     },
 
     // O fluxo de posts do n8n conta o que publicou (ou o erro). Aparece em Posts e em Eventos.
