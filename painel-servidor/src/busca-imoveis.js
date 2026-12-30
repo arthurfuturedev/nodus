@@ -12,7 +12,7 @@ function reais(v) {
 
 const resumir = (i) => ({
   ref: i.ref, titulo: i.titulo, tipo: i.tipo, bairro: i.bairro, cidade: i.cidade, preco: i.preco, quartos: i.quartos, suites: i.suites, banheiros: i.banheiros,
-  vagas: i.vagas, area: i.area, mcmv: i.mcmv, url: i.url, foto: i.fotos?.[0] || null,
+  vagas: i.vagas, area: i.area, situacao: i.situacao, mcmv: i.mcmv, url: i.url, foto: i.fotos?.[0] || null,
 });
 
 /**

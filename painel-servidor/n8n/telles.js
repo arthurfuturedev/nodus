@@ -337,6 +337,7 @@ export function montarFluxo({ nome, agente, imobiliaria, cidade, site, vende, pa
         valor_imovel: { type: 'number', description: 'Valor do imóvel em reais. 0 se o cliente só quer saber quanto consegue financiar' },
         entrada: { type: 'number', description: 'Entrada em reais, somando dinheiro e FGTS. 0 se ele não tem ou não disse' },
         tres_anos_fgts: { type: 'boolean', description: 'true se alguém da família tem 3 anos ou mais de carteira assinada, somando todos os empregos' },
+        imovel_novo: { type: 'boolean', description: 'true só se o imóvel é novo, nunca morado. Na dúvida, false' },
         idade: { type: 'number', description: 'Idade da pessoa mais velha do financiamento. 0 se não souber' },
       },
       required: ['renda_familiar'],

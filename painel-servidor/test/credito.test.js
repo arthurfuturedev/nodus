@@ -20,7 +20,12 @@ test('com 3 anos de FGTS a taxa cai; renda baixa com casa acima do teto da faixa
   assert.match(conta({ valor_imovel: 300000, entrada: 60000, renda_familiar: 7000, tres_anos_fgts: true }), /juros de 7% ao ano/);
   assert.match(conta({ valor_imovel: 200000, entrada: 40000, renda_familiar: 3000, tres_anos_fgts: false }), /Faixa 1: juros de 5,25% ao ano/);
   assert.match(conta({ valor_imovel: 300000, entrada: 60000, renda_familiar: 3000, tres_anos_fgts: false }), /Faixa 3: juros de 8,16% ao ano/);
-  assert.match(conta({ valor_imovel: 500000, entrada: 200000, renda_familiar: 20000, tres_anos_fgts: true }), /Pró-Cotista: juros de 8,66% ao ano/);
+  // Pró-Cotista: imóvel novo com 20% de entrada; usado só com metade do valor e renda até R$ 12 mil. Sem saber, vale a regra do usado.
+  assert.match(conta({ valor_imovel: 500000, entrada: 200000, renda_familiar: 20000, tres_anos_fgts: true, imovel_novo: true }), /Pró-Cotista: juros de 8,66% ao ano/);
+  assert.match(conta({ valor_imovel: 500000, entrada: 200000, renda_familiar: 20000, tres_anos_fgts: true }), /SBPE/);
+  assert.match(conta({ valor_imovel: 420000, entrada: 220000, renda_familiar: 9000, tres_anos_fgts: true }), /Pró-Cotista/);
+  // Classe Média no Centro-Oeste: 10% até a Caixa confirmar se o corte para 9% vale aqui.
+  assert.match(conta({ valor_imovel: 500000, entrada: 100000, renda_familiar: 11000, tres_anos_fgts: true }), /Classe Média: juros de 10% ao ano/);
   assert.match(conta({ valor_imovel: 900000, entrada: 200000, renda_familiar: 30000, tres_anos_fgts: false }), /SBPE.*juros de 11,49% ao ano/);
 });
 

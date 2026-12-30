@@ -15,8 +15,9 @@ export const TABELA = {
     { nome: 'Minha Casa Minha Vida, Faixa 2', renda_ate: 5000, teto: 240000, com_fgts: 6.5, sem_fgts: 7 },
     { nome: 'Minha Casa Minha Vida, Faixa 3', renda_de: 5000.01, renda_ate: 7600, teto: 400000, com_fgts: 7, sem_fgts: 7.5 },
     { nome: 'Minha Casa Minha Vida, Faixa 3', renda_ate: 9600, teto: 400000, com_fgts: 7.66, sem_fgts: 8.16 },
-    { nome: 'Caixa Pró-Cotista', teto: 500000, com_fgts: 8.66, so_com_fgts: true, tr: true },
-    { nome: 'Minha Casa Minha Vida, Classe Média', renda_de: 9600.01, renda_ate: 11600, teto: 600000, com_fgts: 9, sem_fgts: 9 },
+    // Imóvel usado: só com metade do valor de entrada e renda até 12 mil.
+    { nome: 'Caixa Pró-Cotista', teto: 1000000, com_fgts: 8.66, so_com_fgts: true, usado: { entrada: 0.5, renda_ate: 12000 }, tr: true },
+    // O corte para 9% (renda até 11.600) pode valer só no Norte e no Nordeste: até a Caixa confirmar, fica a taxa maior.
     { nome: 'Minha Casa Minha Vida, Classe Média', renda_ate: 13000, teto: 600000, com_fgts: 10, sem_fgts: 10 },
     { nome: 'SBPE (crédito comum da Caixa)', com_fgts: 11.49, sem_fgts: 11.49, tr: true },
   ],
@@ -41,7 +42,10 @@ export function simular(pedido, tabela, hoje) {
   const fgts = pedido.tres_anos_fgts === true || pedido.tres_anos_fgts === 'true';
   if (!renda) return 'Falta a renda da família (somada, antes dos descontos). Pergunte ao cliente e simule de novo.';
 
-  const linha = tabela.linhas.find((l) => renda >= (l.renda_de || 0) && renda <= (l.renda_ate || Infinity) && valor <= (l.teto || Infinity) && (fgts || !l.so_com_fgts));
+  const novo = pedido.imovel_novo === true || pedido.imovel_novo === 'true';
+  // Sem saber se é novo, vale a regra do usado, que é a mais dura: melhor surpreender para menos.
+  const serveUsado = (l) => novo || !l.usado || (valor > 0 && entrada >= valor * l.usado.entrada && renda <= l.usado.renda_ate);
+  const linha = tabela.linhas.find((l) => renda >= (l.renda_de || 0) && renda <= (l.renda_ate || Infinity) && valor <= (l.teto || Infinity) && (fgts || !l.so_com_fgts) && serveUsado(l));
   const taxa = fgts ? linha.com_fgts : linha.sem_fgts;
   const anos = Math.max(Math.min(tabela.anos, numero(pedido.anos) || tabela.anos, idade ? Math.floor(tabela.idade_no_fim - idade) : tabela.anos), 1);
   const n = anos * 12;

@@ -43,7 +43,7 @@ test('por referência: na ordem pedida, ignora o que saiu do site; os campos sã
   const r = buscarImoveis(LISTA, { refs: '103, 999,101' });
   assert.deepEqual(refs(r), ['103', '101']);
   assert.deepEqual(r.imoveis[0], {
-    ref: '103', titulo: 'Casa 103', tipo: 'Casa', bairro: 'Jardim Buritis', cidade: 'Cidade Exemplo/MT', preco: 400000, quartos: 3, suites: 1, banheiros: 2, vagas: 2, area: 80,
+    ref: '103', titulo: 'Casa 103', tipo: 'Casa', bairro: 'Jardim Buritis', cidade: 'Cidade Exemplo/MT', preco: 400000, quartos: 3, suites: 1, banheiros: 2, vagas: 2, area: 80, situacao: null,
     mcmv: true, url: 'https://imobiliaria.exemplo/imovel/casa/103', foto: 'https://fotos.exemplo/103.jpg',
   });
 });
