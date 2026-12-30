@@ -66,7 +66,7 @@ hub/
   ficticias.py    configuração das demonstrações
   dados.json      cardápios, serviços e catálogo
   img/            logos e fotos usadas nos hubs
-docs/             prints usados neste README
+docs/             prints deste README, com dados fictícios no painel
 painel/           telas do painel dos agentes (GitHub Pages)
 painel-servidor/  servidor do painel: Meta, Claude, conversas, posts e custos (VPS)
 ```
