@@ -179,7 +179,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 600, system: [{ type: 'text', text: 'COLE AQUI O PROMPT DO AGENTE: quem ele é, tom (sem emojis, sem textão, vendedor), linhas de crédito começando pela de menor taxa (MCMV, Pró-Cotista, SBPE), documentos e técnicas de venda da imobiliária, horários (equipe não trabalha no sábado; na sexta, visitas só até as 17h) e o site ednatellesimoveis.com.br como catálogo.', cache_control: { type: 'ephemeral' } }], messages: $json.historico }) }}",
+        "jsonBody": "={{ JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 600, system: [{ type: 'text', text: 'COLE AQUI O PROMPT DO AGENTE: quem ele é, tom (sem emojis, sem textão, vendedor), linhas de crédito começando pela de menor taxa (MCMV, Pró-Cotista, SBPE), documentos e técnicas de venda da imobiliária, horários (equipe não trabalha no sábado; na sexta, visitas só até as 17h) e o site horizonte.exemplo como catálogo.', cache_control: { type: 'ephemeral' } }], messages: $json.historico }) }}",
         "options": {
           "timeout": 60000
         }

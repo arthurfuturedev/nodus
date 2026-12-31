@@ -1,6 +1,6 @@
 # Painel Nodus
 
-Painel dos agentes de IA da Nodus. Cada agente vendido (o Telles da Edna Telles Imóveis, um agente de delivery no WhatsApp, o próximo cliente) aparece no mesmo painel:
+Painel dos agentes de IA da Nodus. Cada agente vendido (o Telles da Imobiliária Horizonte, um agente de delivery no WhatsApp, o próximo cliente) aparece no mesmo painel:
 
 - **Conversas** do Messenger e do WhatsApp, em tempo real. A equipe responde por aqui e o agente pausa naquela conversa até ser devolvida a ele (ou volta sozinho depois de `PAUSA_HORAS` sem resposta da equipe). Filtros **Todas**, **Com a IA** e **Precisa de humano** (a equipe assumiu, ou o agente passou o cliente para a equipe com uma visita ou um resumo), com a etiqueta "Esperando resposta" quando a última mensagem é do cliente.
 - **Atendimento em tela grande**: três colunas (lista, conversa e o painel do cliente com nome, telefone, resumo do interesse e **notas internas** amarelas, que só a equipe vê e nunca vão para o cliente nem para o agente). Abaixo de 1280 px o painel do cliente vira gaveta. Mensagens carregadas de 50 em 50 ao rolar para cima. **Respostas rápidas**: `/` no campo de resposta (ex.: `/endereco`), com `{nome}` e `{atendente}`. **Presença**: "Rafael também está com esta conversa aberta" e "Rafael está digitando", para duas pessoas não responderem o mesmo cliente. Atalhos: `Ctrl+K` busca, `Alt+↓/↑` troca de conversa, `Esc` fecha a gaveta.
@@ -13,7 +13,7 @@ Painel dos agentes de IA da Nodus. Cada agente vendido (o Telles da Edna Telles 
 - **Custos** de cada cliente e da Nodus inteira (só os donos veem, nem a equipe que não é dona): dólar do dia (atualizado sozinho), valor real cobrado pela Anthropic (com a chave de administrador), custo por conversa e por post, e quanto sobra de cada assinatura.
 - **Acessos**: login por e-mail e senha. A equipe Nodus vê todas as empresas; Custos, sobra e o custo de IA de cada resposta, só os donos. O cliente vê só as conversas, os eventos, os chamados e os posts do agente dele, e nunca vê os custos.
 
-Cada cliente aparece identificado pelo número da API e o nome da empresa, por exemplo `+55 65 99999-0000 — Edna Telles Imóveis`, em cima de cada conversa, chamado e evento.
+Cada cliente aparece identificado pelo número da API e o nome da empresa, por exemplo `+55 65 99999-0000 — Imobiliária Horizonte`, em cima de cada conversa, chamado e evento.
 
 Demonstração com dados fictícios (para mostrar a clientes): https://arthurfuturedev.github.io/nodus/painel/?demo=1. Nela há o botão "Ver como o cliente vê".
 
@@ -82,7 +82,7 @@ Os agentes ficam no banco. Na primeira vez que esta versão sobe, o `agentes.jso
 {
   "id": "telles",
   "nome": "Telles",
-  "cliente": "Edna Telles Imóveis",
+  "cliente": "Imobiliária Horizonte",
   "numero": "5565999990000",
   "workspace": "",
   "assinatura": 500,
@@ -90,12 +90,12 @@ Os agentes ficam no banco. Na primeira vez que esta versão sobe, o `agentes.jso
     { "tipo": "messenger", "id": "ID_DA_PAGINA", "nome": "Keni", "token": "TOKEN_DA_PAGINA", "creci": "CRECI_DO_KENI" },
     { "tipo": "whatsapp", "id": "ID_DO_NUMERO", "nome": "WhatsApp", "numero": "5565999990000", "token": "TOKEN" }
   ],
-  "posts": { "ativo": true, "site": "https://ednatellesimoveis.com.br", "sobre": "corretores da Edna Telles Imóveis, em Tangará da Serra (MT)",
+  "posts": { "ativo": true, "site": "https://horizonte.exemplo", "sobre": "corretores da Imobiliária Horizonte, em Cidade Exemplo (MT)",
              "horario": "11:00", "dias": [0,1,2,3,4,5], "fuso": "America/Cuiaba", "semSabado": true, "fotos": 6, "modelo": "claude-haiku-5-5" }
 }
 ```
 
-- `numero`: o número da API do cliente, com 55 e DDD. Aparece como `+55 65 99999-0000 — Edna Telles Imóveis` em todo o painel. Um canal de WhatsApp pode ter o `numero` dele.
+- `numero`: o número da API do cliente, com 55 e DDD. Aparece como `+55 65 99999-0000 — Imobiliária Horizonte` em todo o painel. Um canal de WhatsApp pode ter o `numero` dele.
 - `workspace` (opcional): o id do workspace do cliente na Anthropic. Com um workspace por cliente, a aba Custos mostra o valor real de cada um; sem isso, o total cobrado é dividido entre as empresas pelo uso que o painel registrou de cada uma, e a mesma conta vale em Visão geral, Cadastro e Custos.
 - `id` do canal: o id da Página (Messenger) ou o id do número no WhatsApp Cloud API. É por ele que o painel sabe de qual agente é cada mensagem que o n8n manda.
 - `token` (opcional): de preferência de um **usuário do sistema** do Meta Business, que não expira. Sem token no arquivo, um dono pode colar o token da Página na aba **Posts** (botão **Ligar Página**): o painel confere se o token é mesmo daquela Página, guarda no banco da VPS e nunca mostra de volta. Sem token nenhum, a Página aparece mesmo assim: conversas para acompanhar e os posts que o agente fez.

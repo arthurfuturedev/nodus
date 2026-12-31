@@ -21,7 +21,7 @@ const config = {
   custos: { dolar: 5.75, iof: 0.035, taxaCobranca: 0.0499, vps: 42.99 },
   painelUrl: 'https://arthurfuturedev.github.io/nodus/painel/',
   agentes: normalizarAgentes([
-    { id: 'telles', nome: 'Telles', cliente: 'Edna Telles Imóveis', empresa_id: 'edna', canais: [{ tipo: 'messenger', id: '111', nome: 'Keni', token: 'tok-keni' }] },
+    { id: 'telles', nome: 'Telles', cliente: 'Imobiliária Horizonte', empresa_id: 'horizonte', canais: [{ tipo: 'messenger', id: '111', nome: 'Keni', token: 'tok-keni' }] },
     { id: 'ana', nome: 'Ana', cliente: 'Restaurante', empresa_id: 'restaurante', canais: [{ tipo: 'whatsapp', id: '999', nome: 'WhatsApp', token: 'tok-wa' }] },
   ]),
 };
@@ -35,13 +35,13 @@ const sistema = () => repo.listarEventos({ agentes: [], incluirSemAgente: true, 
 
 before(async () => {
   repo = abrirBanco(':memory:');
-  repo.criarEmpresa({ id: 'edna', nome: 'Edna Telles Imóveis' });
+  repo.criarEmpresa({ id: 'horizonte', nome: 'Imobiliária Horizonte' });
   repo.criarEmpresa({ id: 'restaurante', nome: 'Restaurante' });
   repo.criarUsuario({ nome: 'Arthur', email: 'arthur@nodus.com', senha_hash: hashSenha('senha-do-arthur'), papel: 'nodus', dono: true });
   repo.criarUsuario({ nome: 'Lia', email: 'lia@nodus.com', senha_hash: hashSenha('senha-da-lia-123'), papel: 'nodus' });
-  repo.criarUsuario({ nome: 'Edna', email: 'edna@imob.com', senha_hash: hashSenha('senha-da-edna'), papel: 'cliente', agentes: ['telles'], empresa_id: 'edna' });
-  // Cadastro errado de propósito: acesso da Edna com o agente de outra empresa.
-  repo.criarUsuario({ nome: 'Corretor', email: 'corretor@imob.com', senha_hash: hashSenha('senha-do-corretor'), papel: 'cliente', agentes: ['telles', 'ana'], empresa_id: 'edna' });
+  repo.criarUsuario({ nome: 'Vera', email: 'vera@imob.com', senha_hash: hashSenha('senha-da-vera'), papel: 'cliente', agentes: ['telles'], empresa_id: 'horizonte' });
+  // Cadastro errado de propósito: acesso da Vera com o agente de outra empresa.
+  repo.criarUsuario({ nome: 'Corretor', email: 'corretor@imob.com', senha_hash: hashSenha('senha-do-corretor'), papel: 'cliente', agentes: ['telles', 'ana'], empresa_id: 'horizonte' });
   const meta = criarMeta({ graphVersao: config.graphVersao, agentes: config.agentes, fetchImpl: fetchFalso });
   let avisarApp = () => {};
   const evento = criarRegistroDeEventos({ repo, avisar: (e, d) => avisarApp(e, d) });
@@ -79,14 +79,14 @@ async function entrar(email, senha) {
 }
 
 test('trocar a senha derruba os outros aparelhos e mantém este', async () => {
-  const celular = await entrar('edna@imob.com', 'senha-da-edna');
-  const computador = await entrar('edna@imob.com', 'senha-da-edna');
-  const r = await pedir('/api/senha', { metodo: 'POST', token: celular, corpo: { atual: 'senha-da-edna', nova: 'senha-nova-da-edna' } });
+  const celular = await entrar('vera@imob.com', 'senha-da-vera');
+  const computador = await entrar('vera@imob.com', 'senha-da-vera');
+  const r = await pedir('/api/senha', { metodo: 'POST', token: celular, corpo: { atual: 'senha-da-vera', nova: 'senha-nova-da-vera' } });
   assert.equal(r.status, 200);
   assert.equal(r.dados.sessoes_encerradas, 1);
   assert.equal((await pedir('/api/eu', { token: celular })).status, 200, 'quem trocou continua dentro');
   assert.equal((await pedir('/api/eu', { token: computador })).status, 401, 'a sessão do outro aparelho caiu');
-  assert.ok(sistema().some((t) => /Edna trocou a própria senha e 1 sessão/.test(t)));
+  assert.ok(sistema().some((t) => /Vera trocou a própria senha e 1 sessão/.test(t)));
 });
 
 test('cliente nunca vê agente de outra empresa, mesmo com cadastro errado', async () => {
@@ -104,9 +104,9 @@ test('API recusa acesso de cliente com agentes de duas empresas', async () => {
 
   const certo = await pedir('/api/usuarios', { metodo: 'POST', token: lia, corpo: { nome: 'Y', email: 'y@imob.com', papel: 'cliente', agentes: ['telles'] } });
   assert.equal(certo.status, 200);
-  const edna = repo.usuarioPorEmail('edna@imob.com');
-  const mudar = await pedir(`/api/usuarios/${edna.id}`, { metodo: 'POST', token: lia, corpo: { agentes: ['ana'] } });
-  assert.equal(mudar.status, 400, 'acesso da empresa Edna não recebe agente do restaurante');
+  const vera = repo.usuarioPorEmail('vera@imob.com');
+  const mudar = await pedir(`/api/usuarios/${vera.id}`, { metodo: 'POST', token: lia, corpo: { agentes: ['ana'] } });
+  assert.equal(mudar.status, 400, 'acesso da empresa Horizonte não recebe agente do restaurante');
 });
 
 test('criar, gerar senha e remover acesso ficam registrados para a equipe', async () => {
@@ -121,8 +121,8 @@ test('criar, gerar senha e remover acesso ficam registrados para a equipe', asyn
   assert.match(textos, /Arthur removeu o acesso de Bia/);
 
   // A cliente não enxerga a trilha da equipe.
-  const edna = await entrar('edna@imob.com', 'senha-nova-da-edna');
-  const eventos = await pedir('/api/atividade', { token: edna });
+  const vera = await entrar('vera@imob.com', 'senha-nova-da-vera');
+  const eventos = await pedir('/api/atividade', { token: vera });
   assert.ok(!JSON.stringify(eventos.dados).includes('bia@rest.com'));
 });
 
@@ -157,7 +157,7 @@ test('erro inesperado não mostra detalhe interno na tela', async () => {
 });
 
 test('IP do login: vale o último endereço do X-Forwarded-For (o que o proxy viu), não o que quem chama escreveu', async () => {
-  repo.criarUsuario({ nome: 'Vitima', email: 'vitima@imob.com', senha_hash: hashSenha('senha-da-vitima-1'), papel: 'cliente', agentes: ['telles'], empresa_id: 'edna' });
+  repo.criarUsuario({ nome: 'Vitima', email: 'vitima@imob.com', senha_hash: hashSenha('senha-da-vitima-1'), papel: 'cliente', agentes: ['telles'], empresa_id: 'horizonte' });
   // Quem ataca escreve o IP da vítima no começo do cabeçalho; o proxy (Traefik) acrescenta o IP real no fim.
   for (let i = 0; i < 8; i++) {
     await pedir('/api/entrar', { metodo: 'POST', corpo: { email: `chute${i}@x.com`, senha: 'x' }, cabecalhos: { 'x-forwarded-for': '198.51.100.50, 203.0.113.66' } });

@@ -333,7 +333,7 @@ export function dadosDeTeste({
   return {
     'Mensagem recebida': [{ json: { headers: {}, params: {}, query: {}, body } }],
     'Tokens das Páginas': [{ json: { data: [] } }],
-    Config: [{ json: { body, NOME_AGENTE: 'Telles', NOME_IMOBILIARIA: 'Edna Telles Imóveis', NOME_CORRETOR: 'Keni', NUMERO_CORRETOR: '5500000000000', FB_APP_ID: 'app-de-teste', PAGE_ID: 'pagina-de-teste', PAGE_TOKEN: 'token-falso' } }],
+    Config: [{ json: { body, NOME_AGENTE: 'Telles', NOME_IMOBILIARIA: 'Imobiliária Horizonte', NOME_CORRETOR: 'Keni', NUMERO_CORRETOR: '5500000000000', FB_APP_ID: 'app-de-teste', PAGE_ID: 'pagina-de-teste', PAGE_TOKEN: 'token-falso' } }],
     'Painel: mensagem recebida': [{ json: painel }],
     // Quatro itens: a passagem olha o último balão, e o Telles manda de 1 a 4.
     'Enviar balões': ok(4),

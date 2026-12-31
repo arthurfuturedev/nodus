@@ -24,7 +24,7 @@ const config = {
     {
       id: 'telles',
       nome: 'Telles',
-      cliente: 'Edna Telles Imóveis',
+      cliente: 'Imobiliária Horizonte',
       assinatura: 500,
       numero: '5565999990000',
       canais: [

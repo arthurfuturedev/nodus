@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { lerAgentes, normalizarAgentes } from './config.js';
 import { FUSO_DA_CONTA, mesAtual } from './tempo.js';
 
-/** "Edna Telles Imóveis" -> "edna-telles-imoveis" */
+/** "Imobiliária Horizonte" -> "imobiliaria-horizonte" */
 export function slug(texto, max = 40) {
   const s = String(texto || '')
     .normalize('NFD')

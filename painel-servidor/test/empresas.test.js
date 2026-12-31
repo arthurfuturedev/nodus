@@ -15,63 +15,63 @@ import { criarRegistro } from '../src/registro.js';
 
 test('repo: empresa, agente salvo, documento e acesso da empresa', () => {
   const repo = abrirBanco(':memory:');
-  const id = repo.criarEmpresa({ id: 'edna', nome: 'Edna Telles', cnpj: '11444777000161', segmento: 'imobiliaria' });
-  assert.equal(id, 'edna');
-  assert.equal(repo.empresaPorCnpj('11444777000161').id, 'edna');
-  assert.equal(repo.empresa('edna').status, 'implantacao');
+  const id = repo.criarEmpresa({ id: 'horizonte', nome: 'Horizonte', cnpj: '11444777000161', segmento: 'imobiliaria' });
+  assert.equal(id, 'horizonte');
+  assert.equal(repo.empresaPorCnpj('11444777000161').id, 'horizonte');
+  assert.equal(repo.empresa('horizonte').status, 'implantacao');
 
-  repo.atualizarEmpresa('edna', { status: 'pausada' });
-  const e = repo.empresa('edna');
+  repo.atualizarEmpresa('horizonte', { status: 'pausada' });
+  const e = repo.empresa('horizonte');
   assert.equal(e.status, 'pausada');
-  assert.equal(e.nome, 'Edna Telles');
+  assert.equal(e.nome, 'Horizonte');
   assert.equal(e.segmento, 'imobiliaria');
 
-  repo.salvarAgente({ id: 'telles', empresa_id: 'edna', dados: { id: 'telles', nome: 'Telles', canais: [] } });
-  repo.salvarAgente({ id: 'telles', empresa_id: 'edna', dados: { id: 'telles', nome: 'Telles 2', canais: [] } });
+  repo.salvarAgente({ id: 'telles', empresa_id: 'horizonte', dados: { id: 'telles', nome: 'Telles', canais: [] } });
+  repo.salvarAgente({ id: 'telles', empresa_id: 'horizonte', dados: { id: 'telles', nome: 'Telles 2', canais: [] } });
   const salvos = repo.listarAgentesSalvos();
   assert.equal(salvos.length, 1);
   assert.equal(salvos[0].dados.nome, 'Telles 2');
-  assert.equal(salvos[0].empresa_id, 'edna');
+  assert.equal(salvos[0].empresa_id, 'horizonte');
 
-  const doc = repo.criarDocumento({ empresa_id: 'edna', nome: 'Cartão CNPJ', tipo: 'cnpj', mime: 'application/pdf', tamanho: 10, arquivo: 'a.pdf', usuario_id: null });
-  assert.equal(repo.documentos('edna').length, 1);
+  const doc = repo.criarDocumento({ empresa_id: 'horizonte', nome: 'Cartão CNPJ', tipo: 'cnpj', mime: 'application/pdf', tamanho: 10, arquivo: 'a.pdf', usuario_id: null });
+  assert.equal(repo.documentos('horizonte').length, 1);
   assert.equal(repo.documento(doc).nome, 'Cartão CNPJ');
   repo.apagarDocumento(doc);
-  assert.equal(repo.documentos('edna').length, 0);
+  assert.equal(repo.documentos('horizonte').length, 0);
 
-  const u = repo.criarUsuario({ nome: 'Edna', email: 'edna@x.com', senha_hash: hashSenha('senha-da-edna'), papel: 'cliente', agentes: ['telles'], empresa_id: 'edna' });
-  assert.deepEqual(repo.usuariosDaEmpresa('edna').map((x) => x.id), [u]);
-  assert.equal(repo.usuarioPorId(u).empresa_id, 'edna');
+  const u = repo.criarUsuario({ nome: 'Vera', email: 'vera@x.com', senha_hash: hashSenha('senha-da-vera'), papel: 'cliente', agentes: ['telles'], empresa_id: 'horizonte' });
+  assert.deepEqual(repo.usuariosDaEmpresa('horizonte').map((x) => x.id), [u]);
+  assert.equal(repo.usuarioPorId(u).empresa_id, 'horizonte');
   const outro = repo.criarUsuario({ nome: 'Zé', email: 'ze@x.com', senha_hash: hashSenha('senha-do-ze-1'), papel: 'cliente' });
-  repo.definirEmpresaDoUsuario(outro, 'edna');
-  assert.equal(repo.usuariosDaEmpresa('edna').length, 2);
+  repo.definirEmpresaDoUsuario(outro, 'horizonte');
+  assert.equal(repo.usuariosDaEmpresa('horizonte').length, 2);
   repo.criarSessao('h1', u, Date.now() + 60_000);
-  repo.apagarSessoesDaEmpresa('edna');
+  repo.apagarSessoesDaEmpresa('horizonte');
   assert.equal(repo.sessao('h1'), null);
   assert.equal(repo.listarEmpresas().length, 1);
 });
 
 // ---------- Registro vivo de agentes ----------
 const LISTA = [
-  { id: 'telles', nome: 'Telles', cliente: 'Edna Telles Imóveis', assinatura: 500, canais: [{ tipo: 'messenger', id: 'p1', nome: 'Keni', token: 'EAAtokendapagina' }] },
+  { id: 'telles', nome: 'Telles', cliente: 'Imobiliária Horizonte', assinatura: 500, canais: [{ tipo: 'messenger', id: 'p1', nome: 'Keni', token: 'EAAtokendapagina' }] },
   { id: 'ana', nome: 'Ana', cliente: 'Sabor da Serra', canais: [{ tipo: 'whatsapp', id: 'w1', nome: 'WhatsApp' }] },
 ];
 
 test('registro: importa a lista uma vez, cria empresa pelo nome do cliente e liga os acessos', () => {
   const repo = abrirBanco(':memory:');
-  const u = repo.criarUsuario({ nome: 'Edna', email: 'edna@x.com', senha_hash: hashSenha('senha-da-edna'), papel: 'cliente', agentes: ['telles'] });
+  const u = repo.criarUsuario({ nome: 'Vera', email: 'vera@x.com', senha_hash: hashSenha('senha-da-vera'), papel: 'cliente', agentes: ['telles'] });
   const registro = criarRegistro({ repo });
   assert.equal(registro.importarLista(LISTA), true);
   const empresas = repo.listarEmpresas();
   assert.equal(empresas.length, 2);
-  const edna = empresas.find((e) => e.nome === 'Edna Telles Imóveis');
-  assert.equal(edna.id, 'edna-telles-imoveis');
-  assert.equal(edna.status, 'ativa');
-  assert.equal(edna.segmento, 'imobiliaria');
+  const horizonte = empresas.find((e) => e.nome === 'Imobiliária Horizonte');
+  assert.equal(horizonte.id, 'imobiliaria-horizonte');
+  assert.equal(horizonte.status, 'ativa');
+  assert.equal(horizonte.segmento, 'imobiliaria');
   assert.equal(empresas.find((e) => e.nome === 'Sabor da Serra').segmento, 'outro');
-  assert.equal(registro.get('telles').empresa_id, edna.id);
+  assert.equal(registro.get('telles').empresa_id, horizonte.id);
   assert.equal(registro.get('telles').canais[0].token, 'EAAtokendapagina');
-  assert.equal(repo.usuarioPorId(u).empresa_id, edna.id);
+  assert.equal(repo.usuarioPorId(u).empresa_id, horizonte.id);
 
   assert.equal(registro.importarLista(LISTA), false);
   assert.equal(repo.listarEmpresas().length, 2);
@@ -83,9 +83,9 @@ test('registro: nome do cliente vem da empresa', () => {
   const repo = abrirBanco(':memory:');
   const registro = criarRegistro({ repo });
   registro.importarLista(LISTA);
-  repo.atualizarEmpresa('edna-telles-imoveis', { nome: 'Edna Telles Imobiliária' });
+  repo.atualizarEmpresa('imobiliaria-horizonte', { nome: 'Horizonte Imobiliária' });
   registro.recarregar();
-  assert.equal(registro.get('telles').cliente, 'Edna Telles Imobiliária');
+  assert.equal(registro.get('telles').cliente, 'Horizonte Imobiliária');
 });
 
 test('registro: canal repetido em dois agentes é recusado e nada muda', () => {
@@ -94,10 +94,10 @@ test('registro: canal repetido em dois agentes é recusado e nada muda', () => {
   registro.importarLista(LISTA);
   let mudou = 0;
   registro.aoMudar(() => mudou++);
-  assert.throws(() => registro.salvarAgente({ id: 'novo', nome: 'Novo', canais: [{ tipo: 'messenger', id: 'p1', nome: 'X' }] }, 'edna-telles-imoveis'), /p1/);
+  assert.throws(() => registro.salvarAgente({ id: 'novo', nome: 'Novo', canais: [{ tipo: 'messenger', id: 'p1', nome: 'X' }] }, 'imobiliaria-horizonte'), /p1/);
   assert.equal(registro.get('novo'), undefined);
   assert.equal(repo.listarAgentesSalvos().length, 2);
-  assert.throws(() => registro.salvarAgente({ id: 'novo', nome: 'Novo', fluxo: 'javascript:alert(1)', canais: [] }, 'edna-telles-imoveis'), /fluxo/);
+  assert.throws(() => registro.salvarAgente({ id: 'novo', nome: 'Novo', fluxo: 'javascript:alert(1)', canais: [] }, 'imobiliaria-horizonte'), /fluxo/);
   assert.equal(mudou, 0);
 });
 
@@ -108,14 +108,14 @@ test('registro: agente salvo vale na hora, inclusive para o meta, e o token anti
   const meta = criarMeta({ graphVersao: 'v26.0', agentes: registro.lista() });
   registro.aoMudar((lista) => meta.recarregar(lista));
   const mapa = registro.mapa;
-  const novo = registro.salvarAgente({ id: 'eliel', nome: 'Eliel', fluxo: 'https://n8n.exemplo.com/workflow/abc', canais: [{ tipo: 'messenger', id: 'p9', nome: 'Eliel' }] }, 'edna-telles-imoveis');
-  assert.equal(novo.cliente, 'Edna Telles Imóveis');
+  const novo = registro.salvarAgente({ id: 'eliel', nome: 'Eliel', fluxo: 'https://n8n.exemplo.com/workflow/abc', canais: [{ tipo: 'messenger', id: 'p9', nome: 'Eliel' }] }, 'imobiliaria-horizonte');
+  assert.equal(novo.cliente, 'Imobiliária Horizonte');
   assert.equal(novo.fluxo, 'https://n8n.exemplo.com/workflow/abc');
   assert.equal(registro.mapa, mapa);
   assert.ok(mapa.has('eliel'));
   assert.equal(meta.agenteDoCanal('p9'), 'eliel');
   // Editar sem mandar o token (a tela nunca recebe o token) mantém o token salvo.
-  registro.salvarAgente({ id: 'telles', nome: 'Telles', canais: [{ tipo: 'messenger', id: 'p1', nome: 'Página do Keni' }] }, 'edna-telles-imoveis');
+  registro.salvarAgente({ id: 'telles', nome: 'Telles', canais: [{ tipo: 'messenger', id: 'p1', nome: 'Página do Keni' }] }, 'imobiliaria-horizonte');
   assert.equal(registro.get('telles').canais[0].token, 'EAAtokendapagina');
   assert.equal(registro.get('telles').canais[0].nome, 'Página do Keni');
   assert.equal(registro.get('telles').assinatura, 500, 'o que a tela não mandou continua igual');
@@ -247,7 +247,7 @@ describe('rotas de empresas', () => {
     repo = abrirBanco(':memory:');
     repo.criarUsuario({ nome: 'Arthur', email: 'arthur@nodus.com', senha_hash: hashSenha('senha-do-arthur'), papel: 'nodus', dono: true });
     repo.criarUsuario({ nome: 'Bia', email: 'bia@nodus.com', senha_hash: hashSenha('senha-da-bia-1'), papel: 'nodus' });
-    repo.criarUsuario({ nome: 'Rafael', email: 'rafael@edna.com', senha_hash: hashSenha('senha-do-rafael'), papel: 'cliente', agentes: ['telles'] });
+    repo.criarUsuario({ nome: 'Rafael', email: 'rafael@horizonte.exemplo', senha_hash: hashSenha('senha-do-rafael'), papel: 'cliente', agentes: ['telles'] });
     registro = criarRegistro({ repo });
     registro.importarLista(LISTA);
     const meta = criarMeta({ graphVersao: config.graphVersao, agentes: registro.lista(), fetchImpl: fetchFalso });
@@ -267,7 +267,7 @@ describe('rotas de empresas', () => {
     I = `http://127.0.0.1:${interno.address().port}`;
     await entrar('arthur', 'arthur@nodus.com', 'senha-do-arthur');
     await entrar('bia', 'bia@nodus.com', 'senha-da-bia-1');
-    await entrar('rafael', 'rafael@edna.com', 'senha-do-rafael');
+    await entrar('rafael', 'rafael@horizonte.exemplo', 'senha-do-rafael');
   });
   after(() => {
     app.fechar();
@@ -278,16 +278,16 @@ describe('rotas de empresas', () => {
   test('empresas: só donos', async () => {
     assert.equal((await pedir(B, '/api/empresas', { quem: 'bia' })).status, 403);
     assert.equal((await pedir(B, '/api/empresas', { quem: 'rafael' })).status, 403);
-    assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'rafael' })).status, 403);
+    assert.equal((await pedir(B, '/api/empresas/imobiliaria-horizonte', { quem: 'rafael' })).status, 403);
     assert.equal((await pedir(B, '/api/cnpj/11444777000161', { quem: 'bia' })).status, 403);
     const r = await pedir(B, '/api/empresas', { quem: 'arthur' });
     assert.equal(r.status, 200);
-    const edna = r.dados.find((e) => e.id === 'edna-telles-imoveis');
-    assert.equal(edna.mensalidade, 500);
-    assert.deepEqual(edna.agentes.map((a) => a.id), ['telles']);
-    assert.equal(edna.acessos, 1);
-    assert.equal(edna.segmento_nome, 'Imobiliária');
-    assert.equal(edna.implantacao.total, 6);
+    const horizonte = r.dados.find((e) => e.id === 'imobiliaria-horizonte');
+    assert.equal(horizonte.mensalidade, 500);
+    assert.deepEqual(horizonte.agentes.map((a) => a.id), ['telles']);
+    assert.equal(horizonte.acessos, 1);
+    assert.equal(horizonte.segmento_nome, 'Imobiliária');
+    assert.equal(horizonte.implantacao.total, 6);
   });
 
   test('empresas: cria, recusa CNPJ inválido e repetido', async () => {
@@ -300,7 +300,7 @@ describe('rotas de empresas', () => {
     assert.equal(r.dados.empresa.cnpj_formatado, '11.222.333/0001-81');
     assert.equal(r.dados.empresa.uf, 'MT');
     assert.equal((await pedir(B, '/api/empresas', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Outra', cnpj: '11222333000181' } })).status, 409);
-    const e = await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { cnpj: '11.444.777/0001-61', razao_social: 'IMOBILIARIA EXEMPLO LTDA', responsavel: 'Edna Telles' } });
+    const e = await pedir(B, '/api/empresas/imobiliaria-horizonte', { metodo: 'POST', quem: 'arthur', corpo: { cnpj: '11.444.777/0001-61', razao_social: 'IMOBILIARIA EXEMPLO LTDA', responsavel: 'Horizonte' } });
     assert.equal(e.status, 200);
     assert.equal(e.dados.implantacao.find((p) => p.chave === 'dados').feito, true);
     assert.equal(e.dados.implantacao.find((p) => p.chave === 'acesso').feito, true);
@@ -311,7 +311,7 @@ describe('rotas de empresas', () => {
   });
 
   test('empresas: agente novo responde na hora e os acessos da empresa passam a vê-lo', async () => {
-    const r = await pedir(B, '/api/empresas/edna-telles-imoveis/agentes', {
+    const r = await pedir(B, '/api/empresas/imobiliaria-horizonte/agentes', {
       metodo: 'POST',
       quem: 'arthur',
       corpo: { nome: 'Eliel', assinatura: 300, fluxo: 'https://n8n.exemplo.com/workflow/abc', canais: [{ tipo: 'messenger', id: 'p9', nome: 'Página do Eliel' }] },
@@ -323,7 +323,7 @@ describe('rotas de empresas', () => {
     assert.equal(m.dados.agente_id, 'eliel');
     const eu = await pedir(B, '/api/eu', { quem: 'rafael' });
     assert.ok(eu.dados.agentes.some((a) => a.id === 'eliel'));
-    const repetido = await pedir(B, '/api/empresas/edna-telles-imoveis/agentes', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Outro', canais: [{ tipo: 'messenger', id: 'p9', nome: 'X' }] } });
+    const repetido = await pedir(B, '/api/empresas/imobiliaria-horizonte/agentes', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Outro', canais: [{ tipo: 'messenger', id: 'p9', nome: 'X' }] } });
     assert.equal(repetido.status, 400);
     assert.match(repetido.dados.erro, /p9/);
     assert.equal((await pedir(B, '/api/agentes/eliel', { metodo: 'POST', quem: 'rafael', corpo: { nome: 'Hack' } })).status, 403);
@@ -334,26 +334,26 @@ describe('rotas de empresas', () => {
   });
 
   test('empresas: pausada não deixa o agente responder', async () => {
-    await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { status: 'pausada' } });
+    await pedir(B, '/api/empresas/imobiliaria-horizonte', { metodo: 'POST', quem: 'arthur', corpo: { status: 'pausada' } });
     assert.equal((await mensagem('p1', 'c-pausa')).dados.agente_deve_responder, false);
-    await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { status: 'ativa' } });
+    await pedir(B, '/api/empresas/imobiliaria-horizonte', { metodo: 'POST', quem: 'arthur', corpo: { status: 'ativa' } });
     assert.equal((await mensagem('p1', 'c-pausa')).dados.agente_deve_responder, true);
-    assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { status: 'qualquer' } })).status, 400);
+    assert.equal((await pedir(B, '/api/empresas/imobiliaria-horizonte', { metodo: 'POST', quem: 'arthur', corpo: { status: 'qualquer' } })).status, 400);
   });
 
   test('empresas: arquivada derruba a sessão e bloqueia o login do cliente', async () => {
     assert.equal((await pedir(B, '/api/eu', { quem: 'rafael' })).status, 200);
-    await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { status: 'arquivada' } });
+    await pedir(B, '/api/empresas/imobiliaria-horizonte', { metodo: 'POST', quem: 'arthur', corpo: { status: 'arquivada' } });
     assert.equal((await pedir(B, '/api/eu', { quem: 'rafael' })).status, 401);
-    const login = await entrar('rafael', 'rafael@edna.com', 'senha-do-rafael');
+    const login = await entrar('rafael', 'rafael@horizonte.exemplo', 'senha-do-rafael');
     assert.equal(login.status, 403);
     assert.match(login.dados.erro, /encerrado/);
-    await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { status: 'ativa' } });
-    assert.equal((await entrar('rafael', 'rafael@edna.com', 'senha-do-rafael')).status, 200);
+    await pedir(B, '/api/empresas/imobiliaria-horizonte', { metodo: 'POST', quem: 'arthur', corpo: { status: 'ativa' } });
+    assert.equal((await entrar('rafael', 'rafael@horizonte.exemplo', 'senha-do-rafael')).status, 200);
   });
 
   test('empresas: token do canal não sai na ficha nem na lista', async () => {
-    const ficha = await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'arthur' });
+    const ficha = await pedir(B, '/api/empresas/imobiliaria-horizonte', { quem: 'arthur' });
     assert.equal(ficha.status, 200);
     assert.ok(!JSON.stringify(ficha.dados).includes('EAAtokendapagina'));
     assert.equal(ficha.dados.agentes.find((a) => a.id === 'telles').canais[0].temToken, true);
@@ -361,74 +361,74 @@ describe('rotas de empresas', () => {
   });
 
   test('acessos: acesso criado na empresa vê todos os agentes dela', async () => {
-    const r = await pedir(B, '/api/usuarios', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Edna', email: 'edna@edna.com', empresa_id: 'edna-telles-imoveis' } });
+    const r = await pedir(B, '/api/usuarios', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'Vera', email: 'vera@horizonte.exemplo', empresa_id: 'imobiliaria-horizonte' } });
     assert.equal(r.status, 200);
     const u = repo.usuarioPorId(r.dados.id);
-    assert.equal(u.empresa_id, 'edna-telles-imoveis');
+    assert.equal(u.empresa_id, 'imobiliaria-horizonte');
     assert.deepEqual(repo.agentesDoUsuario(u.id).sort(), ['eliel', 'telles']);
     assert.equal((await pedir(B, '/api/usuarios', { metodo: 'POST', quem: 'arthur', corpo: { nome: 'X', email: 'x@x.com', empresa_id: 'nao-existe' } })).status, 404);
   });
 
   test('documentos: sobe PDF, lista, baixa igual e apaga', async () => {
-    const r = await subir('/api/empresas/edna-telles-imoveis/documentos?nome=Cart%C3%A3o%20CNPJ&tipo=cnpj', PDF, 'arthur', 'application/pdf');
+    const r = await subir('/api/empresas/imobiliaria-horizonte/documentos?nome=Cart%C3%A3o%20CNPJ&tipo=cnpj', PDF, 'arthur', 'application/pdf');
     assert.equal(r.status, 200);
     assert.equal(r.dados.documento.nome, 'Cartão CNPJ');
     assert.equal(r.dados.documento.tipo, 'cnpj');
     assert.equal(r.dados.documento.mime, 'application/pdf');
     assert.equal(r.dados.documento.tamanho, PDF.length);
     const id = r.dados.documento.id;
-    assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'arthur' })).dados.documentos.length, 1);
-    const b = await baixar(`/api/empresas/edna-telles-imoveis/documentos/${id}`, 'arthur');
+    assert.equal((await pedir(B, '/api/empresas/imobiliaria-horizonte', { quem: 'arthur' })).dados.documentos.length, 1);
+    const b = await baixar(`/api/empresas/imobiliaria-horizonte/documentos/${id}`, 'arthur');
     assert.equal(b.status, 200);
     assert.equal(b.headers.get('content-type'), 'application/pdf');
     assert.match(b.headers.get('content-disposition'), /Cart%C3%A3o%20CNPJ\.pdf/);
     assert.ok(Buffer.from(await b.arrayBuffer()).equals(PDF));
-    assert.equal((await pedir(B, `/api/empresas/edna-telles-imoveis/documentos/${id}/apagar`, { metodo: 'POST', quem: 'arthur' })).status, 200);
-    assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'arthur' })).dados.documentos.length, 0);
-    assert.deepEqual(fs.readdirSync(path.join(config.arquivosDir, 'edna-telles-imoveis')).filter((n) => n.endsWith('.pdf')), []);
+    assert.equal((await pedir(B, `/api/empresas/imobiliaria-horizonte/documentos/${id}/apagar`, { metodo: 'POST', quem: 'arthur' })).status, 200);
+    assert.equal((await pedir(B, '/api/empresas/imobiliaria-horizonte', { quem: 'arthur' })).dados.documentos.length, 0);
+    assert.deepEqual(fs.readdirSync(path.join(config.arquivosDir, 'imobiliaria-horizonte')).filter((n) => n.endsWith('.pdf')), []);
   });
 
   test('documentos: recusa conteúdo que não é PDF, JPG ou PNG, e arquivo grande demais', async () => {
     const exe = Buffer.from('MZ\x90\x00 isto é um programa');
-    const r = await subir('/api/empresas/edna-telles-imoveis/documentos?nome=contrato.pdf', exe, 'arthur', 'application/pdf');
+    const r = await subir('/api/empresas/imobiliaria-horizonte/documentos?nome=contrato.pdf', exe, 'arthur', 'application/pdf');
     assert.equal(r.status, 400);
     assert.match(r.dados.erro, /PDF, JPG ou PNG/);
     const grande = Buffer.concat([PDF, Buffer.alloc(16 * 1024 * 1024)]);
-    assert.equal((await subir('/api/empresas/edna-telles-imoveis/documentos?nome=grande', grande, 'arthur', 'application/pdf')).status, 413);
-    assert.equal((await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'arthur' })).dados.documentos.length, 0);
+    assert.equal((await subir('/api/empresas/imobiliaria-horizonte/documentos?nome=grande', grande, 'arthur', 'application/pdf')).status, 413);
+    assert.equal((await pedir(B, '/api/empresas/imobiliaria-horizonte', { quem: 'arthur' })).dados.documentos.length, 0);
   });
 
   test('documentos: só donos sobem e baixam', async () => {
-    const r = await subir('/api/empresas/edna-telles-imoveis/documentos?nome=Contrato%20social&tipo=contrato', PDF, 'arthur', 'application/pdf');
+    const r = await subir('/api/empresas/imobiliaria-horizonte/documentos?nome=Contrato%20social&tipo=contrato', PDF, 'arthur', 'application/pdf');
     const id = r.dados.documento.id;
-    assert.equal((await baixar(`/api/empresas/edna-telles-imoveis/documentos/${id}`, 'rafael')).status, 403);
-    assert.equal((await baixar(`/api/empresas/edna-telles-imoveis/documentos/${id}`, 'bia')).status, 403);
-    assert.equal((await subir('/api/empresas/edna-telles-imoveis/documentos?nome=x', PDF, 'rafael', 'application/pdf')).status, 403);
+    assert.equal((await baixar(`/api/empresas/imobiliaria-horizonte/documentos/${id}`, 'rafael')).status, 403);
+    assert.equal((await baixar(`/api/empresas/imobiliaria-horizonte/documentos/${id}`, 'bia')).status, 403);
+    assert.equal((await subir('/api/empresas/imobiliaria-horizonte/documentos?nome=x', PDF, 'rafael', 'application/pdf')).status, 403);
     assert.equal((await baixar('/api/empresas/madeireira-pinheiro/documentos/' + id, 'arthur')).status, 404, 'documento de outra empresa não abre pelo endereço errado');
   });
 
   test('logo: sobe PNG e devolve com o tipo certo', async () => {
-    assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'arthur')).status, 404);
-    assert.equal((await subir('/api/empresas/edna-telles-imoveis/logo', PDF, 'arthur', 'image/png')).status, 400);
-    const r = await subir('/api/empresas/edna-telles-imoveis/logo', PNG, 'arthur', 'image/png');
+    assert.equal((await baixar('/api/empresas/imobiliaria-horizonte/logo', 'arthur')).status, 404);
+    assert.equal((await subir('/api/empresas/imobiliaria-horizonte/logo', PDF, 'arthur', 'image/png')).status, 400);
+    const r = await subir('/api/empresas/imobiliaria-horizonte/logo', PNG, 'arthur', 'image/png');
     assert.equal(r.status, 200);
     assert.equal(r.dados.empresa.tem_logo, true);
-    const b = await baixar('/api/empresas/edna-telles-imoveis/logo', 'arthur');
+    const b = await baixar('/api/empresas/imobiliaria-horizonte/logo', 'arthur');
     assert.equal(b.status, 200);
     assert.equal(b.headers.get('content-type'), 'image/png');
     assert.ok(Buffer.from(await b.arrayBuffer()).equals(PNG));
-    await subir('/api/empresas/edna-telles-imoveis/logo', PNG, 'arthur', 'image/png');
-    assert.equal(fs.readdirSync(path.join(config.arquivosDir, 'edna-telles-imoveis')).filter((n) => n.startsWith('logo')).length, 1, 'a logo antiga é apagada');
-    assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'bia')).status, 403, 'equipe que não é dona não baixa');
+    await subir('/api/empresas/imobiliaria-horizonte/logo', PNG, 'arthur', 'image/png');
+    assert.equal(fs.readdirSync(path.join(config.arquivosDir, 'imobiliaria-horizonte')).filter((n) => n.startsWith('logo')).length, 1, 'a logo antiga é apagada');
+    assert.equal((await baixar('/api/empresas/imobiliaria-horizonte/logo', 'bia')).status, 403, 'equipe que não é dona não baixa');
     // Arquivo sumiu do disco (backup restaurado pela metade): 404, não erro do servidor.
-    for (const n of fs.readdirSync(path.join(config.arquivosDir, 'edna-telles-imoveis'))) if (n.startsWith('logo')) fs.rmSync(path.join(config.arquivosDir, 'edna-telles-imoveis', n));
-    assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'arthur')).status, 404);
+    for (const n of fs.readdirSync(path.join(config.arquivosDir, 'imobiliaria-horizonte'))) if (n.startsWith('logo')) fs.rmSync(path.join(config.arquivosDir, 'imobiliaria-horizonte', n));
+    assert.equal((await baixar('/api/empresas/imobiliaria-horizonte/logo', 'arthur')).status, 404);
   });
 
   test('empresas: UF com mais de duas letras é recusada, não cortada', async () => {
-    const r = await pedir(B, '/api/empresas/edna-telles-imoveis', { metodo: 'POST', quem: 'arthur', corpo: { uf: 'Mato Grosso' } });
+    const r = await pedir(B, '/api/empresas/imobiliaria-horizonte', { metodo: 'POST', quem: 'arthur', corpo: { uf: 'Mato Grosso' } });
     assert.equal(r.status, 400);
-    assert.notEqual(repo.empresa('edna-telles-imoveis').uf, 'MA');
+    assert.notEqual(repo.empresa('imobiliaria-horizonte').uf, 'MA');
   });
 
   test('conversa: só o dono apaga os dados de um contato (pedido LGPD)', async () => {
@@ -445,57 +445,57 @@ describe('rotas de empresas', () => {
     await mensagem('p1', 'c-telles');
     const tudo = await pedir(B, '/api/conversas', { quem: 'arthur' });
     assert.ok(tudo.dados.some((c) => c.agente_id === 'ana') && tudo.dados.some((c) => c.agente_id === 'telles'));
-    const edna = await pedirNa('edna-telles-imoveis', '/api/conversas', 'arthur');
-    assert.ok(edna.dados.length > 0);
-    assert.ok(edna.dados.every((c) => c.agente_id !== 'ana'));
-    const eu = await pedirNa('edna-telles-imoveis', '/api/eu', 'arthur');
+    const horizonte = await pedirNa('imobiliaria-horizonte', '/api/conversas', 'arthur');
+    assert.ok(horizonte.dados.length > 0);
+    assert.ok(horizonte.dados.every((c) => c.agente_id !== 'ana'));
+    const eu = await pedirNa('imobiliaria-horizonte', '/api/eu', 'arthur');
     assert.deepEqual(eu.dados.agentes.map((a) => a.id).sort(), ['eliel', 'telles']);
-    assert.equal(eu.dados.empresa.id, 'edna-telles-imoveis');
-    assert.equal(eu.dados.agentes[0].empresa_id, 'edna-telles-imoveis');
+    assert.equal(eu.dados.empresa.id, 'imobiliaria-horizonte');
+    assert.equal(eu.dados.agentes[0].empresa_id, 'imobiliaria-horizonte');
     assert.equal((await pedirNa('nao-existe', '/api/eu', 'arthur')).dados.agentes.length, 0);
     // O número do menu respeita o mesmo escopo.
     const fila = async (empresa, quem) => (await pedirNa(empresa, '/api/fila', quem)).dados.esperando;
-    const antes = [await fila('edna-telles-imoveis', 'arthur'), await fila('sabor-da-serra', 'arthur'), await fila('edna-telles-imoveis', 'rafael')];
+    const antes = [await fila('imobiliaria-horizonte', 'arthur'), await fila('sabor-da-serra', 'arthur'), await fila('imobiliaria-horizonte', 'rafael')];
     repo.passarParaEquipe(tudo.dados.find((c) => c.agente_id === 'telles' && c.situacao === 'ia').id);
-    assert.deepEqual([await fila('edna-telles-imoveis', 'arthur'), await fila('sabor-da-serra', 'arthur'), await fila('sabor-da-serra', 'rafael')], [antes[0] + 1, antes[1], antes[2] + 1]);
+    assert.deepEqual([await fila('imobiliaria-horizonte', 'arthur'), await fila('sabor-da-serra', 'arthur'), await fila('sabor-da-serra', 'rafael')], [antes[0] + 1, antes[1], antes[2] + 1]);
     const cliente = await pedirNa('sabor-da-serra', '/api/eu', 'rafael');
-    assert.ok(cliente.dados.agentes.every((a) => a.empresa_id === 'edna-telles-imoveis'), 'cliente não troca de empresa pelo cabeçalho');
-    assert.equal(cliente.dados.empresa.id, 'edna-telles-imoveis');
+    assert.ok(cliente.dados.agentes.every((a) => a.empresa_id === 'imobiliaria-horizonte'), 'cliente não troca de empresa pelo cabeçalho');
+    assert.equal(cliente.dados.empresa.id, 'imobiliaria-horizonte');
   });
 
   test('cliente vê a logo da própria empresa e não a de outra', async () => {
-    await subir('/api/empresas/edna-telles-imoveis/logo', PNG, 'arthur', 'image/png');
-    assert.equal((await baixar('/api/empresas/edna-telles-imoveis/logo', 'rafael')).status, 200);
+    await subir('/api/empresas/imobiliaria-horizonte/logo', PNG, 'arthur', 'image/png');
+    assert.equal((await baixar('/api/empresas/imobiliaria-horizonte/logo', 'rafael')).status, 200);
     assert.equal((await baixar('/api/empresas/sabor-da-serra/logo', 'rafael')).status, 403);
   });
 
   test('custos: o topo traz uma linha por empresa e o filtro por empresa soma só os agentes dela', async () => {
     const todos = await pedir(B, '/api/custos', { quem: 'arthur' });
     assert.equal(todos.status, 200);
-    const edna = todos.dados.porEmpresa.find((e) => e.id === 'edna-telles-imoveis');
-    assert.equal(edna.nome, 'Edna Telles Imóveis');
-    assert.equal(edna.segmento, 'imobiliaria');
-    const ficha = (await pedir(B, '/api/empresas', { quem: 'arthur' })).dados.find((e) => e.id === 'edna-telles-imoveis');
-    assert.equal(edna.assinatura, ficha.mensalidade, 'mensalidade da empresa = soma dos agentes dela');
-    assert.deepEqual([...edna.agentes].sort(), ficha.agentes.map((a) => a.id).sort());
-    for (const campo of ['ia', 'sobra', 'conversas', 'posts', 'status', 'tem_logo']) assert.ok(campo in edna, campo);
-    const cadastro = (await pedir(B, '/api/empresas/edna-telles-imoveis', { quem: 'arthur' })).dados;
-    const tela = (await pedir(B, '/api/custos?empresa_id=edna-telles-imoveis', { quem: 'arthur' })).dados;
-    for (const [onde, sobra] of [['Visão geral', ficha.mes.sobra], ['Cadastro', cadastro.mes.sobra], ['cartão de Custos', edna.sobra]]) assert.ok(Math.abs(sobra - tela.assinatura.sobra) < 1e-6, `${onde}: ${sobra} e ${tela.assinatura.sobra}`);
+    const horizonte = todos.dados.porEmpresa.find((e) => e.id === 'imobiliaria-horizonte');
+    assert.equal(horizonte.nome, 'Imobiliária Horizonte');
+    assert.equal(horizonte.segmento, 'imobiliaria');
+    const ficha = (await pedir(B, '/api/empresas', { quem: 'arthur' })).dados.find((e) => e.id === 'imobiliaria-horizonte');
+    assert.equal(horizonte.assinatura, ficha.mensalidade, 'mensalidade da empresa = soma dos agentes dela');
+    assert.deepEqual([...horizonte.agentes].sort(), ficha.agentes.map((a) => a.id).sort());
+    for (const campo of ['ia', 'sobra', 'conversas', 'posts', 'status', 'tem_logo']) assert.ok(campo in horizonte, campo);
+    const cadastro = (await pedir(B, '/api/empresas/imobiliaria-horizonte', { quem: 'arthur' })).dados;
+    const tela = (await pedir(B, '/api/custos?empresa_id=imobiliaria-horizonte', { quem: 'arthur' })).dados;
+    for (const [onde, sobra] of [['Visão geral', ficha.mes.sobra], ['Cadastro', cadastro.mes.sobra], ['cartão de Custos', horizonte.sobra]]) assert.ok(Math.abs(sobra - tela.assinatura.sobra) < 1e-6, `${onde}: ${sobra} e ${tela.assinatura.sobra}`);
     assert.ok(Math.abs(ficha.mes.ia - tela.assinatura.ia) < 1e-6);
     assert.equal(tela.ia.fonteDaProjecao, 'rateio', 'o teste passa pelo valor real ligado');
     const soma = todos.dados.porEmpresa.reduce((s, e) => s + e.assinatura, 0);
     assert.equal(soma, todos.dados.assinatura.valor, 'as empresas somam o total');
 
-    const so = await pedir(B, '/api/custos?empresa_id=edna-telles-imoveis', { quem: 'arthur' });
+    const so = await pedir(B, '/api/custos?empresa_id=imobiliaria-horizonte', { quem: 'arthur' });
     assert.equal(so.status, 200);
     assert.deepEqual(so.dados.porAgente.map((a) => a.id).sort(), ficha.agentes.map((a) => a.id).sort());
-    assert.equal(so.dados.empresa.id, 'edna-telles-imoveis');
-    assert.equal(so.dados.empresa.nome, 'Edna Telles Imóveis');
+    assert.equal(so.dados.empresa.id, 'imobiliaria-horizonte');
+    assert.equal(so.dados.empresa.nome, 'Imobiliária Horizonte');
     assert.equal(so.dados.assinatura.valor, ficha.mensalidade);
     assert.equal(so.dados.porEmpresa.length, 1);
     assert.equal((await pedir(B, '/api/custos?empresa_id=nao-existe', { quem: 'arthur' })).status, 404);
-    assert.equal((await pedir(B, '/api/custos?empresa_id=edna-telles-imoveis', { quem: 'rafael' })).status, 403);
+    assert.equal((await pedir(B, '/api/custos?empresa_id=imobiliaria-horizonte', { quem: 'rafael' })).status, 403);
   });
 
   test('visão geral: cada empresa diz quantas conversas esperam a equipe e quantos leads quentes', async () => {
@@ -503,9 +503,9 @@ describe('rotas de empresas', () => {
     await pedir(I, '/api/n8n/lead', { metodo: 'POST', corpo: { conversa_id, temperatura: 'QUENTE', motivo: 'quer visitar' } });
     await pedir(I, '/api/n8n/evento', { metodo: 'POST', corpo: { conversa_id, tipo: 'visita', texto: 'Visita marcada' } });
     const lista = (await pedir(B, '/api/empresas', { quem: 'arthur' })).dados;
-    const edna = lista.find((e) => e.id === 'edna-telles-imoveis');
-    assert.ok(edna.fila.esperando >= 1);
-    assert.ok(edna.fila.quentes >= 1);
+    const horizonte = lista.find((e) => e.id === 'imobiliaria-horizonte');
+    assert.ok(horizonte.fila.esperando >= 1);
+    assert.ok(horizonte.fila.quentes >= 1);
     assert.equal(lista.find((e) => e.id === 'sabor-da-serra').fila.quentes, 0);
   });
 });

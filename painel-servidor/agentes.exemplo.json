@@ -2,7 +2,7 @@
   {
     "id": "telles",
     "nome": "Telles",
-    "cliente": "Edna Telles Imóveis",
+    "cliente": "Imobiliária Horizonte",
     "numero": "5565999990000",
     "workspace": "",
     "assinatura": 500,
@@ -23,17 +23,17 @@
       },
       {
         "tipo": "messenger",
-        "id": "ID_DA_PAGINA_DA_EDNA",
-        "nome": "Edna",
+        "id": "ID_DA_PAGINA_DA_VERA",
+        "nome": "Vera",
         "token": "TOKEN_DA_PAGINA",
-        "creci": "CRECI_DA_EDNA"
+        "creci": "CRECI_DA_VERA"
       }
     ],
     "posts": {
       "ativo": true,
       "catalogo": "tecimob",
-      "site": "https://ednatellesimoveis.com.br",
-      "sobre": "corretores da Edna Telles Imóveis, em Tangará da Serra (MT)",
+      "site": "https://horizonte.exemplo",
+      "sobre": "corretores da Imobiliária Horizonte, em Cidade Exemplo (MT)",
       "horario": "11:00",
       "dias": [
         0,

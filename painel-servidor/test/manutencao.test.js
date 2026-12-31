@@ -40,8 +40,8 @@ test('manutenção: apaga conversas paradas há mais que o prazo e guarda uma c�
   const agora = Date.UTC(2028, 11, 20, 12);
   const velha = conversaCom(repo, 'velha', agora - 800 * DIA);
   const nova = conversaCom(repo, 'nova', agora - 30 * DIA);
-  fs.mkdirSync(path.join(pasta, 'arquivos', 'edna'), { recursive: true });
-  fs.writeFileSync(path.join(pasta, 'arquivos', 'edna', 'doc.pdf'), '%PDF-1.4');
+  fs.mkdirSync(path.join(pasta, 'arquivos', 'horizonte'), { recursive: true });
+  fs.writeFileSync(path.join(pasta, 'arquivos', 'horizonte', 'doc.pdf'), '%PDF-1.4');
   const avisos = [];
   const m = criarManutencao({ repo, config: { dbArquivo, arquivosDir: path.join(pasta, 'arquivos'), retencaoMeses: 24, backupsDias: 3 }, evento: (e) => avisos.push(e) });
   const r = await m.rodar(agora);
@@ -51,7 +51,7 @@ test('manutenção: apaga conversas paradas há mais que o prazo e guarda uma c�
   // A cópia é feita antes de apagar: a conversa velha ainda está nela.
   const copia = abrirBanco(r.copia);
   assert.ok(copia.conversaPorId(velha));
-  assert.ok(fs.existsSync(path.join(path.dirname(r.copia), 'arquivos', 'edna', 'doc.pdf')));
+  assert.ok(fs.existsSync(path.join(path.dirname(r.copia), 'arquivos', 'horizonte', 'doc.pdf')));
   assert.match(avisos.map((a) => a.texto).join(' '), /1 conversa parada há mais de 24 meses/);
 });
 

@@ -20,7 +20,7 @@ test('sitemap: só pega páginas de imóvel', () => {
 });
 
 test('página do Tecimob vira imóvel', () => {
-  const i = imovelDaPagina(html, 'https://ednatellesimoveis.com.br/imovel/x/410');
+  const i = imovelDaPagina(html, 'https://horizonte.exemplo/imovel/x/410');
   assert.equal(i.ref, '410');
   assert.equal(i.preco, 420000);
   assert.equal(i.preco_anterior, null);
@@ -28,8 +28,8 @@ test('página do Tecimob vira imóvel', () => {
   assert.equal(i.suites, 1);
   assert.equal(i.area, 75);
   assert.equal(i.mcmv, true);
-  assert.equal(i.bairro, 'Parque do Bosque');
-  assert.equal(i.cidade, 'Tangará da Serra/MT');
+  assert.equal(i.bairro, 'Bairro das Flores');
+  assert.equal(i.cidade, 'Cidade Exemplo/MT');
   assert.equal(i.tipo, 'Casa');
   assert.equal(i.fotos.length, 13);
   assert.equal(i.atualizado_site, 1794918541000);
@@ -110,13 +110,13 @@ test('histórico para o Claude começa com o cliente e alterna papéis', () => {
   const h = historicoParaClaude([
     { autor: 'agente', texto: 'Oi! Sou o Telles.' },
     { autor: 'cliente', texto: 'Oi' },
-    { autor: 'cliente', texto: 'Tem casa no Jardim Itália?' },
+    { autor: 'cliente', texto: 'Tem casa no Jardim Exemplo?' },
     { autor: 'agente', texto: 'Tenho sim.' },
     { autor: 'equipe', texto: 'Aqui é o Keni.' },
     { autor: 'cliente', texto: 'Legal' },
   ]);
   assert.deepEqual(h.map((m) => m.role), ['user', 'assistant', 'user']);
-  assert.equal(h[0].content, 'Oi\nTem casa no Jardim Itália?');
+  assert.equal(h[0].content, 'Oi\nTem casa no Jardim Exemplo?');
   assert.equal(h[1].content, 'Tenho sim.\nAqui é o Keni.');
 });
 

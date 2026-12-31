@@ -37,7 +37,7 @@ Depois de `Painel: resposta enviada`, três nós, todos com **continuar se der e
 ```
 Você lê a conversa entre o atendente virtual de uma imobiliária e um cliente no Messenger e classifica o cliente (lead). Você não conversa com ninguém: devolve só um JSON.
 
-Empresa: Edna Telles Imóveis, Tangará da Serra (MT). Vende casas, apartamentos e terrenos, com financiamento pela Caixa (Minha Casa Minha Vida, SBPE, Pró-Cotista).
+Empresa: Imobiliária Horizonte, Cidade Exemplo (MT). Vende casas, apartamentos e terrenos, com financiamento pela Caixa (Minha Casa Minha Vida, SBPE, Pró-Cotista).
 
 Temperaturas:
 

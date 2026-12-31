@@ -20,7 +20,7 @@ const config = {
   origens: [],
   custos: { dolar: 5.75, iof: 0.035, taxaCobranca: 0.0499, vps: 42.99 },
   agentes: normalizarAgentes([
-    { id: 'telles', nome: 'Telles', cliente: 'Edna Telles Imóveis', numero: '5565999990000', conhecimento: true, canais: [{ tipo: 'messenger', id: PAGINA, nome: 'Página do Keni' }] },
+    { id: 'telles', nome: 'Telles', cliente: 'Imobiliária Horizonte', numero: '5565999990000', conhecimento: true, canais: [{ tipo: 'messenger', id: PAGINA, nome: 'Página do Keni' }] },
     { id: 'ana', nome: 'Ana', cliente: 'Sabor da Serra', canais: [{ tipo: 'whatsapp', id: 'w1', nome: 'WhatsApp' }] },
   ]),
 };
@@ -36,7 +36,7 @@ const tokens = {};
 before(async () => {
   repo = abrirBanco(':memory:');
   repo.criarUsuario({ nome: 'Arthur', email: 'arthur@nodus.com', senha_hash: hashSenha('senha-do-arthur'), papel: 'nodus', dono: true });
-  repo.criarUsuario({ nome: 'Rafael', email: 'rafael@edna.com', senha_hash: hashSenha('senha-do-rafael'), papel: 'cliente', agentes: ['telles'] });
+  repo.criarUsuario({ nome: 'Rafael', email: 'rafael@horizonte.exemplo', senha_hash: hashSenha('senha-do-rafael'), papel: 'cliente', agentes: ['telles'] });
   repo.criarUsuario({ nome: 'Zé', email: 'ze@sabor.com', senha_hash: hashSenha('senha-do-ze-123'), papel: 'cliente', agentes: ['ana'] });
   const meta = criarMeta({ graphVersao: config.graphVersao, agentes: config.agentes, fetchImpl: fetchFalso });
   let avisarApp = () => {};
@@ -49,7 +49,7 @@ before(async () => {
   await new Promise((ok) => interno.listen(0, ok));
   B = `http://127.0.0.1:${externo.address().port}`;
   I = `http://127.0.0.1:${interno.address().port}`;
-  for (const [quem, email, senha] of [['arthur', 'arthur@nodus.com', 'senha-do-arthur'], ['rafael', 'rafael@edna.com', 'senha-do-rafael'], ['ze', 'ze@sabor.com', 'senha-do-ze-123']]) {
+  for (const [quem, email, senha] of [['arthur', 'arthur@nodus.com', 'senha-do-arthur'], ['rafael', 'rafael@horizonte.exemplo', 'senha-do-rafael'], ['ze', 'ze@sabor.com', 'senha-do-ze-123']]) {
     tokens[quem] = (await pedir(B, '/api/entrar', { metodo: 'POST', corpo: { email, senha } })).dados.token;
   }
   after(() => app.fechar());
@@ -209,16 +209,16 @@ test('base de conhecimento: o cliente edita, vira evento e chega ao n8n pronta p
   const vazio = (await pedir(B, '/api/conhecimento?agente_id=telles', { quem: 'rafael' })).dados;
   assert.equal(vazio.texto, '');
   assert.equal(vazio.ligado, true);
-  const salvo = await pedir(B, '/api/conhecimento', { metodo: 'POST', quem: 'rafael', corpo: { agente_id: 'telles', valores: { horario: 'Seg a sex, 8h às 18h. Sábado fechado.', endereco: '  Av. Brasil, 500, Tangará da Serra  ', inventado: 'x' } } });
+  const salvo = await pedir(B, '/api/conhecimento', { metodo: 'POST', quem: 'rafael', corpo: { agente_id: 'telles', valores: { horario: 'Seg a sex, 8h às 18h. Sábado fechado.', endereco: '  Av. Brasil, 500, Cidade Exemplo  ', inventado: 'x' } } });
   assert.equal(salvo.status, 200);
   assert.deepEqual(salvo.dados.alterados, ['Horário de atendimento', 'Endereço']);
-  assert.equal(salvo.dados.valores.endereco, 'Av. Brasil, 500, Tangará da Serra');
+  assert.equal(salvo.dados.valores.endereco, 'Av. Brasil, 500, Cidade Exemplo');
   assert.equal(salvo.dados.valores.inventado, undefined);
   assert.equal(salvo.dados.atualizado_por, 'Rafael');
   assert.ok(salvo.dados.tokens > 10);
   const resposta = await novaConversa('k1', 'Que horas abre?');
   assert.match(resposta.conhecimento, /Horário de atendimento:\nSeg a sex, 8h às 18h/);
-  assert.match(resposta.conhecimento, /Edna Telles Imóveis/);
+  assert.match(resposta.conhecimento, /Imobiliária Horizonte/);
   const porPagina = (await pedir(I, `/api/n8n/conhecimento?pagina_id=${PAGINA}`)).dados;
   assert.equal(porPagina.texto, resposta.conhecimento);
   const ev = (await pedir(B, '/api/atividade?agente_id=telles', { quem: 'rafael' })).dados.itens.find((e) => e.tipo === 'conhecimento');
@@ -237,7 +237,7 @@ test('base de conhecimento: o cliente edita, vira evento e chega ao n8n pronta p
 test('imóveis mandados no carrossel do Messenger ficam na conversa, com foto e link', async () => {
   const { conversa_id } = await novaConversa('c1', 'quero uma casa até 500k');
   const elements = [
-    { title: 'Casa • R$500.000', subtitle: '3 quartos • 75 m² • Jardim Tarumã', image_url: 'https://imagens.tecimob.com.br/a.jpg', default_action: { type: 'web_url', url: 'https://ednatellesimoveis.com.br/imovel/407' }, buttons: [{ type: 'web_url', url: 'https://ednatellesimoveis.com.br/imovel/407', title: 'Ver fotos' }] },
+    { title: 'Casa • R$500.000', subtitle: '3 quartos • 75 m² • Jardim Exemplo', image_url: 'https://imagens.tecimob.com.br/a.jpg', default_action: { type: 'web_url', url: 'https://horizonte.exemplo/imovel/407' }, buttons: [{ type: 'web_url', url: 'https://horizonte.exemplo/imovel/407', title: 'Ver fotos' }] },
     { title: 'Casa • R$480.000', subtitle: '2 quartos', image_url: 'javascript:alert(1)', buttons: [{ type: 'web_url', url: 'http://inseguro.com/x', title: 'x' }] },
   ];
   const r = await pedir(I, '/api/n8n/resposta-enviada', { metodo: 'POST', corpo: { pagina_id: PAGINA, contato_id: 'c1', mid: 'm_cards_1', cards: elements } });
@@ -246,7 +246,7 @@ test('imóveis mandados no carrossel do Messenger ficam na conversa, com foto e 
   const m = d.mensagens.at(-1);
   assert.equal(m.autor, 'agente');
   assert.match(m.texto, /^Mandou 2 imóveis: Casa • R\$500\.000 — 3 quartos/);
-  assert.deepEqual(m.anexos.cards[0], { titulo: 'Casa • R$500.000', subtitulo: '3 quartos • 75 m² • Jardim Tarumã', link: 'https://ednatellesimoveis.com.br/imovel/407', foto: 'https://imagens.tecimob.com.br/a.jpg' });
+  assert.deepEqual(m.anexos.cards[0], { titulo: 'Casa • R$500.000', subtitulo: '3 quartos • 75 m² • Jardim Exemplo', link: 'https://horizonte.exemplo/imovel/407', foto: 'https://imagens.tecimob.com.br/a.jpg' });
   assert.equal(m.anexos.cards[1].foto, null);
   assert.equal(m.anexos.cards[1].link, null);
   // Repetido (mesmo mid) não duplica.

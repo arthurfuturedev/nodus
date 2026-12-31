@@ -30,13 +30,13 @@ const config = {
     {
       id: 'telles',
       nome: 'Telles',
-      cliente: 'Edna Telles Imóveis',
+      cliente: 'Imobiliária Horizonte',
       assinatura: 500,
       canais: [
         { tipo: 'messenger', id: '111', nome: 'Keni', token: 'tok-keni', creci: '11111-F' },
         { tipo: 'messenger', id: '222', nome: 'Eliel', token: 'tok-eliel', creci: '22222-F' },
       ],
-      posts: { ativo: true, site: 'https://ednatellesimoveis.com.br', sobre: 'corretores da Edna Telles Imóveis', fuso: 'America/Cuiaba', semSabado: true, fotos: 4 },
+      posts: { ativo: true, site: 'https://horizonte.exemplo', sobre: 'corretores da Imobiliária Horizonte', fuso: 'America/Cuiaba', semSabado: true, fotos: 4 },
       numero: '5565999990000',
     },
     { id: 'delivery', nome: 'Ana', cliente: 'Restaurante de teste', assinatura: 400, workspace: 'wrkspc_delivery', canais: [{ tipo: 'whatsapp', id: '999', nome: 'WhatsApp', numero: '5565999990001', token: 'tok-wa' }] },
@@ -59,12 +59,12 @@ async function fetchFalso(url, init = {}) {
   }
   if (u.includes('/published_posts')) {
     return resposta({ data: [
-      { id: '111_999', message: 'Casa no Parque do Bosque', created_time: '2026-12-16T14:00:00+0000', permalink_url: 'https://facebook.com/111_999', full_picture: 'https://x/f.jpg', reactions: { summary: { total_count: 12 } }, comments: { summary: { total_count: 3 } }, shares: { count: 2 } },
+      { id: '111_999', message: 'Casa no Bairro das Flores', created_time: '2026-12-16T14:00:00+0000', permalink_url: 'https://facebook.com/111_999', full_picture: 'https://x/f.jpg', reactions: { summary: { total_count: 12 } }, comments: { summary: { total_count: 3 } }, shares: { count: 2 } },
       { id: '111_500', message: 'Post feito na mão pelo Keni', created_time: '2026-12-10T10:00:00+0000', permalink_url: 'https://facebook.com/111_500' },
     ] });
   }
   if (u.startsWith('https://api.anthropic.com/')) {
-    return resposta({ model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'Casa pronta para morar no Parque do Bosque, aceita Minha Casa Minha Vida. Chama no Messenger.' }], usage: { input_tokens: 900, output_tokens: 120 } });
+    return resposta({ model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'Casa pronta para morar no Bairro das Flores, aceita Minha Casa Minha Vida. Chama no Messenger.' }], usage: { input_tokens: 900, output_tokens: 120 } });
   }
   if (u.includes('graph.facebook.com')) {
     if (u.endsWith('/999/messages')) return resposta({ messaging_product: 'whatsapp', messages: [{ id: `wamid.${chamadas.length}` }] });
@@ -88,7 +88,7 @@ before(async () => {
   repo.criarUsuario({ nome: 'Arthur', email: 'arthur@nodus.com', senha_hash: hashSenha('senha-do-arthur'), papel: 'nodus', dono: true });
   repo.criarUsuario({ nome: 'Keni', email: 'keni.dono@nodus.com', senha_hash: hashSenha('senha-do-keni-dono'), papel: 'nodus', dono: true });
   repo.criarUsuario({ nome: 'Lia', email: 'lia@nodus.com', senha_hash: hashSenha('senha-da-lia-123'), papel: 'nodus' });
-  repo.criarUsuario({ nome: 'Edna', email: 'edna@imob.com', senha_hash: hashSenha('senha-da-edna'), papel: 'cliente', agentes: ['telles'] });
+  repo.criarUsuario({ nome: 'Vera', email: 'vera@imob.com', senha_hash: hashSenha('senha-da-vera'), papel: 'cliente', agentes: ['telles'] });
   const meta = criarMeta({ graphVersao: config.graphVersao, agentes: config.agentes, fetchImpl: fetchFalso });
   let avisarApp = () => {};
   const evento = criarRegistroDeEventos({ repo, avisar: (e, d) => avisarApp(e, d) });
@@ -125,7 +125,7 @@ test('login por e-mail e senha, com token', async () => {
   assert.equal((await pedir('/api/conversas')).status, 401);
   assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'arthur@nodus.com', senha: 'errada' } })).status, 401);
   assert.equal((await pedir('/api/entrar', { metodo: 'POST', corpo: { email: 'ninguem@x.com', senha: 'senha-do-arthur' } })).status, 401);
-  for (const [quem, email, senha] of [['arthur', 'ARTHUR@nodus.com ', 'senha-do-arthur'], ['edna', 'edna@imob.com', 'senha-da-edna'], ['lia', 'lia@nodus.com', 'senha-da-lia-123']]) {
+  for (const [quem, email, senha] of [['arthur', 'ARTHUR@nodus.com ', 'senha-do-arthur'], ['vera', 'vera@imob.com', 'senha-da-vera'], ['lia', 'lia@nodus.com', 'senha-da-lia-123']]) {
     const r = await pedir('/api/entrar', { metodo: 'POST', corpo: { email, senha, manter: true } });
     assert.equal(r.status, 200);
     tokens[quem] = r.dados.token;
@@ -134,9 +134,9 @@ test('login por e-mail e senha, com token', async () => {
   assert.equal(eu.dados.usuario.papel, 'nodus');
   assert.deepEqual(eu.dados.agentes.map((a) => a.id), ['telles', 'delivery']);
   assert.ok(!JSON.stringify(eu.dados).includes('tok-'), 'tokens da Meta nunca vão para a tela');
-  const edna = await pedir('/api/eu', { quem: 'edna' });
-  assert.deepEqual(edna.dados.agentes.map((a) => a.id), ['telles']);
-  assert.equal(edna.dados.agentes[0].numero, '5565999990000');
+  const vera = await pedir('/api/eu', { quem: 'vera' });
+  assert.deepEqual(vera.dados.agentes.map((a) => a.id), ['telles']);
+  assert.equal(vera.dados.agentes[0].numero, '5565999990000');
   assert.equal(eu.dados.usuario.dono, true);
 });
 
@@ -177,7 +177,7 @@ test('cliente escreve no Messenger: conversa nasce no agente certo', async () =>
   assert.equal(lista.dados[0].contato_nome, 'Maria Souza');
   assert.equal(lista.dados[0].agente_nome, 'Telles');
   assert.equal(lista.dados[0].pagina_nome, 'Keni');
-  assert.equal(lista.dados[0].cliente, 'Edna Telles Imóveis');
+  assert.equal(lista.dados[0].cliente, 'Imobiliária Horizonte');
   assert.equal(lista.dados[0].numero, '5565999990000', 'Página sem número usa o número do agente');
 });
 
@@ -193,23 +193,23 @@ test('WhatsApp: outro agente, resposta pela Cloud API', async () => {
 });
 
 test('cliente só vê o próprio agente', async () => {
-  const lista = await pedir('/api/conversas', { quem: 'edna' });
+  const lista = await pedir('/api/conversas', { quem: 'vera' });
   assert.ok(lista.dados.length >= 1 && lista.dados.every((c) => c.agente_id === 'telles'));
   const delivery = (await pedir('/api/conversas', { quem: 'arthur' })).dados.find((c) => c.agente_id === 'delivery');
-  assert.equal((await pedir(`/api/conversas/${delivery.id}`, { quem: 'edna' })).status, 404);
-  assert.equal((await pedir('/api/conversas?agente_id=delivery', { quem: 'edna' })).status, 404);
-  assert.equal((await pedir('/api/custos', { quem: 'edna' })).status, 403);
-  assert.equal((await pedir('/api/usuarios', { quem: 'edna' })).status, 403);
+  assert.equal((await pedir(`/api/conversas/${delivery.id}`, { quem: 'vera' })).status, 404);
+  assert.equal((await pedir('/api/conversas?agente_id=delivery', { quem: 'vera' })).status, 404);
+  assert.equal((await pedir('/api/custos', { quem: 'vera' })).status, 403);
+  assert.equal((await pedir('/api/usuarios', { quem: 'vera' })).status, 403);
 });
 
 test('equipe responde pelo painel: sai com o nome de quem respondeu e o agente pausa', async () => {
-  const r = await pedir(`/api/conversas/${conversaId}/responder`, { metodo: 'POST', quem: 'edna', corpo: { texto: 'Oi Maria, aqui é a Edna.' } });
+  const r = await pedir(`/api/conversas/${conversaId}/responder`, { metodo: 'POST', quem: 'vera', corpo: { texto: 'Oi Maria, aqui é a Vera.' } });
   assert.equal(r.status, 200);
   assert.equal(r.dados.conversa.agente_ativo, false);
   const detalhe = await pedir(`/api/conversas/${conversaId}`, { quem: 'arthur' });
   const ultima = detalhe.dados.mensagens.at(-1);
   assert.equal(ultima.autor, 'equipe');
-  assert.equal(ultima.usuario_nome, 'Edna');
+  assert.equal(ultima.usuario_nome, 'Vera');
 
   assert.equal((await n8n('/api/n8n/mensagem-recebida', { pagina_id: '111', contato_id: 'psid-1', texto: 'Obrigada!', mid: 'mid-2' })).dados.agente_deve_responder, false);
   const bloqueado = await n8n('/api/n8n/responder', { conversa_id: conversaId, texto: 'Resposta atrasada do agente' });
@@ -231,21 +231,21 @@ test('fora das 24 h o painel avisa em vez de enviar', async () => {
 
 test('posts: catálogo, fila, prévia e publicação por agente', async () => {
   await agendador.rodarCatalogo(config.agentes[0]);
-  assert.equal((await pedir('/api/catalogo?agente_id=telles', { quem: 'edna' })).dados.ativos, 2);
-  const fila = await pedir('/api/posts/fila?agente_id=telles&pagina_id=111', { quem: 'edna' });
+  assert.equal((await pedir('/api/catalogo?agente_id=telles', { quem: 'vera' })).dados.ativos, 2);
+  const fila = await pedir('/api/posts/fila?agente_id=telles&pagina_id=111', { quem: 'vera' });
   assert.equal(fila.dados.length, 2);
-  const previa = await pedir('/api/posts/previa', { metodo: 'POST', quem: 'edna', corpo: { agente_id: 'telles', pagina_id: '111' } });
+  const previa = await pedir('/api/posts/previa', { metodo: 'POST', quem: 'vera', corpo: { agente_id: 'telles', pagina_id: '111' } });
   assert.match(previa.dados.texto, /CRECI 11111-F/);
   assert.equal(previa.dados.fotos.length, 4);
   assert.equal((await pedir('/api/posts/previa', { metodo: 'POST', quem: 'arthur', corpo: { agente_id: 'telles', pagina_id: '999' } })).status, 409);
 
-  const pub = await pedir('/api/posts/publicar', { metodo: 'POST', quem: 'edna', corpo: { agente_id: 'telles', pagina_id: '111', ref: previa.dados.ref, texto: previa.dados.texto } });
+  const pub = await pedir('/api/posts/publicar', { metodo: 'POST', quem: 'vera', corpo: { agente_id: 'telles', pagina_id: '111', ref: previa.dados.ref, texto: previa.dados.texto } });
   if (pub.status === 409) return assert.match(pub.dados.erro, /Sábado|Sexta/);
   assert.equal(pub.dados.fb_post_id, '111_999');
   const filaEliel = await pedir('/api/posts/fila?agente_id=telles&pagina_id=222', { quem: 'arthur' });
   assert.ok(!filaEliel.dados.some((i) => i.ref === previa.dados.ref));
-  await pedir('/api/imoveis/prioridade', { metodo: 'POST', quem: 'edna', corpo: { agente_id: 'telles', ref: filaEliel.dados[0].ref, valor: -1 } });
-  assert.equal((await pedir('/api/posts/fila?agente_id=telles&pagina_id=222', { quem: 'edna' })).dados.length, 0);
+  await pedir('/api/imoveis/prioridade', { metodo: 'POST', quem: 'vera', corpo: { agente_id: 'telles', ref: filaEliel.dados[0].ref, valor: -1 } });
+  assert.equal((await pedir('/api/posts/fila?agente_id=telles&pagina_id=222', { quem: 'vera' })).dados.length, 0);
 });
 
 test('custos: equipe Nodus vê por agente e o total', async () => {
@@ -299,7 +299,7 @@ test('ninguém mexe nas contas dos donos pelo painel', async () => {
 
 test('chamados: cliente abre, equipe é avisada e responde, cliente encerra e reabre', async () => {
   const antes = chamadas.length;
-  const novo = await pedir('/api/chamados', { metodo: 'POST', quem: 'edna', corpo: { agente_id: 'telles', assunto: 'O agente passou um preço errado', categoria: 'problema', urgente: true, texto: 'Falou R$ 400 mil na casa do Parque do Bosque, mas é R$ 420 mil.' } });
+  const novo = await pedir('/api/chamados', { metodo: 'POST', quem: 'vera', corpo: { agente_id: 'telles', assunto: 'O agente passou um preço errado', categoria: 'problema', urgente: true, texto: 'Falou R$ 400 mil na casa do Bairro das Flores, mas é R$ 420 mil.' } });
   assert.equal(novo.status, 200);
   const id = novo.dados.id;
   assert.equal(novo.dados.status, 'aberto');
@@ -307,10 +307,10 @@ test('chamados: cliente abre, equipe é avisada e responde, cliente encerra e re
   const aviso = chamadas.slice(antes).find((c) => c.url === 'https://n8n.exemplo/webhook/chamados');
   assert.equal(aviso.corpo.tipo, 'novo');
   assert.equal(aviso.corpo.chamado.urgente, true);
-  assert.equal(aviso.corpo.cliente, 'Edna Telles Imóveis');
+  assert.equal(aviso.corpo.cliente, 'Imobiliária Horizonte');
   assert.match(aviso.corpo.link, /#chamados\/\d+$/);
 
-  assert.equal((await pedir('/api/chamados?agente_id=delivery', { quem: 'edna' })).status, 404);
+  assert.equal((await pedir('/api/chamados?agente_id=delivery', { quem: 'vera' })).status, 404);
   const listaNodus = await pedir('/api/chamados?status=abertos', { quem: 'arthur' });
   assert.equal(listaNodus.dados[0].novo, true);
   assert.equal(listaNodus.dados[0].categoria_nome, 'Problema no agente');
@@ -319,32 +319,32 @@ test('chamados: cliente abre, equipe é avisada e responde, cliente encerra e re
   assert.equal((await pedir('/api/chamados', { quem: 'arthur' })).dados[0].novo, false, 'lido pela equipe');
   await pedir(`/api/chamados/${id}/mensagens`, { metodo: 'POST', quem: 'arthur', corpo: { texto: 'Corrigido no prompt. Pode testar?' } });
   await pedir(`/api/chamados/${id}/status`, { metodo: 'POST', quem: 'arthur', corpo: { status: 'andamento' } });
-  assert.equal((await pedir('/api/chamados', { quem: 'edna' })).dados[0].novo, true, 'cliente vê a resposta como nova');
+  assert.equal((await pedir('/api/chamados', { quem: 'vera' })).dados[0].novo, true, 'cliente vê a resposta como nova');
 
-  assert.equal((await pedir(`/api/chamados/${id}/status`, { metodo: 'POST', quem: 'edna', corpo: { status: 'andamento' } })).status, 403);
-  assert.equal((await pedir(`/api/chamados/${id}/status`, { metodo: 'POST', quem: 'edna', corpo: { status: 'resolvido' } })).dados.chamado.status, 'resolvido');
-  await pedir(`/api/chamados/${id}/mensagens`, { metodo: 'POST', quem: 'edna', corpo: { texto: 'Voltou a acontecer.' } });
-  const detalhe = await pedir(`/api/chamados/${id}`, { quem: 'edna' });
+  assert.equal((await pedir(`/api/chamados/${id}/status`, { metodo: 'POST', quem: 'vera', corpo: { status: 'andamento' } })).status, 403);
+  assert.equal((await pedir(`/api/chamados/${id}/status`, { metodo: 'POST', quem: 'vera', corpo: { status: 'resolvido' } })).dados.chamado.status, 'resolvido');
+  await pedir(`/api/chamados/${id}/mensagens`, { metodo: 'POST', quem: 'vera', corpo: { texto: 'Voltou a acontecer.' } });
+  const detalhe = await pedir(`/api/chamados/${id}`, { quem: 'vera' });
   assert.equal(detalhe.dados.chamado.status, 'aberto', 'mensagem do cliente reabre');
-  assert.deepEqual(detalhe.dados.mensagens.map((m) => [m.lado, m.usuario_nome]), [['cliente', 'Edna'], ['nodus', 'Arthur'], ['cliente', 'Edna']]);
+  assert.deepEqual(detalhe.dados.mensagens.map((m) => [m.lado, m.usuario_nome]), [['cliente', 'Vera'], ['nodus', 'Arthur'], ['cliente', 'Vera']]);
 });
 
 test('eventos: o que o agente fez aparece na aba, com custo só para a Nodus', async () => {
-  const r = await n8n('/api/n8n/evento', { pagina_id: '111', tipo: 'visita', texto: 'Visita agendada: Maria, sexta às 9h com a Edna.' });
+  const r = await n8n('/api/n8n/evento', { pagina_id: '111', tipo: 'visita', texto: 'Visita agendada: Maria, sexta às 9h com a Vera.' });
   assert.equal(r.status, 200);
   const nodus = await pedir('/api/atividade?agente_id=telles', { quem: 'arthur' });
   const tipos = nodus.dados.itens.map((e) => e.tipo);
   for (const t of ['mensagem', 'resposta', 'equipe', 'silencio', 'pausa', 'visita', 'chamado']) assert.ok(tipos.includes(t), `falta evento ${t}`);
   assert.ok(nodus.dados.itens.find((e) => e.tipo === 'resposta' && e.custo_usd > 0), 'Nodus vê o custo da resposta');
   assert.equal(nodus.dados.ultimas24h.visita, 1);
-  const cliente = await pedir('/api/atividade', { quem: 'edna' });
+  const cliente = await pedir('/api/atividade', { quem: 'vera' });
   assert.ok(cliente.dados.itens.every((e) => e.agente_id === 'telles' && e.custo_usd === null), 'cliente vê só o agente dele e sem custo');
   const pagina = await pedir(`/api/atividade?antes=${nodus.dados.itens.at(-1).id}&agente_id=telles`, { quem: 'arthur' });
   assert.ok(pagina.dados.itens.every((e) => e.id < nodus.dados.itens.at(-1).id), 'paginação por id');
 });
 
 test('postagens reais da Página, marcando as feitas pelo painel', async () => {
-  const r = await pedir('/api/posts/pagina?agente_id=telles&pagina_id=111', { quem: 'edna' });
+  const r = await pedir('/api/posts/pagina?agente_id=telles&pagina_id=111', { quem: 'vera' });
   assert.equal(r.status, 200);
   assert.equal(r.dados.length, 2);
   const [a, b] = r.dados;
@@ -382,8 +382,8 @@ test('custos com dólar do dia e valor real cobrado pela Anthropic', async () =>
 });
 
 test('sair encerra a sessão', async () => {
-  await pedir('/api/sair', { metodo: 'POST', quem: 'edna' });
-  assert.equal((await pedir('/api/eu', { quem: 'edna' })).status, 401);
+  await pedir('/api/sair', { metodo: 'POST', quem: 'vera' });
+  assert.equal((await pedir('/api/eu', { quem: 'vera' })).status, 401);
 });
 
 test('telas e proteção de caminho', async () => {
